@@ -113,6 +113,52 @@ fn fs3t(in: VOutT) -> @location(0) vec4<f32> {
     return vec4<f32>(rgb, 1.0);
 }
 
+// ---- textured + detail: the same lambert path, with a second texture sampled at uv*2 (repeat)
+// multiplied into the base colour. One extra pipeline variant keeps the plain textured path as is. ----
+@group(1) @binding(2) var det_sampler: sampler;
+@group(1) @binding(3) var det_img: texture_2d<f32>;
+
+@fragment
+fn fs3td(in: VOutT) -> @location(0) vec4<f32> {
+    let L = normalize(u.light.xyz);
+    let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    let d = max(dot(n, L), 0.0);
+    let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb
+        * textureSample(det_img, det_sampler, in.uv * 2.0).rgb;
+    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
+    let rgb = base * u.lcol.rgb * k + base * u.color.a;
+    return vec4<f32>(rgb, 1.0);
+}
+
+// ---- mip chain: one oversized triangle samples the previous level into the next one. wgpu has no
+// mip generator, so the host records one of these passes per level. Bindings 4/5 keep the kit
+// uniform (group 0 binding 0) untouched: the two layouts are never used by the same entry point. ----
+@group(0) @binding(4) var blit_sampler: sampler;
+@group(0) @binding(5) var blit_tex: texture_2d<f32>;
+
+struct BOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vsblit(@builtin(vertex_index) vi: u32) -> BOut {
+    var tri: array<vec2<f32>, 3>;
+    tri[0] = vec2<f32>(-1.0, -3.0);
+    tri[1] = vec2<f32>(-1.0, 1.0);
+    tri[2] = vec2<f32>(3.0, 1.0);
+    let c = tri[vi];
+    var out: BOut;
+    out.clip = vec4<f32>(c, 0.0, 1.0);
+    out.uv = vec2<f32>((c.x + 1.0) * 0.5, (1.0 - c.y) * 0.5);
+    return out;
+}
+
+@fragment
+fn fsblit(in: BOut) -> @location(0) vec4<f32> {
+    return textureSample(blit_tex, blit_sampler, in.uv);
+}
+
 // ---- postFX: second pass. One oversized triangle samples the scene texture and grades it. ----
 struct PU {
     // x = vignette (0 = none), y = brightness, z = contrast, w = saturation (0 = greyscale)
@@ -229,12 +275,17 @@ struct Mesh {
     uvbuf: Option<wgpu::Buffer>,
     /// texture id from hw.kit.texture, set by hw.kit.material
     tex: Option<u32>,
+    /// detail texture id (hw.kit.material's detail field). The bind group below is the base +
+    /// detail pair a detail pipeline draw binds at group 1; None keeps the plain textured path.
+    detail: Option<u32>,
+    detail_bind: Option<wgpu::BindGroup>,
 }
 
 /// One uploaded PNG (or the built-in checker) and the bind group every draw of it reuses.
 struct TexEntry {
     _tex: wgpu::Texture,
-    _sampler: wgpu::Sampler,
+    sampler: wgpu::Sampler,
+    view: wgpu::TextureView,
     bind: wgpu::BindGroup,
     w: u32,
     h: u32,
@@ -309,9 +360,16 @@ pub struct Gpu {
     pub pipeline2d: wgpu::RenderPipeline,
     pub pipeline3d: wgpu::RenderPipeline,
     pub pipeline3d_tex: wgpu::RenderPipeline,
+    /// textured + detail: group 1 = sampler/tex (0/1) + detail sampler/tex (2/3)
+    pub pipeline3d_detail: wgpu::RenderPipeline,
     pub pipeline_post: wgpu::RenderPipeline,
+    /// mip-chain blit, one pipeline per texture format so the target format always matches
+    pub pipeline_blit_unorm: wgpu::RenderPipeline,
+    pub pipeline_blit_srgb: wgpu::RenderPipeline,
     pub bgl3: wgpu::BindGroupLayout,
     pub bgl_tex: wgpu::BindGroupLayout,
+    pub bgl_tex_detail: wgpu::BindGroupLayout,
+    pub bgl_blit: wgpu::BindGroupLayout,
     pub bgl_post: wgpu::BindGroupLayout,
     /// min_uniform_buffer_offset_alignment: per-draw uniform slot stride
     pub slot_align: u32,
@@ -520,6 +578,153 @@ impl Gpu {
             cache: None,
         });
 
+        // detail variant: the textured layout plus a second sampler/texture pair at 2/3
+        let bgl_tex_detail = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("kit texture detail"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+
+        let pipeline3d_detail = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("kit3d textured detail"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("kit3d textured detail"),
+                bind_group_layouts: &[Some(&bgl3), Some(&bgl_tex_detail)],
+                immediate_size: 0,
+            })),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs3t"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 24,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[
+                            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+                        ],
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 8,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 2 }],
+                    }),
+                ],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs3td"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // mip blit: one sampler + one texture at group 0, no vertex buffer, no depth
+        let bgl_blit = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mip blit"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let blit_pipeline = |label: &str, fmt: wgpu::TextureFormat| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(label),
+                    bind_group_layouts: &[Some(&bgl_blit)],
+                    immediate_size: 0,
+                })),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vsblit"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fsblit"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: fmt, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline_blit_unorm = blit_pipeline("mip blit unorm", wgpu::TextureFormat::Rgba8Unorm);
+        let pipeline_blit_srgb = blit_pipeline("mip blit srgb", wgpu::TextureFormat::Rgba8UnormSrgb);
+
         // postFX: sampler(0) + scene texture(1) + fx uniform(2); no depth, no vertex buffer
         let bgl_post = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("postfx"),
@@ -591,9 +796,14 @@ impl Gpu {
             pipeline2d,
             pipeline3d,
             pipeline3d_tex,
+            pipeline3d_detail,
             pipeline_post,
+            pipeline_blit_unorm,
+            pipeline_blit_srgb,
             bgl3,
             bgl_tex,
+            bgl_tex_detail,
+            bgl_blit,
             bgl_post,
             slot_align,
             adapter: info.name,
@@ -626,6 +836,9 @@ pub struct Engine {
     pub params: Params,
     pub job_id: String,
     state: Mutex<State>,
+    /// host-side notes (texture mip levels/format/budget) appended to the job's js_log once the
+    /// script finishes, so a scene never has to guess what the host actually allocated
+    op_log: Mutex<Vec<String>>,
     progress: Progress,
     /// Set by the daemon's `cancel` op; only ever read between frames (frame boundary).
     cancel: Arc<AtomicBool>,
@@ -641,7 +854,18 @@ impl Engine {
         progress: Progress,
         cancel: Arc<AtomicBool>,
     ) -> Engine {
-        Engine { gpu, out_dir, frames: params.frames, seed, params, job_id, state: Mutex::new(State::default()), progress, cancel }
+        Engine {
+            gpu,
+            out_dir,
+            frames: params.frames,
+            seed,
+            params,
+            job_id,
+            state: Mutex::new(State::default()),
+            op_log: Mutex::new(Vec::new()),
+            progress,
+            cancel,
+        }
     }
 
     /// Frame boundary: the only place a running job is allowed to stop.
@@ -855,13 +1079,14 @@ const hw = {
         saturation: __num(c.saturation, 1)
       });
     },
-    // texture(path): decode one PNG relative to the stage3 root (same containment rule as
-    // hw.kit.gltf) and return an id for hw.kit.material({ texture: id }). No path (or "") gives the
-    // built-in checker, so a scene can show a texture without shipping a file.
-    texture: function (spec) {
-      if (typeof spec === "string") return __hw.texture({ path: spec });
-      const o = spec || {};
-      return __hw.texture({ path: o.path || "" });
+    // texture(path | {path}, opts): decode one PNG relative to the stage3 root (same containment
+    // rule as hw.kit.gltf) and return an id for hw.kit.material({ texture: id }). No path (or "")
+    // gives the built-in checker, so a scene can show a texture without shipping a file.
+    // opts = { mip: true } builds a full mip chain and samples it trilinearly, { srgb: true }
+    // uploads as Rgba8UnormSrgb. Both default off, so an unchanged call keeps the old texture.
+    texture: function (spec, opts) {
+      const o = (typeof spec === "string") ? Object.assign({ path: spec }, opts || {}) : (spec || {});
+      return __hw.texture({ path: o.path || "", mip: !!o.mip, srgb: !!o.srgb });
     },
     // light(opts): the one scene-wide directional light + ambient floor. Values live in the plain
     // JS object hw.kit.light returns, so hw.kit.tween can drive intensity/ambient and calling
@@ -890,7 +1115,8 @@ const hw = {
         mesh: o.mesh,
         color: o.color || [1, 1, 1],
         emissive: __num(o.emissive, 0),
-        texture: o.texture
+        texture: o.texture,
+        detail: o.detail
       });
     },
     // gltf(path): read one .glb relative to the stage3 root, register its primitives as meshes and
@@ -1531,6 +1757,8 @@ fn mesh_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Re
             tris: Vec::new(),
             uvbuf,
             tex: None,
+            detail: None,
+            detail_bind: None,
         },
     );
     Ok(Val::num(id as f64))
@@ -1573,6 +1801,24 @@ fn material_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     } else {
         None
     };
+    // detail: a second texture id, sampled at uv*2 with repeat addressing and multiplied into the
+    // base colour. Absent (the default) keeps the plain textured pipeline.
+    let detail_v = cx.get(opts, "detail").unwrap_or(Val::undefined());
+    let detail = if cx.type_of(detail_v) == "number" {
+        let d = match num_at(cx, detail_v, "kit.material detail id") {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        if d < 1.0 {
+            return Err(cx.error("hw: kit.material detail must be an id from hw.kit.texture"));
+        }
+        Some(d as u32)
+    } else {
+        None
+    };
+    if detail.is_some() && tex.is_none() {
+        return Err(cx.error("hw: kit.material detail needs a base texture too"));
+    }
     let mat = Mat { color, emissive };
     let mut st = engine.state.lock().unwrap();
     if let Some(t) = tex {
@@ -1583,15 +1829,41 @@ fn material_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
             return Err(cx.error("hw: kit.material texture needs vertex uv; glb primitives carry none"));
         }
     }
+    if let Some(d) = detail {
+        if !st.textures.contains_key(&d) {
+            return Err(cx.error(&format!("hw: kit.material uses unknown detail texture {d}")));
+        }
+    }
+    // one bind group per material: group 1 carries base sampler/texture and detail sampler/texture
+    let detail_bind = match (tex, detail) {
+        (Some(base_id), Some(det_id)) => {
+            let base = st.textures.get(&base_id).expect("base texture checked above");
+            let det = st.textures.get(&det_id).expect("detail texture checked above");
+            Some(engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("kit texture detail"),
+                layout: &engine.gpu.bgl_tex_detail,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(&base.sampler) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&base.view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&det.sampler) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&det.view) },
+                ],
+            }))
+        }
+        _ => None,
+    };
     let Some(mesh) = st.meshes.get_mut(&(mesh_id as u32)) else {
         return Err(cx.error(&format!("hw: kit.material on unknown mesh {mesh_id}")));
     };
     mesh.material = Some(mat);
     mesh.tex = tex;
+    mesh.detail = detail;
+    mesh.detail_bind = detail_bind;
     let out = cx.object();
     let _ = cx.set(out, "mesh", Val::num(mesh_id));
     let _ = cx.set(out, "material", Val::num(mat.color[0] as f64));
     let _ = cx.set(out, "texture", Val::num(tex.map(|t| t as f64).unwrap_or(0.0)));
+    let _ = cx.set(out, "detail", Val::num(detail.map(|t| t as f64).unwrap_or(0.0)));
     Ok(out)
 }
 
@@ -1787,6 +2059,8 @@ fn geometry_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
             tris,
             uvbuf,
             tex: None,
+            detail: None,
+            detail_bind: None,
         },
     );
     Ok(Val::num(id as f64))
@@ -1869,15 +2143,113 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((w, h, rgba))
 }
 
-fn upload_texture(gpu: &Gpu, w: u32, h: u32, data: &[u8], label: &str) -> (wgpu::Texture, wgpu::TextureView) {
+/// Full mip chain length for a w x h texture: 512x512 -> 10 levels (512 .. 1).
+fn mip_levels_for(w: u32, h: u32) -> u32 {
+    let mut level = 1u32;
+    let mut longest = w.max(h).max(1);
+    while longest > 1 {
+        longest /= 2;
+        level += 1;
+    }
+    level
+}
+
+/// Bytes the whole chain occupies (level 0 plus every reduced level). This is what the 64MiB
+/// texture budget charges for a mipmapped texture, not just level 0.
+fn mip_chain_bytes(w: u32, h: u32, levels: u32) -> u64 {
+    let (mut cw, mut ch) = (w as u64, h as u64);
+    let mut total = 0u64;
+    for _ in 0..levels {
+        total += cw * ch * 4;
+        cw = (cw / 2).max(1);
+        ch = (ch / 2).max(1);
+    }
+    total
+}
+
+/// Record one fullscreen blit per level, each sampling the level above with a linear sampler: for an
+/// exact halving the bilinear taps land on the 2x2 block centres, which averages the block.
+fn generate_mips(gpu: &Gpu, tex: &wgpu::Texture, levels: u32, srgb: bool) {
+    let pipeline = if srgb { &gpu.pipeline_blit_srgb } else { &gpu.pipeline_blit_unorm };
+    let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("mip blit"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        address_mode_w: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+        ..Default::default()
+    });
+    let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("mip chain") });
+    for level in 1..levels {
+        let src = tex.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("mip src"),
+            base_mip_level: level - 1,
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
+        let dst = tex.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("mip dst"),
+            base_mip_level: level,
+            mip_level_count: Some(1),
+            ..Default::default()
+        });
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mip blit"),
+            layout: &gpu.bgl_blit,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&src) },
+            ],
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("mip blit"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &dst,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+    gpu.queue.submit(Some(encoder.finish()));
+}
+
+/// Upload one RGBA8 image. Defaults are the historic ones (one level, Rgba8Unorm, no render usage),
+/// so a texture loaded without {mip} / {srgb} produces exactly the texture it always did.
+fn upload_texture(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    data: &[u8],
+    label: &str,
+    mip: bool,
+    srgb: bool,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let levels = if mip { mip_levels_for(w, h) } else { 1 };
+    let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
+    let mut usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    if levels > 1 {
+        usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
+    }
     let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        mip_level_count: 1,
+        mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        format,
+        usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
@@ -1900,19 +2272,34 @@ fn upload_texture(gpu: &Gpu, w: u32, h: u32, data: &[u8], label: &str) -> (wgpu:
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
+    if levels > 1 {
+        generate_mips(gpu, &tex, levels, srgb);
+    }
     let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
     (tex, view)
+}
+
+/// Read an opt-in boolean option: absent/false keeps the historic behaviour.
+fn opt_flag<'a>(cx: &mut HostCtx<'a>, obj: Val<'a>, name: &str) -> bool {
+    match cx.get(obj, name) {
+        Ok(v) => v.as_bool().or_else(|| v.as_f64().map(|n| n != 0.0)).unwrap_or(false),
+        Err(_) => false,
+    }
 }
 
 fn texture_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
     let spec = args.get(0);
     let mut path = String::new();
+    let mut mip = false;
+    let mut srgb = false;
     match cx.type_of(spec) {
         "string" => path = cx.text(spec).map(|t| t.into_owned()).unwrap_or_default().trim().to_string(),
         "object" => {
             if let Ok(v) = cx.get(spec, "path") {
                 path = cx.text(v).map(|t| t.into_owned()).unwrap_or_default().trim().to_string();
             }
+            mip = opt_flag(cx, spec, "mip");
+            srgb = opt_flag(cx, spec, "srgb");
         }
         _ => {}
     }
@@ -1934,17 +2321,19 @@ fn texture_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) ->
         };
         (w, h, d, path.clone())
     };
-    let needs = w as u64 * h as u64 * 4;
+    let levels = if mip { mip_levels_for(w, h) } else { 1 };
+    // the budget charges the whole chain: a mipmapped texture costs ~4/3 of level 0
+    let needs = mip_chain_bytes(w, h, levels);
     {
         let st = engine.state.lock().unwrap();
         if st.tex_bytes + needs > TEXTURE_CAP_BYTES {
             return Err(cx.error(&format!(
-                "hw: texture_budget_exceeded: texture {label} needs {needs} bytes, job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+                "hw: texture_budget_exceeded: texture {label} needs {needs} bytes ({levels} mip level(s)), job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
                 st.tex_bytes
             )));
         }
     }
-    let (tex, view) = upload_texture(&engine.gpu, w, h, &rgba, &format!("kit texture {label}"));
+    let (tex, view) = upload_texture(&engine.gpu, w, h, &rgba, &format!("kit texture {label}"), mip, srgb);
     let sampler = engine.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("kit sampler"),
         address_mode_u: wgpu::AddressMode::Repeat,
@@ -1952,7 +2341,9 @@ fn texture_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) ->
         address_mode_w: wgpu::AddressMode::Repeat,
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+        // trilinear only when there is a chain to blend: a single-level texture keeps Nearest,
+        // which is what every texture loaded before {mip: true} exists does
+        mipmap_filter: if levels > 1 { wgpu::MipmapFilterMode::Linear } else { wgpu::MipmapFilterMode::Nearest },
         ..Default::default()
     });
     let bind = engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1963,11 +2354,16 @@ fn texture_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) ->
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
         ],
     });
+    let format_name = if srgb { "Rgba8UnormSrgb" } else { "Rgba8Unorm" };
+    engine.op_log.lock().unwrap().push(format!(
+        "TEXTURE label={label} mip_levels={levels} format={format_name} bytes={needs} level0={}",
+        w as u64 * h as u64 * 4
+    ));
     let mut st = engine.state.lock().unwrap();
     st.tex_bytes += needs;
     st.next_texture += 1;
     let id = st.next_texture;
-    st.textures.insert(id, TexEntry { _tex: tex, _sampler: sampler, bind, w, h, label });
+    st.textures.insert(id, TexEntry { _tex: tex, sampler, view, bind, w, h, label });
     Ok(Val::num(id as f64))
 }
 
@@ -2458,11 +2854,24 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
                     let Some(mesh) = meshes.get(&d.mesh) else { continue };
                     let texed = mesh.tex.and_then(|t| textures.get(&t)).zip(mesh.uvbuf.as_ref());
                     if let Some((tex, uvbuf)) = texed {
-                        if cur != 1 {
-                            pass.set_pipeline(&engine.gpu.pipeline3d_tex);
-                            cur = 1;
+                        // detail is a third pipeline variant (base sampler/texture + detail pair);
+                        // everything else still runs the plain textured or the untextured pipeline
+                        match mesh.detail_bind.as_ref() {
+                            Some(dbind) => {
+                                if cur != 3 {
+                                    pass.set_pipeline(&engine.gpu.pipeline3d_detail);
+                                    cur = 3;
+                                }
+                                pass.set_bind_group(1, dbind, &[]);
+                            }
+                            None => {
+                                if cur != 1 {
+                                    pass.set_pipeline(&engine.gpu.pipeline3d_tex);
+                                    cur = 1;
+                                }
+                                pass.set_bind_group(1, &tex.bind, &[]);
+                            }
                         }
-                        pass.set_bind_group(1, &tex.bind, &[]);
                         pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
                         pass.set_vertex_buffer(1, uvbuf.slice(..));
                     } else {
@@ -2738,6 +3147,8 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
                 tris,
                 uvbuf: None,
                 tex: None,
+                detail: None,
+                detail_bind: None,
             },
         );
         mesh_ids.push(id);
@@ -2799,7 +3210,9 @@ pub fn run_script(engine: &Arc<Engine>, code: &str) -> Result<ScriptReport, Stri
     let program_text = format!("{PRELUDE}\n{code}");
     let program = runtime.program(&program_text, &ProgramOptions::new());
     let outcome = program.run().map_err(|interrupted| format!("psychoscript interrupted: {interrupted:?}"))?;
-    let log_lines: Vec<String> = outcome.log_lines().iter().map(|l| l.to_string()).collect();
+    let mut log_lines: Vec<String> = outcome.log_lines().iter().map(|l| l.to_string()).collect();
+    // host notes (texture mip levels / format / budget) ride along after the scene's own console.log
+    log_lines.extend(engine.op_log.lock().unwrap().drain(..));
     if let Err(diagnostic) = &outcome.result {
         return Err(format!("psychoscript failed: {diagnostic:?}"));
     }

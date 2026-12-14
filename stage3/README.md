@@ -8,12 +8,29 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
 
     bash stage3/smoke.sh      # build -> daemon -> kit scene -> 120-frame MP4 -> pixel checks
     bash stage3/smoke_gltf.sh # the same, for the glb scene: model load -> coverage -> 2-render md5
+    bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
+
+## Daemon concurrency (unit ②/S4-C)
+
+One daemon per root, and a live socket is never stolen:
+
+- **Live socket:** before unlinking anything the daemon probes the socket with `UnixStream::connect`.
+  A socket that answers belongs to a running daemon, so the newcomer logs
+  `SOCKET IN USE <path> (pid=N) — refusing to start` and exits 2, leaving the file (and the owner) alone.
+  Only a refused/dead socket is reclaimed (`stale socket removed`).
+- **Root lock:** `root/run/hwaro.lock` holds the daemon pid; a second `daemon` on the same root (any
+  socket) logs `ROOT IN USE <root> (pid=N) — refusing to start` and exits 2. A pid that fails
+  `kill -0` is stale and is taken over. `mcp` never takes the lock (it is a client, and its auto-spawn
+  path must stay open), and normal shutdown removes the lock.
+- **Two daemons:** different roots + different sockets run side by side; the same script+seed renders
+  the same frame md5 as a serial reference. Covered by the `concurrency` tear contract.
 
 ## kit API (injected as Psychoscript globals)
 
 - `hw.kit.camera({fov, near, far, pos, lookAt, up})` — host op. Perspective + view matrix, returns a camera id.
 - `hw.kit.mesh({shape: "cube"|"plane", size})` — host op. Geometry -> vertex/index buffers, returns a mesh id.
-- `hw.kit.material({mesh, color, emissive})` — host op. Base colour + emissive on a mesh; a later call replaces it.
+- `hw.kit.material({mesh, color, emissive, texture, detail})` — host op. Base colour + emissive on a mesh; a later call replaces it. `texture` is a `hw.kit.texture` id, and the opt-in `detail` id is sampled at uv*2 (repeat) and multiplied into the base colour.
+- `hw.kit.texture(path | {path}, {mip, srgb})` — host op. Both options default off: `{mip: true}` builds the full mip chain (trilinear, budget charged for the whole chain) and `{srgb: true}` uploads as `Rgba8UnormSrgb` instead of `Rgba8Unorm`. They combine: `{mip, srgb}` builds the chain through the sRGB blit pipeline so every level stays `Rgba8UnormSrgb` (linear-light filtering), and an sRGB base can take a unorm `detail`.
 - `hw.kit.draw(canvas, {mesh, camera, pos, rot, scale, color})` — host op. One draw call; `color` overrides the material for that draw.
 - `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, applies each primitive's `baseColorFactor` through `hw.kit.material`, and returns `{path, bytes, generator, prims, nodes}` where every node carries `{name, mesh, pos, rot, scale, color}`.
 - `hw.kit.tween(target, {from, to, dur, ease, loop})` — **JS prelude**. Pure interpolation of numeric fields; `loop: false|true|"pingpong"`; `dur` in frames.
