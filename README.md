@@ -29,7 +29,7 @@ wgpu는 처음부터 라이브러리이므로 **그 층이 통째로 사라진�
 
 ## 현재 상태
 
-Stage 0–3 통과(2026-12-13, 각 단계 검수 기록 있음). **설계 §5 로드맵 전 단계 완료.**
+Stage 0–3 통과(2026-12-13) + Stage 4·5 증분 완료(2026-12-14, 검수 합격). **설계 §5 로드맵 전 단계 완료.**
 
 | 단계 | 목표 | 결과 | 증거 |
 |---|---|---|---|
@@ -37,8 +37,10 @@ Stage 0–3 통과(2026-12-13, 각 단계 검수 기록 있음). **설계 §5 �
 | 1 | 지속 device, 결정적 120프레임 MP4 | 통과 | 3회 실행 산출물 바이트 동일, 552ms |
 | 2 | 웜 데몬·잡 큐·복구·MCP | 통과 | 왕복 95–146ms, `kill -9` 복구 1.57s, smoke 17 PASS |
 | 3 | **에이전트가 kit만으로 씬 완성** | 통과 | raw op 0건, 120프레임 62,990B, 픽셀 자체검증 |
+| 4 | 회귀 게이트·텍스처 v2·2데몬 동시성 | 통과 | `BASELINE OK (4)` · `MULTITEX SMOKE OK` · `TEAR CONTRACT OK (7)` |
+| 5 | 장면 완성도: 스페큘러·HDR 마감·그림자 (전부 옵트인) | 통과 | `SCENEFINISH SMOKE OK` (20프레임) · `BASELINE OK (4)` |
 
-Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG, **밉·sRGB·detail 옵트인**) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 7종(2데몬 동시성 포함) · **회귀 baseline**(`regress.sh`, 4씬 PNG md5 고정).
+Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG, **밉·sRGB·detail 옵트인**) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 7종(2데몬 동시성 포함) · **회귀 baseline**(`regress.sh`, 4씬 PNG md5 고정) · **스페큘러 하이라이트·HDR 노출/톤매핑/블룸·방향광 그림자**(Stage 5, 전부 옵트인).
 
 ## 빠른 시작
 
@@ -51,6 +53,7 @@ bash smoke_gltf.sh      # .glb 로드 → 커버리지 → 2회 렌더 md5 일�
 bash smoke_postfx.sh    # 2패스 FX: 비네트·채도·밝기 수치 검사     → POSTFX SMOKE OK
 bash smoke_texlight.sh  # 텍스처·조명 on/off 밝기 차, 경로 탈출 거부 → TEXLIGHT SMOKE OK
 bash smoke_multitex.sh  # 밉·sRGB·detail 조합 픽셀 검사            → MULTITEX SMOKE OK
+bash smoke_scenefinish.sh # 스페큘러·HDR 톤매핑/블룸·그림자 픽셀 검사 → SCENEFINISH SMOKE OK
 bash tear/run.sh        # 계약 7종(순서·결정론·파라미터·취소·스냅샷·동시성) → TEAR CONTRACT OK (7)
 bash regress.sh         # 4씬 PNG md5 회귀 게이트(baseline 대조)  → BASELINE OK (4)
 ```
@@ -102,8 +105,8 @@ for (let t = 0; t < hw.frames(); t++) {
 | 층 | API |
 |---|---|
 | 카메라·지오메트리 | `hw.kit.camera` · `hw.kit.mesh` · `hw.kit.primitives.{box,sphere,plane}` · `hw.kit.gltf` |
-| 재질·조명 | `hw.kit.material({color, emissive, texture})` · `hw.kit.texture(path)` · `hw.kit.light({dir, color, intensity, ambient})` |
-| 화면 | `hw.kit.postFX(cv, {vignette, brightness, contrast, saturation})` — 미설정 시 원본 단일패스 |
+| 재질·조명 | `hw.kit.material({color, emissive, texture, detail, specular, shininess})` · `hw.kit.texture(path, {mip, srgb})` · `hw.kit.light({dir, color, intensity, ambient, shadow})` |
+| 화면 | `hw.kit.postFX(cv, {vignette, brightness, contrast, saturation, exposure, tonemap, bloom, bloomThreshold})` — 기본값이면 원본 단일패스, HDR 옵트인은 Rgba16Float 경로 |
 | 애니메이션 | `hw.kit.tween(state, {from, to, dur, ease, loop})` · `hw.kit.tick(t)` · 이징 12종 |
 
 `tween`·`tick`·이징·추형은 **JS 프렐루드**(호스트 op 없음), 나머지는 호스트 op. 씬 JS는 ambient access가 없다 — 파일 접근도 `hw.kit.gltf`/`hw.kit.texture`의 경로 구속(상대 경로만, `..`·절대 경로 거부)을 통과해야 한다.
@@ -111,6 +114,7 @@ for (let t = 0; t < hw.frames(); t++) {
 ## 설계 결정 (요약)
 
 - **결정론**: 같은 `script + seed + params` → 같은 산출물. 시퀀스 PNG md5·MP4 바이트까지 2회 렌더 대조로 검증한다.
+- **옵트인**: 새 기능(밉·sRGB·detail·스페큘러·HDR 마감·그림자)은 명시할 때만 픽셀을 바꾼다. 기본 경로는 기존 4씬 baseline md5로 고정한다.
 - **스냅샷은 데이터 전용**: 살아있는 VM 토큰·GPU 핸들은 저장하지 않는다. 세션 = 코드 + 시드 + 파라미터 → 재생·롤백 가능.
 - **자원 중재**: 동시 렌더 1, 텍스처 예산 64MiB, 초과 잡은 명시적 `texture_budget_exceeded`로 거부.
 - **취소**: 대기 잡은 즉시, 실행 중 잡은 프레임 경계에서. 부분 산출물은 남기지 않는다(`artifacts_removed` 로그).
@@ -137,6 +141,8 @@ for (let t = 0; t < hw.frames(); t++) {
 
 - 텍스처: 메시당 base 1장 + 선택적 `detail` 1장(uv×2 repeat). 밉·sRGB는 **옵트인**(`{mip:true}` / `{srgb:true}`, 조합 가능). 큐브맵·텍스처 배열·압축 포맷(KTX2/Basis) 미지원.
 - glTF는 `.glb` 부분집합만: 텍스처·스킨·애니메이션·모프·카메라·extensions 거부.
+- 조명은 방향광 1개 + 앰비언트(그림자 맵 1장, 1024²)만: 다중 광원·CSM·IBL/SSAO 없음.
+- 셀프체크 완화(문서·호스트 로그 명시): 블룸 프레임은 해석적 center 검사 waiver(`POSTFX_HDR_WAIVER`), 그림자 프레임은 center coverage 완화(`SHADOW_WAIVER`) — 픽셀 정확성은 `smoke_scenefinish.sh`가 검증한다.
 - 2데몬: 같은 root·소켓은 기동 시 명시적으로 거부(`ROOT IN USE` / `SOCKET IN USE`, exit 2)하고, 다른 root+sock 2데몬 병행은 계약으로 md5 일치까지 검증(2026-12-14). 프로세스당 동시 렌더는 1.
 - 회귀: 기존 4씬 PNG md5는 `stage3/baseline/manifest.json`에 고정, `bash stage3/regress.sh` → `BASELINE OK (4)`. MP4 md5는 같은 머신·ffmpeg 빌드에서만 게이트(다르면 경고).
 - Rune `ui outline` 결과 카드: 위젯 카탈로그에 이미지·비디오가 없어 **경로+통계 카드**로 강등 확정 — `docs/research/rune-ui-outline.md`
@@ -144,7 +150,7 @@ for (let t = 0; t < hw.frames(); t++) {
 ## 문서
 
 - 설계 정본: [`docs/design/webgpu-daemon-design.md`](docs/design/webgpu-daemon-design.md)
-- 단계 검수: [`docs/review/`](docs/review/)
+- 단계 검수: [`docs/review/`](docs/review/) · 단계 설계: [`stage4-plan.md`](docs/design/stage4-plan.md) · [`stage5-plan.md`](docs/design/stage5-plan.md)
 - tear 통합: [`docs/research/tear-integration.md`](docs/research/tear-integration.md) · [계약 스위트](docs/research/tear/07-contract-suite.md)
 
 ## 라이선스

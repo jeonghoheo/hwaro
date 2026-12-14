@@ -8,6 +8,7 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
 
     bash stage3/smoke.sh      # build -> daemon -> kit scene -> 120-frame MP4 -> pixel checks
     bash stage3/smoke_gltf.sh # the same, for the glb scene: model load -> coverage -> 2-render md5
+    bash stage3/smoke_scenefinish.sh # Stage 5: specular / HDR finish / shadows (20 frames) -> SCENEFINISH SMOKE OK
     bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
 
 ## Daemon concurrency (unit ②/S4-C)
@@ -132,3 +133,41 @@ through a cosine palette, floor plane. Zero raw geometry calls: `grep -c "hw.tri
   built-in checker renders with no file (p90-p10 164.0), and `../stage2/...`, `/etc/...`,
   `assets/does_not_exist.png` all refused before the file is opened. Output is kept in
   `artifacts/texlight/pass1|pass2`.
+## Scene finish (Stage 5, all opt-in)
+
+Plan: `docs/design/stage5-plan.md`. Every addition keeps the pre-Stage-5 path bit for bit when the
+new fields are omitted; `regress.sh` (`BASELINE OK (4)`) is the no-effect gate, and
+`smoke_scenefinish.sh` exercises 20 frames (S5-A t0-3, S5-B t4-12, S5-C t13-19) with two identical
+renders and independent pixel assertions.
+
+- **S5-A specular** — `hw.kit.material({..., specular, shininess})`: Blinn-Phong highlight
+  `light.rgb * ((1-ambient) * specular * pow(max(dot(N, normalize(L+V)),0), shininess) * intensity)`,
+  `specular` default 0 (off = exact old path), 0..=4; `shininess` default 32, 1..=256. Uniform grows
+  176 -> 208 B (`eye`, `spec`). Pipeline variants stay 3 (uniform branch); `expected_center` mirrors
+  the term on untextured draws. Measured: peak 91.7 -> 236.0, dark patch delta 0.00, light move shifts
+  peak (145,90) -> (123,110); `specular:0` frame md5 == omitted frame.
+- **S5-B HDR postFX v2** — `hw.kit.postFX(cv, {..., exposure, tonemap, bloom, bloomThreshold})`,
+  all default off (`exposure 1`, `tonemap "none"`, `bloom 0`, `bloomThreshold 1.0`) keep the legacy
+  8-bit path. Any non-default uses an Rgba16Float scene target (copies of the 2D/3D pipelines) and a
+  composite pass: scene RGB -> + bloom -> * exposure -> Reinhard `c/(1+c)` or ACES Narkowicz fit ->
+  existing brightness/contrast/saturation/vignette. Bloom = bright(x)=max(x-threshold,0) at half res,
+  7-tap separable Gaussian H pass + V in composite (clamp-to-edge). Measured: exposure 102 -> 204,
+  Reinhard(4)=204 vs none 255, ACES(4)=248, bloom halo 5.6 -> 68.3 with the corner unchanged.
+  `bloom>0` frames waive the analytic centre probe (logged `POSTFX_HDR_WAIVER`); pixel checks live in
+  the smoke. Budget charges HDR `w*h*8` + bloom half-res `ceil(w/2)*ceil(h/2)*8` once per canvas;
+  `POSTFX_HDR` is logged once per settings change.
+- **S5-C shadows** — `hw.kit.light({..., shadow})`: omitted/`false` off; `true` or
+  `{on, strength (0..=1, default 1), bias (0..=0.05, default 0.002)}` on; state round-trips through
+  `hw.kit.light(L)`. A 1024x1024 Depth32Float map (comparison sampler, LessEqual) is fitted to the
+  frame's draw AABB with an orthographic light view (R = max(0.5, r*1.05+0.01), near 0.01, far
+  2R+2, WebGPU depth 0..1), filled by a depth-only pass before colour, and sampled by 3x3 PCF
+  (`textureSampleCompareLevel`, +/-1/1024). Six new shadow pipelines (plain/tex/detail x Rgba8/
+  Rgba16Float); unshadowed pipelines untouched. `vis = 1 - strength*(1-pcf)` scales diffuse and
+  specular only; ambient/emissive stay. Budget: 4,194,304 B charged once per job on the first frame
+  that actually runs the depth pass (`shadow on && draws nonempty`). Shadow frames relax the centre
+  probe to coverage (`SHADOW_WAIVER`); `SHADOW` log once per settings change. Measured:
+  k_lit=0.8493 -> (130,134,143), k_sh=0.25 -> (38,40,42), 1116 interior pixels all match, lit floor
+  max delta 0, strength 0.5 -> (84,87,93), light move centroid 183.4 -> 123.4.
+- **Combination** — t19 runs specular + shadow + Reinhard + bloom together. Not supported/unchanged
+  by design: glTF material extensions, multiple lights/shadows, CSM, IBL/SSAO/DOF, cube maps,
+  compressed textures.

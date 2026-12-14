@@ -68,6 +68,7 @@ API 설계 원칙 (baku의 전략 복제):
 | Stage 3 | kit 층(카메라·트윈·메시·재질) — 장기 공사 | 에이전트가 kit만으로 씬 완성 | 범위 축소 지속 |
 
 > Stage 3 완료(2026-12-13). Stage 4(회귀 게이트·재질 v2·2데몬 동시성)는 [`stage4-plan.md`](stage4-plan.md)가 정한다.
+> Stage 4 완료(2026-12-14). Stage 5(장면 완성도: 스페큘러·HDR 마감·그림자)는 [`stage5-plan.md`](stage5-plan.md)가 정한다.
 
 ## 6. 리스크·미확인
 

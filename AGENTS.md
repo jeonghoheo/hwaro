@@ -2,9 +2,9 @@
 
 에이전트 구동형 헤드리스 WebGPU 렌더 데몬. 설계 정본: `docs/design/webgpu-daemon-design.md` (§0~§10). 조사 코퍼스: `docs/research/`.
 
-## 현재 상태 (2026-12-13)
+## 현재 상태 (2026-12-14)
 
-Stage 0(스파이크) 전 — 설계·조사 완료, 구현 미착수. Stage 정의는 설계 §5.
+Stage 0~5 + 증분 완료(검수 합격) — 설계 §5, Stage 4 `docs/design/stage4-plan.md`, Stage 5 `docs/design/stage5-plan.md`, 검수 `docs/review/stage{0..5}.md`. 빌드·검증 명령은 `README.md`·`stage3/README.md`.
 
 ## 작업 규칙
 

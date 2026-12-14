@@ -50,13 +50,29 @@ struct U {
     light: vec4<f32>,   // xyz = direction toward the light, w = ambient
     lcol: vec4<f32>,    // rgb = light colour, w = intensity; (1,1,1,1) until hw.kit.light runs
     color: vec4<f32>,   // rgb = base colour, a = emissive
+    eye: vec4<f32>,     // xyz = camera eye in world space (Blinn-Phong V)
+    spec: vec4<f32>,    // x = specular strength (0 = opt-out), y = shininess, zw unused
+    lightVP: mat4x4<f32>, // S5-C: world -> light clip (orthographic, WebGPU depth 0..1)
+    shadow: vec4<f32>,  // x = shadow enabled (0/1), y = strength, z = bias, w unused
 };
 
 @group(0) @binding(0) var<uniform> u: U;
 
+// Blinn-Phong highlight, added on top of the lambert term only when u.spec.x > 0: with specular 0
+// the fragment entries keep exactly the arithmetic they had, so lightless/spec-less scenes do not
+// move a single bit. vis is the shadow factor the shadow path fills in; 1.0 today (a *1.0 is exact).
+fn hw_spec(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    let L = normalize(u.light.xyz);
+    let V = normalize(u.eye.xyz - p);
+    let vis = 1.0;
+    return u.lcol.rgb
+        * ((1.0 - u.light.w) * u.spec.x * pow(max(dot(n, normalize(L + V)), 0.0), u.spec.y) * u.lcol.w * vis);
+}
+
 struct VOut3 {
     @builtin(position) clip: vec4<f32>,
     @location(0) nrm: vec3<f32>,
+    @location(1) wpos: vec3<f32>,
 };
 
 @vertex
@@ -64,6 +80,7 @@ fn vs3(@location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>) -> VOut3 {
     var out: VOut3;
     out.clip = u.mvp * vec4<f32>(pos, 1.0);
     out.nrm = nrm;
+    out.wpos = (u.model * vec4<f32>(pos, 1.0)).xyz;
     return out;
 }
 
@@ -74,7 +91,10 @@ fn fs3(in: VOut3) -> @location(0) vec4<f32> {
     let d = max(dot(n, L), 0.0);
     let base = u.color.rgb;
     let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
-    let rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    if (u.spec.x > 0.0) {
+        rgb = rgb + hw_spec(n, in.wpos);
+    }
     return vec4<f32>(rgb, 1.0);
 }
 
@@ -87,6 +107,7 @@ struct VOutT {
     @builtin(position) clip: vec4<f32>,
     @location(0) nrm: vec3<f32>,
     @location(1) uv: vec2<f32>,
+    @location(2) wpos: vec3<f32>,
 };
 
 @vertex
@@ -99,6 +120,7 @@ fn vs3t(
     out.clip = u.mvp * vec4<f32>(pos, 1.0);
     out.nrm = nrm;
     out.uv = uv;
+    out.wpos = (u.model * vec4<f32>(pos, 1.0)).xyz;
     return out;
 }
 
@@ -109,7 +131,10 @@ fn fs3t(in: VOutT) -> @location(0) vec4<f32> {
     let d = max(dot(n, L), 0.0);
     let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb;
     let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
-    let rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    if (u.spec.x > 0.0) {
+        rgb = rgb + hw_spec(n, in.wpos);
+    }
     return vec4<f32>(rgb, 1.0);
 }
 
@@ -126,8 +151,110 @@ fn fs3td(in: VOutT) -> @location(0) vec4<f32> {
     let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb
         * textureSample(det_img, det_sampler, in.uv * 2.0).rgb;
     let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
-    let rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    if (u.spec.x > 0.0) {
+        rgb = rgb + hw_spec(n, in.wpos);
+    }
     return vec4<f32>(rgb, 1.0);
+}
+
+// ---- S5-C shadows: a 1024x1024 Depth32Float map rendered from the light before the colour pass,
+// sampled here with a comparison sampler. The plain variant binds it in group 1 (the plain
+// pipeline has no texture group); the textured/detail variants bind the same bind group at group 2.
+// No shadow-less entry point reads either address, so those pipelines and entries are untouched.
+@group(1) @binding(0) var shadow_samp_plain: sampler_comparison;
+@group(1) @binding(1) var shadow_map_plain: texture_depth_2d;
+@group(2) @binding(0) var shadow_samp_tex: sampler_comparison;
+@group(2) @binding(1) var shadow_map_tex: texture_depth_2d;
+
+// P = world position of the fragment. clip -> ndc -> [0,1] uv/depth (WebGPU framebuffer origin is
+// top-left, so y flips), 3x3 PCF of the reference depth at ±1 texel. Outside the light frustum, or
+// with shadow off, the fragment is fully lit; a *1.0 leaves the shadow-less arithmetic alone.
+fn hw_shadow(map: texture_depth_2d, samp: sampler_comparison, p: vec3<f32>) -> f32 {
+    if (u.shadow.x < 0.5) {
+        return 1.0;
+    }
+    let clip = u.lightVP * vec4<f32>(p, 1.0);
+    let ndc = clip.xyz;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    let depth = ndc.z;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || depth < 0.0 || depth > 1.0) {
+        return 1.0;
+    }
+    // `ref` is a WGSL reserved word, so the reference depth is named ref_z
+    let ref_z = depth - u.shadow.z;
+    let texel = 1.0 / 1024.0;
+    var acc = 0.0;
+    for (var j: i32 = -1; j <= 1; j = j + 1) {
+        for (var i: i32 = -1; i <= 1; i = i + 1) {
+            acc = acc + textureSampleCompareLevel(map, samp, uv + vec2<f32>(f32(i), f32(j)) * texel, ref_z);
+        }
+    }
+    let pcf = acc / 9.0;
+    return 1.0 - u.shadow.y * (1.0 - pcf);
+}
+
+// the Blinn-Phong term again, with the shadow visibility multiplied in at the same tail position
+// hw_spec has it at (a *1.0 is exact, so vis = 1 reproduces the shadow-less value bit for bit)
+fn hw_spec_vis(n: vec3<f32>, p: vec3<f32>, vis: f32) -> vec3<f32> {
+    let L = normalize(u.light.xyz);
+    let V = normalize(u.eye.xyz - p);
+    return u.lcol.rgb
+        * ((1.0 - u.light.w) * u.spec.x * pow(max(dot(n, normalize(L + V)), 0.0), u.spec.y) * u.lcol.w * vis);
+}
+
+// shadow variants: the same shading as fs3/fs3t/fs3td with vis appended to the diffuse product and
+// passed to the specular term. The shadow-less entries above are never modified.
+@fragment
+fn fs3_shadow(in: VOut3) -> @location(0) vec4<f32> {
+    let L = normalize(u.light.xyz);
+    let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    let d = max(dot(n, L), 0.0);
+    let vis = hw_shadow(shadow_map_plain, shadow_samp_plain, in.wpos);
+    let base = u.color.rgb;
+    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
+    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    if (u.spec.x > 0.0) {
+        rgb = rgb + hw_spec_vis(n, in.wpos, vis);
+    }
+    return vec4<f32>(rgb, 1.0);
+}
+
+@fragment
+fn fs3t_shadow(in: VOutT) -> @location(0) vec4<f32> {
+    let L = normalize(u.light.xyz);
+    let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    let d = max(dot(n, L), 0.0);
+    let vis = hw_shadow(shadow_map_tex, shadow_samp_tex, in.wpos);
+    let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb;
+    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
+    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    if (u.spec.x > 0.0) {
+        rgb = rgb + hw_spec_vis(n, in.wpos, vis);
+    }
+    return vec4<f32>(rgb, 1.0);
+}
+
+@fragment
+fn fs3td_shadow(in: VOutT) -> @location(0) vec4<f32> {
+    let L = normalize(u.light.xyz);
+    let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    let d = max(dot(n, L), 0.0);
+    let vis = hw_shadow(shadow_map_tex, shadow_samp_tex, in.wpos);
+    let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb
+        * textureSample(det_img, det_sampler, in.uv * 2.0).rgb;
+    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
+    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    if (u.spec.x > 0.0) {
+        rgb = rgb + hw_spec_vis(n, in.wpos, vis);
+    }
+    return vec4<f32>(rgb, 1.0);
+}
+
+// depth-only light pass: position in, light clip out (the per-draw uniform's mvp is lightVP*model)
+@vertex
+fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return u.mvp * vec4<f32>(pos, 1.0);
 }
 
 // ---- mip chain: one oversized triangle samples the previous level into the next one. wgpu has no
@@ -198,20 +325,160 @@ fn fspost(in: POut) -> @location(0) vec4<f32> {
     rgb = rgb * (1.0 - pu.fx.x * d * d);
     return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
 }
+
+// ---- postFX v2 (S5-B): the scene lands in an Rgba16Float target, so a fragment may carry a value
+// above 1.0; this second pass is where bloom, exposure and tonemapping compress it back into 8 bits.
+// The stage order is fixed: bloom -> *exposure -> tonemap -> brightness -> contrast -> saturation ->
+// vignette -> clamp, with the scene alpha carried through untouched.
+struct HU {
+    // x = exposure, y = bloom strength, z = bloom threshold, w = tonemap code (0 none, 1 reinhard, 2 aces)
+    hdr: vec4<f32>,
+    // x = vignette, y = brightness, z = contrast, w = saturation (the legacy grade, now applied here)
+    fx: vec4<f32>,
+    // xy = one bloom-buffer texel step in uv (1/bw, 1/bh), zw unused
+    dims: vec4<f32>,
+};
+
+@group(0) @binding(0) var hdr_sampler: sampler;
+@group(0) @binding(1) var hdr_tex: texture_2d<f32>;
+@group(0) @binding(2) var bloom_tex: texture_2d<f32>;
+@group(0) @binding(3) var<uniform> hu: HU;
+
+fn hw_bright(c: vec3<f32>, t: f32) -> vec3<f32> {
+    return max(c - vec3<f32>(t), vec3<f32>(0.0));
+}
+
+fn hw_tonemap(c: vec3<f32>, mode: f32) -> vec3<f32> {
+    let x = max(c, vec3<f32>(0.0));
+    if (mode < 0.5) {
+        return x;
+    }
+    if (mode < 1.5) {
+        return x / (vec3<f32>(1.0) + x);
+    }
+    // ACES (Narkowicz fit), clamped to the displayable range
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// pass 1: bright-threshold then a horizontal-only 7-tap gaussian into the half-resolution buffer.
+// Weights are fixed and normalised; the sampler is clamp-to-edge, so the edges use the border texel.
+@fragment
+fn fsbloom(in: POut) -> @location(0) vec4<f32> {
+    let t = vec2<f32>(hu.dims.x, 0.0);
+    var acc = hw_bright(textureSample(hdr_tex, hdr_sampler, in.uv).rgb, hu.hdr.z) * 0.215208;
+    acc = acc + hw_bright(textureSample(hdr_tex, hdr_sampler, in.uv + t).rgb, hu.hdr.z) * 0.190724;
+    acc = acc + hw_bright(textureSample(hdr_tex, hdr_sampler, in.uv - t).rgb, hu.hdr.z) * 0.190724;
+    acc = acc + hw_bright(textureSample(hdr_tex, hdr_sampler, in.uv + 2.0 * t).rgb, hu.hdr.z) * 0.131402;
+    acc = acc + hw_bright(textureSample(hdr_tex, hdr_sampler, in.uv - 2.0 * t).rgb, hu.hdr.z) * 0.131402;
+    acc = acc + hw_bright(textureSample(hdr_tex, hdr_sampler, in.uv + 3.0 * t).rgb, hu.hdr.z) * 0.070270;
+    acc = acc + hw_bright(textureSample(hdr_tex, hdr_sampler, in.uv - 3.0 * t).rgb, hu.hdr.z) * 0.070270;
+    return vec4<f32>(acc, 1.0);
+}
+
+// pass 2 (inside the final composite): the same 7 taps applied vertically to the half-resolution
+// buffer, so the two passes together are one separable 2D gaussian of fixed weights.
+@fragment
+fn fspost_hdr(in: POut) -> @location(0) vec4<f32> {
+    let src = textureSample(hdr_tex, hdr_sampler, in.uv);
+    var c = src.rgb;
+    if (hu.hdr.y > 0.0) {
+        let t = vec2<f32>(0.0, hu.dims.y);
+        var b = textureSample(bloom_tex, hdr_sampler, in.uv).rgb * 0.215208;
+        b = b + textureSample(bloom_tex, hdr_sampler, in.uv + t).rgb * 0.190724;
+        b = b + textureSample(bloom_tex, hdr_sampler, in.uv - t).rgb * 0.190724;
+        b = b + textureSample(bloom_tex, hdr_sampler, in.uv + 2.0 * t).rgb * 0.131402;
+        b = b + textureSample(bloom_tex, hdr_sampler, in.uv - 2.0 * t).rgb * 0.131402;
+        b = b + textureSample(bloom_tex, hdr_sampler, in.uv + 3.0 * t).rgb * 0.070270;
+        b = b + textureSample(bloom_tex, hdr_sampler, in.uv - 3.0 * t).rgb * 0.070270;
+        c = c + b * hu.hdr.y;
+    }
+    c = c * hu.hdr.x;
+    c = hw_tonemap(c, hu.hdr.w);
+    c = c * hu.fx.y;
+    c = (c - vec3<f32>(0.5)) * hu.fx.z + vec3<f32>(0.5);
+    let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    c = mix(vec3<f32>(lum), c, hu.fx.w);
+    let d = length(in.uv - vec2<f32>(0.5)) * 1.41421356;
+    c = c * (1.0 - hu.fx.x * d * d);
+    return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+}
 "#;
 
 /// Direction the light comes from, and the ambient floor. One light, scene-wide: these stay the
 /// defaults until a scene calls hw.kit.light, which is what keeps lightless scenes unchanged.
 const LIGHT: [f32; 3] = [-0.35, 0.80, 0.50];
 const AMBIENT: f32 = 0.25;
-/// mvp(64) + model(64) + light(16) + lcol(16) + color(16)
-const UNIFORM_BYTES: u64 = 176;
+/// mvp(64) + model(64) + light(16) + lcol(16) + color(16) + eye(16) + spec(16) + lightVP(64) +
+/// shadow(16) = 288. The S5-C tail is appended, so every offset the older entries read is stable.
+const UNIFORM_BYTES: u64 = 288;
+/// S5-C: one 1024x1024 Depth32Float shadow map per job, charged to the texture budget once.
+const SHADOW_SIZE: u32 = 1024;
+const SHADOW_BYTES: u64 = (SHADOW_SIZE as u64) * (SHADOW_SIZE as u64) * 4;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// postFX uniform: vignette, brightness, contrast, saturation
 const FX_BYTES: u64 = 16;
 /// The no-op grading. A canvas still holding exactly this renders the single-pass path, so scenes
 /// that never call hw.kit.postFX produce byte-identical output to before this feature existed.
 const FX_IDENTITY: [f32; 4] = [0.0, 1.0, 1.0, 1.0];
+/// The HDR scene target format. Scene colour is written here unclamped, so >1 survives to the
+/// composite pass; the canvas itself stays Rgba8Unorm, which is what every baseline frame reads.
+const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// postFX v2 uniform: exposure/bloom/threshold/tonemap + the legacy grade + bloom texel step
+const HDR_UNIFORM_BYTES: u64 = 48;
+
+/// Tonemapping operator for the HDR composite. Only the three spellings below are accepted; the
+/// value is part of the legacy gate, so "none" is required for the original 8-bit path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tonemap {
+    None,
+    Reinhard,
+    Aces,
+}
+
+impl Tonemap {
+    fn parse(s: &str) -> Option<Tonemap> {
+        match s {
+            "none" => Some(Tonemap::None),
+            "reinhard" => Some(Tonemap::Reinhard),
+            "aces" => Some(Tonemap::Aces),
+            _ => None,
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Tonemap::None => "none",
+            Tonemap::Reinhard => "reinhard",
+            Tonemap::Aces => "aces",
+        }
+    }
+    /// Shader code carried in HU.hdr.w (0 none, 1 reinhard, 2 aces).
+    fn code(self) -> f32 {
+        match self {
+            Tonemap::None => 0.0,
+            Tonemap::Reinhard => 1.0,
+            Tonemap::Aces => 2.0,
+        }
+    }
+}
+
+/// S5-B postFX state. LEGACY (exposure 1, tonemap none, bloom 0) is the gate back to the original
+/// single/zero-pass 8-bit path, so a scene that never opts in renders exactly what it used to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HdrCfg {
+    exposure: f32,
+    tonemap: Tonemap,
+    bloom: f32,
+    threshold: f32,
+}
+
+impl HdrCfg {
+    const LEGACY: HdrCfg =
+        HdrCfg { exposure: 1.0, tonemap: Tonemap::None, bloom: 0.0, threshold: 1.0 };
+    /// true when the canvas must take the HDR composite instead of the legacy 8-bit path
+    fn hdr(&self) -> bool {
+        self.exposure != 1.0 || self.tonemap != Tonemap::None || self.bloom != 0.0
+    }
+}
 
 #[derive(Clone, Debug)]
 struct Tri {
@@ -250,6 +517,10 @@ impl Shape {
 struct Mat {
     color: [f32; 4],
     emissive: f32,
+    /// Blinn-Phong highlight strength: 0 (the default) keeps the old fragment path bit for bit.
+    specular: f32,
+    /// Blinn-Phong exponent (1..=256, default 32); only read when specular > 0.
+    shininess: f32,
 }
 
 /// One triangle of a glb mesh in mesh-local space (the node scale is already baked in) together
@@ -292,6 +563,29 @@ struct TexEntry {
     label: String,
 }
 
+/// S5-C shadow settings, part of the light state. OFF by default (strength 1.0, bias 0.002 are the
+/// values a later opt-in starts from), so a scene that never mentions a shadow keeps the old path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ShadowCfg {
+    on: bool,
+    strength: f32,
+    bias: f32,
+}
+
+impl Default for ShadowCfg {
+    fn default() -> Self {
+        ShadowCfg { on: false, strength: 1.0, bias: 0.002 }
+    }
+}
+
+/// One depth-only shadow map plus the comparison sampler and bind group that read it.
+struct ShadowMap {
+    _tex: wgpu::Texture,
+    view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+    bind: wgpu::BindGroup,
+}
+
 /// The scene-wide light. The default reproduces the old fixed LIGHT/AMBIENT constants exactly, so a
 /// scene that never calls hw.kit.light produces identical pixels.
 #[derive(Clone, Copy, Debug)]
@@ -303,11 +597,13 @@ struct Light {
     /// scales the diffuse term only, so intensity 0 leaves the ambient floor visible
     intensity: f32,
     ambient: f32,
+    /// S5-C shadow settings (off unless a scene opts in)
+    shadow: ShadowCfg,
 }
 
 impl Default for Light {
     fn default() -> Self {
-        Light { dir: LIGHT, rgb: [1.0, 1.0, 1.0], intensity: 1.0, ambient: AMBIENT }
+        Light { dir: LIGHT, rgb: [1.0, 1.0, 1.0], intensity: 1.0, ambient: AMBIENT, shadow: ShadowCfg::default() }
     }
 }
 
@@ -344,12 +640,34 @@ struct Canvas {
     ubuf: Option<wgpu::Buffer>,
     ubuf_slots: u32,
     ubind: Option<wgpu::BindGroup>,
+    /// S5-C: per-draw light-space MVP buffer (same U layout, only mvp read by vs_shadow)
+    shadow_ubuf: Option<wgpu::Buffer>,
+    shadow_slots: u32,
+    shadow_ubind: Option<wgpu::BindGroup>,
     /// postFX state per canvas: [vignette, brightness, contrast, saturation]
     fx: [f32; 4],
     fx_tex: Option<wgpu::Texture>,
     fx_view: Option<wgpu::TextureView>,
     fx_ubuf: Option<wgpu::Buffer>,
     fx_bind: Option<wgpu::BindGroup>,
+    /// S5-B: exposure/tonemap/bloom. LEGACY unless a scene opts in.
+    hdr: HdrCfg,
+    /// Rgba16Float scene target the composite pass samples (allocated on first HDR frame only)
+    hdr_tex: Option<wgpu::Texture>,
+    hdr_view: Option<wgpu::TextureView>,
+    hdr_samp: Option<wgpu::Sampler>,
+    hdr_ubuf: Option<wgpu::Buffer>,
+    /// composite bind group (scene + bloom + uniform); binding 2 falls back to the scene view when
+    /// no bloom buffer exists, and the shader skips the tap because bloom strength is 0
+    hdr_bind: Option<wgpu::BindGroup>,
+    /// half-resolution bloom buffer (pass 1 target), allocated only once bloom > 0
+    bloom_tex: Option<wgpu::Texture>,
+    bloom_view: Option<wgpu::TextureView>,
+    bloom_bind: Option<wgpu::BindGroup>,
+    /// last settings announced on the host log, so POSTFX_HDR is one line per change, not per frame
+    hdr_logged: Option<HdrCfg>,
+    /// set once the first bloom frame waives the analytic self-check (recorded in the host log)
+    hdr_waived: bool,
     padded: usize,
     bytes: u64,
 }
@@ -363,6 +681,22 @@ pub struct Gpu {
     /// textured + detail: group 1 = sampler/tex (0/1) + detail sampler/tex (2/3)
     pub pipeline3d_detail: wgpu::RenderPipeline,
     pub pipeline_post: wgpu::RenderPipeline,
+    /// S5-B: the same scene pipelines retargeted at Rgba16Float (legacy ones stay untouched)
+    pub pipeline2d_hdr: wgpu::RenderPipeline,
+    pub pipeline3d_hdr: wgpu::RenderPipeline,
+    pub pipeline3d_tex_hdr: wgpu::RenderPipeline,
+    pub pipeline3d_detail_hdr: wgpu::RenderPipeline,
+    /// bloom pass 1 (horizontal) and the final HDR composite (pass 2 + exposure/tonemap/grade)
+    pub pipeline_bloom: wgpu::RenderPipeline,
+    pub pipeline_post_hdr: wgpu::RenderPipeline,
+    /// S5-C: the depth-only light pass and the six shadow colour variants (3 shapes x 2 targets)
+    pub pipeline_shadow: wgpu::RenderPipeline,
+    pub pipeline3d_shadow: wgpu::RenderPipeline,
+    pub pipeline3d_tex_shadow: wgpu::RenderPipeline,
+    pub pipeline3d_detail_shadow: wgpu::RenderPipeline,
+    pub pipeline3d_shadow_hdr: wgpu::RenderPipeline,
+    pub pipeline3d_tex_shadow_hdr: wgpu::RenderPipeline,
+    pub pipeline3d_detail_shadow_hdr: wgpu::RenderPipeline,
     /// mip-chain blit, one pipeline per texture format so the target format always matches
     pub pipeline_blit_unorm: wgpu::RenderPipeline,
     pub pipeline_blit_srgb: wgpu::RenderPipeline,
@@ -371,10 +705,69 @@ pub struct Gpu {
     pub bgl_tex_detail: wgpu::BindGroupLayout,
     pub bgl_blit: wgpu::BindGroupLayout,
     pub bgl_post: wgpu::BindGroupLayout,
+    pub bgl_hdr: wgpu::BindGroupLayout,
+    /// S5-C: comparison sampler (0) + depth texture (1), bound at group 1 or 2 by the shadow entries
+    pub bgl_shadow: wgpu::BindGroupLayout,
     /// min_uniform_buffer_offset_alignment: per-draw uniform slot stride
     pub slot_align: u32,
     pub adapter: String,
     pub backend: String,
+}
+
+/// One scene pipeline for a given colour target format. The legacy Rgba8Unorm pipelines are built
+/// inline above (they predate this helper and must not change); the S5-B HDR copies go through here
+/// with the same entries and a depth state that matches the 2D (never writes, Always) or 3D
+/// (writes, LessEqual) path.
+#[allow(clippy::too_many_arguments)]
+fn scene_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    label: &str,
+    layout: Option<&wgpu::PipelineLayout>,
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    ventry: &str,
+    fentry: &str,
+    format: wgpu::TextureFormat,
+    flat_2d: bool,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    let (depth_write, depth_compare) = if flat_2d {
+        (false, wgpu::CompareFunction::Always)
+    } else {
+        (true, wgpu::CompareFunction::LessEqual)
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout,
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(ventry),
+            compilation_options: Default::default(),
+            buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(depth_write),
+            depth_compare: Some(depth_compare),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fentry),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 impl Gpu {
@@ -668,6 +1061,134 @@ impl Gpu {
             cache: None,
         });
 
+        // ---- S5-C shadow map: a 1024x1024 Depth32Float target written by a depth-only pass and
+        // read by the shadow colour variants. The depth texture can only be sampled through a
+        // comparison sampler, which is what bgl_shadow declares. ----
+        let bgl_shadow = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow map"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        // plain shadow: [uniform, shadow] / textured + detail: [uniform, texture(s), shadow]
+        let layout3_shadow = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d shadow"),
+            bind_group_layouts: &[Some(&bgl3), Some(&bgl_shadow)],
+            immediate_size: 0,
+        });
+        let layout_tex_shadow = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d textured shadow"),
+            bind_group_layouts: &[Some(&bgl3), Some(&bgl_tex), Some(&bgl_shadow)],
+            immediate_size: 0,
+        });
+        let layout_detail_shadow = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d textured detail shadow"),
+            bind_group_layouts: &[Some(&bgl3), Some(&bgl_tex_detail), Some(&bgl_shadow)],
+            immediate_size: 0,
+        });
+        let sh_vb3: [Option<wgpu::VertexBufferLayout>; 1] = [Some(wgpu::VertexBufferLayout {
+            array_stride: 24,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+            ],
+        })];
+        let sh_vbt: [Option<wgpu::VertexBufferLayout>; 2] = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 24,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &[
+                    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+                ],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 8,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 2 }],
+            }),
+        ];
+        // the light pass: position only (stride 24, loc 0), no fragment stage, depth written
+        let shadow_vb: [Option<wgpu::VertexBufferLayout>; 1] = [Some(wgpu::VertexBufferLayout {
+            array_stride: 24,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 }],
+        })];
+        let pipeline_shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow depth"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow depth"),
+                bind_group_layouts: &[Some(&bgl3)],
+                immediate_size: 0,
+            })),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow"),
+                compilation_options: Default::default(),
+                buffers: &shadow_vb,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let shadow_pipeline = |label: &str, layout: &wgpu::PipelineLayout, buffers: &[Option<wgpu::VertexBufferLayout>], ventry: &str, fentry: &str, fmt: wgpu::TextureFormat| {
+            scene_pipeline(&device, &shader, label, Some(layout), buffers, ventry, fentry, fmt, false, None)
+        };
+        let pipeline3d_shadow =
+            shadow_pipeline("kit3d shadow", &layout3_shadow, &sh_vb3, "vs3", "fs3_shadow", wgpu::TextureFormat::Rgba8Unorm);
+        let pipeline3d_tex_shadow =
+            shadow_pipeline("kit3d textured shadow", &layout_tex_shadow, &sh_vbt, "vs3t", "fs3t_shadow", wgpu::TextureFormat::Rgba8Unorm);
+        let pipeline3d_detail_shadow = shadow_pipeline(
+            "kit3d textured detail shadow",
+            &layout_detail_shadow,
+            &sh_vbt,
+            "vs3t",
+            "fs3td_shadow",
+            wgpu::TextureFormat::Rgba8Unorm,
+        );
+        // the same three entries again for the S5-B Rgba16Float target
+        let pipeline3d_shadow_hdr =
+            shadow_pipeline("kit3d shadow hdr", &layout3_shadow, &sh_vb3, "vs3", "fs3_shadow", HDR_FORMAT);
+        let pipeline3d_tex_shadow_hdr =
+            shadow_pipeline("kit3d textured shadow hdr", &layout_tex_shadow, &sh_vbt, "vs3t", "fs3t_shadow", HDR_FORMAT);
+        let pipeline3d_detail_shadow_hdr = shadow_pipeline(
+            "kit3d textured detail shadow hdr",
+            &layout_detail_shadow,
+            &sh_vbt,
+            "vs3t",
+            "fs3td_shadow",
+            HDR_FORMAT,
+        );
         // mip blit: one sampler + one texture at group 0, no vertex buffer, no depth
         let bgl_blit = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mip blit"),
@@ -789,7 +1310,189 @@ impl Gpu {
             cache: None,
         });
 
-        let slot_align = device.limits().min_uniform_buffer_offset_alignment.max(UNIFORM_BYTES as u32);
+        // ---- S5-B HDR: the scene pipelines again with only the colour target format changed
+        // (Rgba16Float, so a fragment may write >1). Vertex/fragment entries are the same ones, so
+        // both paths shade identically; the legacy pipelines above are never modified. ----
+        let hdr_vb3: [Option<wgpu::VertexBufferLayout>; 1] = [Some(wgpu::VertexBufferLayout {
+            array_stride: 24,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+            ],
+        })];
+        let hdr_vbt: [Option<wgpu::VertexBufferLayout>; 2] = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 24,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &[
+                    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+                ],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: 8,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &[
+                    wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 2 },
+                ],
+            }),
+        ];
+        let layout3_hdr = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d hdr"),
+            bind_group_layouts: &[Some(&bgl3)],
+            immediate_size: 0,
+        });
+        let layout_tex_hdr = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d textured hdr"),
+            bind_group_layouts: &[Some(&bgl3), Some(&bgl_tex)],
+            immediate_size: 0,
+        });
+        let layout_detail_hdr = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d textured detail hdr"),
+            bind_group_layouts: &[Some(&bgl3), Some(&bgl_tex_detail)],
+            immediate_size: 0,
+        });
+        let hdr_vb2: [Option<wgpu::VertexBufferLayout>; 1] = [Some(wgpu::VertexBufferLayout {
+            array_stride: 24,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 0 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 8, shader_location: 1 },
+            ],
+        })];
+        let pipeline2d_hdr = scene_pipeline(
+            &device,
+            &shader,
+            "tri2d hdr",
+            None,
+            &hdr_vb2,
+            "vs",
+            "fs",
+            wgpu::TextureFormat::Rgba16Float,
+            true,
+            Some(wgpu::BlendState::ALPHA_BLENDING),
+        );
+        let pipeline3d_hdr = scene_pipeline(
+            &device,
+            &shader,
+            "kit3d hdr",
+            Some(&layout3_hdr),
+            &hdr_vb3,
+            "vs3",
+            "fs3",
+            wgpu::TextureFormat::Rgba16Float,
+            false,
+            None,
+        );
+        let pipeline3d_tex_hdr = scene_pipeline(
+            &device,
+            &shader,
+            "kit3d textured hdr",
+            Some(&layout_tex_hdr),
+            &hdr_vbt,
+            "vs3t",
+            "fs3t",
+            wgpu::TextureFormat::Rgba16Float,
+            false,
+            None,
+        );
+        let pipeline3d_detail_hdr = scene_pipeline(
+            &device,
+            &shader,
+            "kit3d textured detail hdr",
+            Some(&layout_detail_hdr),
+            &hdr_vbt,
+            "vs3t",
+            "fs3td",
+            wgpu::TextureFormat::Rgba16Float,
+            false,
+            None,
+        );
+
+        // HDR post group: sampler(0) + scene(1) + bloom(2) + 48-byte uniform(3). The bloom pass and
+        // the composite share it, so one layout (and one pipeline layout) covers both passes.
+        let bgl_hdr = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("postfx hdr"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(HDR_UNIFORM_BYTES),
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let hdr_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("postfx hdr"),
+            bind_group_layouts: &[Some(&bgl_hdr)],
+            immediate_size: 0,
+        });
+        let post_hdr_pipeline = |label: &str, entry: &str, fmt: wgpu::TextureFormat| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&hdr_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vspost"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: fmt, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline_bloom = post_hdr_pipeline("postfx bloom h", "fsbloom", wgpu::TextureFormat::Rgba16Float);
+        let pipeline_post_hdr = post_hdr_pipeline("postfx hdr", "fspost_hdr", wgpu::TextureFormat::Rgba8Unorm);
+
+        // dynamic offsets must be a multiple of min_uniform_buffer_offset_alignment, and a slot must
+        // hold the whole uniform, so round the uniform size up to the device alignment.
+        let ualign = device.limits().min_uniform_buffer_offset_alignment.max(1) as u64;
+        let slot_align = (UNIFORM_BYTES.div_ceil(ualign) * ualign) as u32;
         Ok(Gpu {
             device,
             queue,
@@ -798,6 +1501,19 @@ impl Gpu {
             pipeline3d_tex,
             pipeline3d_detail,
             pipeline_post,
+            pipeline2d_hdr,
+            pipeline3d_hdr,
+            pipeline3d_tex_hdr,
+            pipeline3d_detail_hdr,
+            pipeline_bloom,
+            pipeline_post_hdr,
+            pipeline_shadow,
+            pipeline3d_shadow,
+            pipeline3d_tex_shadow,
+            pipeline3d_detail_shadow,
+            pipeline3d_shadow_hdr,
+            pipeline3d_tex_shadow_hdr,
+            pipeline3d_detail_shadow_hdr,
             pipeline_blit_unorm,
             pipeline_blit_srgb,
             bgl3,
@@ -805,6 +1521,8 @@ impl Gpu {
             bgl_tex_detail,
             bgl_blit,
             bgl_post,
+            bgl_hdr,
+            bgl_shadow,
             slot_align,
             adapter: info.name,
             backend: format!("{:?}", info.backend),
@@ -826,6 +1544,12 @@ struct State {
     frame_no: u32,
     fails: Vec<u32>,
     tex_bytes: u64,
+    /// S5-C: one shadow map per job, allocated on the first frame that turns shadows on
+    shadow: Option<ShadowMap>,
+    /// last (strength, bias) announced on the host log, so SHADOW is one line per change
+    shadow_logged: Option<(f32, f32)>,
+    /// set once the first shadow frame relaxes the analytic centre check to coverage
+    shadow_waived: bool,
 }
 
 pub struct Engine {
@@ -976,7 +1700,14 @@ function __geom(kind, pos, nrm, idx, uv) {
 
 // one scene-wide light as plain JS state: hw.kit.light() reads it, so a tween can drive the
 // numbers and the scene pushes the current values every frame.
-const __light = { dir: [-0.35, 0.80, 0.50], color: [1, 1, 1], intensity: 1, ambient: 0.25 };
+const __light = {
+  dir: [-0.35, 0.80, 0.50],
+  color: [1, 1, 1],
+  intensity: 1,
+  ambient: 0.25,
+  // S5-C: shadow state travels with the light, so hw.kit.light(L) can reproduce it exactly
+  shadow: { on: false, strength: 1, bias: 0.002 }
+};
 
 function __primBox(w, h, d) {
   const hx = __num(w, 1) / 2, hy = __num(h, 1) / 2, hz = __num(d, 1) / 2;
@@ -1070,14 +1801,21 @@ const hw = {
     },
     // postFX(canvas, cfg): per-canvas grading, read every frame, so a tween can push into it.
     // Neutral (vignette 0, brightness 1, contrast 1, saturation 1) keeps the single-pass path.
+    // S5-B fields (exposure/tonemap/bloom/bloomThreshold) are forwarded as-is when present, so the
+    // host can refuse a wrong type or an out-of-range value instead of silently using a default.
     postFX: function (canvas, cfg) {
       const c = cfg || {};
-      return __hw.postFX(canvas, {
+      const o = {
         vignette: __num(c.vignette, 0),
         brightness: __num(c.brightness, 1),
         contrast: __num(c.contrast, 1),
         saturation: __num(c.saturation, 1)
-      });
+      };
+      if (c.exposure !== undefined) o.exposure = c.exposure;
+      if (c.tonemap !== undefined) o.tonemap = c.tonemap;
+      if (c.bloom !== undefined) o.bloom = c.bloom;
+      if (c.bloomThreshold !== undefined) o.bloomThreshold = c.bloomThreshold;
+      return __hw.postFX(canvas, o);
     },
     // texture(path | {path}, opts): decode one PNG relative to the stage3 root (same containment
     // rule as hw.kit.gltf) and return an id for hw.kit.material({ texture: id }). No path (or "")
@@ -1101,23 +1839,51 @@ const hw = {
       }
       if (o.intensity !== undefined) __light.intensity = __num(o.intensity, 1);
       if (o.ambient !== undefined) __light.ambient = __num(o.ambient, 0.25);
+      // shadow is opt-in and sticky: undefined keeps the current state (that is what makes
+      // hw.kit.light(L) a round trip), true starts from the defaults, an object overrides field by
+      // field and false only clears on. Anything else is forwarded unchanged so the host rejects it
+      // instead of this layer quietly coercing a bad value into "off".
+      if (o.shadow !== undefined) {
+        const s = o.shadow;
+        if (s === true) {
+          __light.shadow = { on: true, strength: 1, bias: 0.002 };
+        } else if (s === false) {
+          __light.shadow = { on: false, strength: __light.shadow.strength, bias: __light.shadow.bias };
+        } else if (s !== null && typeof s === "object" && !Array.isArray(s)) {
+          __light.shadow = {
+            on: s.on === undefined ? true : s.on,
+            strength: s.strength === undefined ? __light.shadow.strength : s.strength,
+            bias: s.bias === undefined ? __light.shadow.bias : s.bias
+          };
+        } else {
+          __light.shadow = { on: s, strength: __light.shadow.strength, bias: __light.shadow.bias };
+        }
+      }
       __hw.light({
         dir: __light.dir,
         color: __light.color,
         intensity: __light.intensity,
-        ambient: __light.ambient
+        ambient: __light.ambient,
+        shadow: __light.shadow
       });
       return __light;
     },
+    // material({ mesh, color, emissive, texture, detail, specular, shininess }) — specular is a
+    // Blinn-Phong highlight strength (default 0 = off, the exact old shader path) and shininess its
+    // exponent (default 32). Both are forwarded only when the scene wrote them, so an omitted field
+    // really stays omitted (no coercion that would hide a bad value from the host validation).
     material: function (opts) {
       const o = opts || {};
-      return __hw.material({
+      const m = {
         mesh: o.mesh,
         color: o.color || [1, 1, 1],
         emissive: __num(o.emissive, 0),
         texture: o.texture,
         detail: o.detail
-      });
+      };
+      if (o.specular !== undefined) m.specular = o.specular;
+      if (o.shininess !== undefined) m.shininess = o.shininess;
+      return __hw.material(m);
     },
     // gltf(path): read one .glb relative to the stage3 root, register its primitives as meshes and
     // return one entry per drawable node. The host bakes the node scale into the geometry and hands
@@ -1361,6 +2127,110 @@ fn m4_cols(m: &M4) -> [f32; 16] {
     *m
 }
 
+/// m * (x, y, z, 1) for a column-major matrix
+fn m4_apply(m: &M4, p: V3) -> V3 {
+    v3(
+        m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+        m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+        m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+    )
+}
+
+/// right-handed orthographic projection, clip z in [0, 1] (WebGPU): view z in [-far, -near] maps to
+/// 0..1, exactly the convention m4_perspective already uses.
+fn m4_ortho(l: f32, r: f32, b: f32, t: f32, near: f32, far: f32) -> M4 {
+    let mut m = [0.0f32; 16];
+    m[0] = 2.0 / (r - l);
+    m[5] = 2.0 / (t - b);
+    m[10] = 1.0 / (near - far);
+    m[12] = -(r + l) / (r - l);
+    m[13] = -(t + b) / (t - b);
+    m[14] = near / (near - far);
+    m[15] = 1.0;
+    m
+}
+
+/// Local bounds of a mesh's unit shape, in the same space the vertex buffer and the analytic trace
+/// use: cube +-0.5 on every axis, plane y = 0 with x/z in +-0.5 (plane_geometry), glb the triangle
+/// extents (the node scale is already baked into tris).
+fn local_bounds(mesh: &Mesh) -> (V3, V3) {
+    match mesh.shape {
+        Shape::Cube => (v3(-0.5, -0.5, -0.5), v3(0.5, 0.5, 0.5)),
+        Shape::Plane => (v3(-0.5, 0.0, -0.5), v3(0.5, 0.0, 0.5)),
+        Shape::Gltf => {
+            let mut lo = v3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+            let mut hi = v3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for tr in &mesh.tris {
+                for p in tr.p.iter() {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(p[k]);
+                        hi[k] = hi[k].max(p[k]);
+                    }
+                }
+            }
+            (lo, hi)
+        }
+    }
+}
+
+/// World AABB of every kit draw, as (centre, radius). Radius is the largest distance from the
+/// centre to one of the eight box corners, which is what the light's orthographic extent is sized
+/// from (a sphere around the AABB never clips the geometry at any light angle).
+fn world_bounds(draws: &[Draw3], meshes: &BTreeMap<u32, Mesh>) -> Option<(V3, f32)> {
+    let mut lo = v3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+    let mut hi = v3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    let mut any = false;
+    for d in draws {
+        let Some(mesh) = meshes.get(&d.mesh) else { continue };
+        let s = d.scale * mesh.size;
+        if s <= 0.0 {
+            continue;
+        }
+        let model = m4_model(d.pos, d.rot, s);
+        let (l, h) = local_bounds(mesh);
+        for i in 0..8 {
+            let p = v3(
+                if i & 1 == 0 { l[0] } else { h[0] },
+                if i & 2 == 0 { l[1] } else { h[1] },
+                if i & 4 == 0 { l[2] } else { h[2] },
+            );
+            let w = m4_apply(&model, p);
+            for k in 0..3 {
+                lo[k] = lo[k].min(w[k]);
+                hi[k] = hi[k].max(w[k]);
+            }
+            any = true;
+        }
+    }
+    if !any {
+        return None;
+    }
+    let c = v3((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, (lo[2] + hi[2]) * 0.5);
+    let mut r = 0.0f32;
+    for i in 0..8 {
+        let p = v3(
+            if i & 1 == 0 { lo[0] } else { hi[0] },
+            if i & 2 == 0 { lo[1] } else { hi[1] },
+            if i & 4 == 0 { lo[2] } else { hi[2] },
+        );
+        let dv = v_sub(p, c);
+        r = r.max(v_dot(dv, dv).sqrt());
+    }
+    Some((c, r))
+}
+
+/// lightVP for one frame: the light looks at the scene bounds from the light side, with an
+/// orthographic box padded to the AABB sphere (R = max(0.5, r*1.05 + 0.01)).
+fn light_view_proj(dir: V3, c: V3, r: f32) -> M4 {
+    let big = 0.5f32.max(r * 1.05 + 0.01);
+    let l = v_norm(dir);
+    let up = if l[1].abs() > 0.95 { v3(0.0, 0.0, 1.0) } else { v3(0.0, 1.0, 0.0) };
+    let eye = v_add(c, v_scale(l, big + 1.0));
+    let view = m4_look_at(eye, c, up);
+    let proj = m4_ortho(-big, big, -big, big, 0.01, 2.0 * big + 2.0);
+    m4_mul(&proj, &view)
+}
+
 // ---------------------------------------------------------------------------------------------
 // host value helpers
 // ---------------------------------------------------------------------------------------------
@@ -1408,6 +2278,36 @@ fn opt_f32<'a>(cx: &mut HostCtx<'a>, obj: Val<'a>, name: &str, default: f32) -> 
         },
         Err(_) => Ok(default),
     }
+}
+
+/// An optional number field whose presence is meaningful: absent (or undefined) means `default`,
+/// a present value must be a finite number inside lo..=hi, otherwise the material op fails. This is
+/// stricter than opt_f32 on purpose — hw.kit.material specular/shininess must not swallow a typo.
+fn opt_range_f32<'a>(
+    cx: &mut HostCtx<'a>,
+    obj: Val<'a>,
+    name: &str,
+    default: f32,
+    lo: f32,
+    hi: f32,
+) -> Result<f32, Val<'a>> {
+    let v = match cx.get(obj, name) {
+        Ok(v) => v,
+        Err(_) => return Ok(default),
+    };
+    if cx.type_of(v) == "undefined" {
+        return Ok(default);
+    }
+    let n = match v.as_f64() {
+        Some(n) if n.is_finite() => n as f32,
+        _ => {
+            return Err(cx.error(&format!("hw: kit.material {name} must be a finite number")));
+        }
+    };
+    if !(lo..=hi).contains(&n) {
+        return Err(cx.error(&format!("hw: kit.material {name} must be within {lo}..{hi}")));
+    }
+    Ok(n)
 }
 
 fn color_at<'a>(cx: &mut HostCtx<'a>, v: Val<'a>, what: &str) -> Result<[f32; 4], Val<'a>> {
@@ -1511,11 +2411,25 @@ fn canvas<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Res
             fx_view: None,
             fx_ubuf: None,
             fx_bind: None,
+            hdr: HdrCfg::LEGACY,
+            hdr_tex: None,
+            hdr_view: None,
+            hdr_samp: None,
+            hdr_ubuf: None,
+            hdr_bind: None,
+            bloom_tex: None,
+            bloom_view: None,
+            bloom_bind: None,
+            hdr_logged: None,
+            hdr_waived: false,
             vbuf: None,
             vbuf_size: 0,
             ubuf: None,
             ubuf_slots: 0,
             ubind: None,
+            shadow_ubuf: None,
+            shadow_slots: 0,
+            shadow_ubind: None,
             padded,
             bytes,
         },
@@ -1819,7 +2733,11 @@ fn material_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     if detail.is_some() && tex.is_none() {
         return Err(cx.error("hw: kit.material detail needs a base texture too"));
     }
-    let mat = Mat { color, emissive };
+    // specular/shininess are opt-in: absent means specular 0 (no highlight, the old path exactly).
+    // A present value is validated strictly, so a typo is a job error instead of a silent default.
+    let specular = opt_range_f32(cx, opts, "specular", 0.0, 0.0, 4.0)?;
+    let shininess = opt_range_f32(cx, opts, "shininess", 32.0, 1.0, 256.0)?;
+    let mat = Mat { color, emissive, specular, shininess };
     let mut st = engine.state.lock().unwrap();
     if let Some(t) = tex {
         if !st.textures.contains_key(&t) {
@@ -2406,7 +3324,54 @@ fn light_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> R
     if !(0.0..=1.0).contains(&ambient) {
         return Err(cx.error("hw: kit.light ambient must be within 0..=1"));
     }
-    let light = Light { dir, rgb: [color[0], color[1], color[2]], intensity, ambient };
+    // S5-C shadow: absent keeps the previous setting (so a scene that only moves the light keeps its
+    // shadow state); false / true / { on?, strength?, bias? }. Everything is validated before the
+    // light is stored, so a rejected call never half-updates State.light.
+    let prev_shadow = engine.state.lock().unwrap().light.shadow;
+    let shadow_v = cx.get(opts, "shadow").unwrap_or(Val::undefined());
+    let shadow = match cx.type_of(shadow_v) {
+        "undefined" => prev_shadow,
+        "boolean" => {
+            if shadow_v.as_bool().unwrap_or(false) {
+                // true starts from the documented defaults (strength 1, bias 0.002)
+                ShadowCfg { on: true, strength: 1.0, bias: 0.002 }
+            } else {
+                ShadowCfg { on: false, ..prev_shadow }
+            }
+        }
+        "object" => {
+            let mut cfg = ShadowCfg { on: true, ..prev_shadow };
+            let on_v = cx.get(shadow_v, "on").unwrap_or(Val::undefined());
+            match cx.type_of(on_v) {
+                "undefined" => {}
+                "boolean" => cfg.on = on_v.as_bool().unwrap_or(true),
+                _ => return Err(cx.error("hw: kit.light shadow on must be a boolean")),
+            }
+            let strength_v = cx.get(shadow_v, "strength").unwrap_or(Val::undefined());
+            if cx.type_of(strength_v) != "undefined" {
+                match strength_v.as_f64() {
+                    Some(n) if n.is_finite() && (0.0..=1.0).contains(&n) => cfg.strength = n as f32,
+                    Some(n) if n.is_finite() => {
+                        return Err(cx.error("hw: kit.light shadow strength must be within 0..1"))
+                    }
+                    _ => return Err(cx.error("hw: kit.light shadow strength must be a finite number")),
+                }
+            }
+            let bias_v = cx.get(shadow_v, "bias").unwrap_or(Val::undefined());
+            if cx.type_of(bias_v) != "undefined" {
+                match bias_v.as_f64() {
+                    Some(n) if n.is_finite() && (0.0..=0.05).contains(&n) => cfg.bias = n as f32,
+                    Some(n) if n.is_finite() => {
+                        return Err(cx.error("hw: kit.light shadow bias must be within 0..0.05"))
+                    }
+                    _ => return Err(cx.error("hw: kit.light shadow bias must be a finite number")),
+                }
+            }
+            cfg
+        }
+        _ => return Err(cx.error("hw: kit.light shadow must be true, false or { on, strength, bias }")),
+    };
+    let light = Light { dir, rgb: [color[0], color[1], color[2]], intensity, ambient, shadow };
     engine.state.lock().unwrap().light = light;
     let out = cx.object();
     let _ = cx.set(out, "dir", Val::num(dir[0] as f64));
@@ -2423,7 +3388,7 @@ fn post_fx_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) ->
     let id = num_at(cx, args.get(0), "postFX canvas id")? as u32;
     let opts = args.get(1);
     if cx.type_of(opts) != "object" {
-        return Err(cx.error("hw: postFX expects (canvas, { vignette, brightness, contrast, saturation })"));
+        return Err(cx.error("hw: postFX expects (canvas, { vignette, brightness, contrast, saturation, exposure, tonemap, bloom, bloomThreshold })"));
     }
     let fx = [
         opt_f32(cx, opts, "vignette", 0.0)?,
@@ -2437,18 +3402,74 @@ fn post_fx_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) ->
     if !(0.0..=4.0).contains(&fx[1]) || !(0.0..=4.0).contains(&fx[2]) || !(0.0..=4.0).contains(&fx[3]) {
         return Err(cx.error("hw: postFX brightness/contrast/saturation must be within 0..=4"));
     }
+    // S5-B fields. A present value is validated strictly (a typo must not fall back to a default);
+    // absent means the legacy value, so a scene that passes only the old four keeps the 8-bit path.
+    let exposure = fx_range(cx, opts, "exposure", 1.0, 0.0, 16.0)?;
+    let bloom = fx_range(cx, opts, "bloom", 0.0, 0.0, 4.0)?;
+    let threshold = fx_range(cx, opts, "bloomThreshold", 1.0, 0.0, 16.0)?;
+    let tonemap = match cx.get(opts, "tonemap") {
+        Ok(v) if cx.type_of(v) != "undefined" && cx.type_of(v) != "null" => match cx.text(v) {
+            Some(t) => match Tonemap::parse(t.trim()) {
+                Some(m) => m,
+                None => {
+                    return Err(cx.error(&format!(
+                        "hw: postFX tonemap must be one of \"none\", \"reinhard\", \"aces\" (got {t:?})"
+                    )))
+                }
+            },
+            None => {
+                return Err(cx.error("hw: postFX tonemap must be one of \"none\", \"reinhard\", \"aces\" (got a non-string)"));
+            }
+        },
+        _ => Tonemap::None,
+    };
+    let cfg = HdrCfg { exposure, tonemap, bloom, threshold };
     {
         let mut st = engine.state.lock().unwrap();
         let Some(cv) = st.canvases.get_mut(&id) else {
             return Err(cx.error(&format!("hw: postFX on unknown canvas {id}")));
         };
         cv.fx = fx;
+        cv.hdr = cfg;
     }
     let out = cx.object();
     for (k, v) in [("vignette", fx[0]), ("brightness", fx[1]), ("contrast", fx[2]), ("saturation", fx[3])] {
         let _ = cx.set(out, k, Val::num(v as f64));
     }
+    let _ = cx.set(out, "exposure", Val::num(exposure as f64));
+    let tonemap_val = cx.string(tonemap.name());
+    let _ = cx.set(out, "tonemap", tonemap_val);
+    let _ = cx.set(out, "bloom", Val::num(bloom as f64));
+    let _ = cx.set(out, "bloomThreshold", Val::num(threshold as f64));
     Ok(out)
+}
+
+/// An optional S5-B postFX number: absent/undefined keeps the default, anything else must be a
+/// finite f32 inside lo..=hi. Same strictness the material specular fields have.
+fn fx_range<'a>(
+    cx: &mut HostCtx<'a>,
+    obj: Val<'a>,
+    name: &str,
+    default: f32,
+    lo: f32,
+    hi: f32,
+) -> Result<f32, Val<'a>> {
+    let v = match cx.get(obj, name) {
+        Ok(v) => v,
+        Err(_) => return Ok(default),
+    };
+    let ty = cx.type_of(v);
+    if ty == "undefined" || ty == "null" {
+        return Ok(default);
+    }
+    let n = match v.as_f64() {
+        Some(n) if n.is_finite() => n as f32,
+        _ => return Err(cx.error(&format!("hw: postFX {name} must be a finite number"))),
+    };
+    if !(lo..=hi).contains(&n) {
+        return Err(cx.error(&format!("hw: postFX {name} must be within {lo}..{hi}")));
+    }
+    Ok(n)
 }
 
 /// Allocate the offscreen scene texture + fx uniform + bind group the first time a canvas needs
@@ -2510,6 +3531,148 @@ fn apply_fx(c: [f32; 4], x: u32, y: u32, w: u32, h: u32, fx: [f32; 4]) -> [f32; 
         return c;
     }
     let mut rgb = [c[0] * fx[1], c[1] * fx[1], c[2] * fx[1]];
+    for v in rgb.iter_mut() {
+        *v = (*v - 0.5) * fx[2] + 0.5;
+    }
+    let lum = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    for v in rgb.iter_mut() {
+        *v = lum + (*v - lum) * fx[3];
+    }
+    let ux = (x as f32 + 0.5) / w as f32 - 0.5;
+    let uy = (y as f32 + 0.5) / h as f32 - 0.5;
+    let d = (ux * ux + uy * uy).sqrt() * 1.41421356;
+    let k = 1.0 - fx[0] * d * d;
+    [(rgb[0] * k).clamp(0.0, 1.0), (rgb[1] * k).clamp(0.0, 1.0), (rgb[2] * k).clamp(0.0, 1.0), c[3]]
+}
+
+/// Allocate the S5-B offscreen resources for a canvas on its first HDR frame: the Rgba16Float
+/// scene target, the HDR uniform, and (only once bloom > 0) the half-resolution bloom buffer. The
+/// budget is charged exactly once per buffer; later frames reuse what is here.
+fn ensure_hdr(gpu: &Gpu, cv: &mut Canvas, tex_bytes: &mut u64, want_bloom: bool) -> Result<(), String> {
+    if cv.hdr_view.is_none() {
+        let need = cv.w as u64 * cv.h as u64 * 8;
+        if *tex_bytes + need > TEXTURE_CAP_BYTES {
+            return Err(format!(
+                "texture_budget_exceeded: hdr target {}x{} needs {need} bytes, job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+                cv.w, cv.h, *tex_bytes
+            ));
+        }
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("hdr scene"),
+            size: wgpu::Extent3d { width: cv.w, height: cv.h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        // Rgba16Float must be linearly filterable for the half-res bloom upsample; Metal/wgpu 31
+        // advertise it, and the pipeline creation check in smoke_scenefinish proves it at runtime.
+        let samp = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("hdr"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let ubuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("hdr uniform"),
+            size: HDR_UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        cv.hdr_tex = Some(tex);
+        cv.hdr_view = Some(view);
+        cv.hdr_samp = Some(samp);
+        cv.hdr_ubuf = Some(ubuf);
+        *tex_bytes += need;
+        cv.hdr_bind = Some(hdr_bind(gpu, cv, false));
+    }
+    if want_bloom && cv.bloom_view.is_none() {
+        let bw = cv.w.div_ceil(2).max(1);
+        let bh = cv.h.div_ceil(2).max(1);
+        let need = bw as u64 * bh as u64 * 8;
+        if *tex_bytes + need > TEXTURE_CAP_BYTES {
+            return Err(format!(
+                "texture_budget_exceeded: bloom buffer {bw}x{bh} needs {need} bytes, job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+                *tex_bytes
+            ));
+        }
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("bloom"),
+            size: wgpu::Extent3d { width: bw, height: bh, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        cv.bloom_tex = Some(tex);
+        cv.bloom_view = Some(view);
+        *tex_bytes += need;
+        // the composite now samples the real bloom buffer instead of the scene fallback, and the
+        // horizontal pass gets its own group whose binding 2 is never read
+        // the horizontal pass must not have its own colour target bound as a sampled resource in
+        // the same pass, so its group keeps the scene view at binding 2 (never read by fsbloom)
+        cv.bloom_bind = Some(hdr_bind(gpu, cv, false));
+        cv.hdr_bind = Some(hdr_bind(gpu, cv, true));
+    }
+    Ok(())
+}
+
+/// The HDR post bind group: sampler, scene, bloom (or the scene itself when no bloom buffer exists;
+/// the shader skips the taps because bloom strength is 0) and the uniform.
+fn hdr_bind(gpu: &Gpu, cv: &Canvas, bloom: bool) -> wgpu::BindGroup {
+    let second = match (bloom, cv.bloom_view.as_ref()) {
+        (true, Some(v)) => v,
+        _ => cv.hdr_view.as_ref().unwrap(),
+    };
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("hdr post"),
+        layout: &gpu.bgl_hdr,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(cv.hdr_samp.as_ref().unwrap()) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(cv.hdr_view.as_ref().unwrap()) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(second) },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: cv.hdr_ubuf.as_ref().unwrap(),
+                    offset: 0,
+                    size: wgpu::BufferSize::new(HDR_UNIFORM_BYTES),
+                }),
+            },
+        ],
+    })
+}
+
+/// CPU mirror of fspost_hdr with bloom off, in the same operation order, so the pixel self-check
+/// still pins the centre/corner when exposure and/or tonemapping is on. Bloom frames cannot be
+/// mirrored analytically (neighbouring texels feed each pixel), so do_render waives those.
+fn apply_hdr_fx(c: [f32; 4], fx: [f32; 4], cfg: HdrCfg, x: u32, y: u32, w: u32, h: u32) -> [f32; 4] {
+    let e = cfg.exposure;
+    let mut rgb = [c[0] * e, c[1] * e, c[2] * e];
+    for v in rgb.iter_mut() {
+        let x0 = v.max(0.0);
+        *v = match cfg.tonemap {
+            Tonemap::None => x0,
+            Tonemap::Reinhard => x0 / (1.0 + x0),
+            Tonemap::Aces => {
+                ((x0 * (2.51 * x0 + 0.03)) / (x0 * (2.43 * x0 + 0.59) + 0.14)).clamp(0.0, 1.0)
+            }
+        };
+    }
+    for v in rgb.iter_mut() {
+        *v *= fx[1];
+    }
     for v in rgb.iter_mut() {
         *v = (*v - 0.5) * fx[2] + 0.5;
     }
@@ -2695,9 +3858,29 @@ fn expected_center(
         // a textured draw samples a filter PNG, which this analytic trace cannot reproduce, so the
         // self-check falls back to coverage for that surface instead of an exact colour
         let sampled = mesh.tex.is_some();
+        // the same Blinn-Phong term fs3 adds when specular > 0: H = normalize(L + V), V from the
+        // surface to the camera eye. Skipped entirely at specular 0 so the old colour is untouched.
+        let (specular, shininess) = mesh.material.map(|m| (m.specular, m.shininess)).unwrap_or((0.0, 32.0));
+        let mut spec = [0.0f32; 3];
+        if specular > 0.0 {
+            let v = v_norm(v_sub(cam.eye, hit_world));
+            let h = v_add(l, v);
+            if v_dot(h, h) > 1e-12 {
+                let sd = v_dot(n_world, v_norm(h)).max(0.0);
+                let term = (1.0 - light.ambient) * specular * sd.powf(shininess) * light.intensity;
+                for i in 0..3 {
+                    spec[i] = light.rgb[i] * term;
+                }
+            }
+        }
         best = Some((
             along,
-            [base[0] * light.rgb[0] * k, base[1] * light.rgb[1] * k, base[2] * light.rgb[2] * k, 1.0],
+            [
+                base[0] * light.rgb[0] * k + spec[0],
+                base[1] * light.rgb[1] * k + spec[1],
+                base[2] * light.rgb[2] * k + spec[2],
+                1.0,
+            ],
             hit.interior,
             sampled,
         ));
@@ -2711,7 +3894,8 @@ fn expected_center(
 fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, String> {
     let mut st = engine.state.lock().unwrap();
     let t = st.frame_no;
-    let State { canvases, meshes, cameras, light, textures, .. } = &mut *st;
+    let State { canvases, meshes, cameras, light, textures, tex_bytes, shadow, shadow_logged, shadow_waived, .. } =
+        &mut *st;
     let light = *light;
     let Some(cv) = canvases.get_mut(&id) else {
         return Err(format!("renderFramePng on unknown canvas {id}"));
@@ -2721,10 +3905,45 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
     // ---- postFX gate: a canvas still at FX_IDENTITY takes the original single-pass path ----
     let fx = cv.fx;
     let use_fx = fx != FX_IDENTITY;
-    if use_fx {
+    // ---- S5-B gate: exposure/tonemap/bloom all at their legacy values keeps the 8-bit path. ----
+    // Anything else renders the scene into an Rgba16Float target and composites back through
+    // fspost_hdr (bloom -> exposure -> tonemap -> grade), so the >1 range is preserved until then.
+    // The composite already applies the legacy grade, so the 8-bit fx tex/pass is skipped in HDR.
+    let hdr = cv.hdr;
+    let hdr_on = hdr.hdr();
+    if use_fx && !hdr_on {
         ensure_fx(&engine.gpu, cv);
     }
-    let target_view = if use_fx { cv.fx_view.clone().unwrap() } else { cv.view.clone() };
+    let bloom_on = hdr_on && hdr.bloom > 0.0;
+    if hdr_on {
+        if let Err(e) = ensure_hdr(&engine.gpu, cv, tex_bytes, bloom_on) {
+            return Err(e);
+        }
+        if cv.hdr_logged != Some(hdr) {
+            engine.op_log.lock().unwrap().push(format!(
+                "POSTFX_HDR format=Rgba16Float tonemap={} exposure={} bloom={} threshold={}",
+                hdr.tonemap.name(),
+                hdr.exposure,
+                hdr.bloom,
+                hdr.threshold
+            ));
+            cv.hdr_logged = Some(hdr);
+        }
+        if bloom_on && !cv.hdr_waived {
+            engine.op_log.lock().unwrap().push(format!(
+                "POSTFX_HDR_WAIVER bloom={} bloomThreshold={} analytic pixel self-check waived for this frame (bloom taps read neighbouring texels); centre/corner are reference values, smoke_scenefinish asserts the pixels",
+                hdr.bloom, hdr.threshold
+            ));
+            cv.hdr_waived = true;
+        }
+    }
+    let target_view = if hdr_on {
+        cv.hdr_view.clone().unwrap()
+    } else if use_fx {
+        cv.fx_view.clone().unwrap()
+    } else {
+        cv.view.clone()
+    };
 
     // ---- 2D vertices (stage2 path) ----
     let mut vertices: Vec<u8> = Vec::new();
@@ -2758,6 +3977,15 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
     // ---- 3D kit draws: one uniform slot per draw, dynamic offset selects it ----
     let draws: Vec<Draw3> = cv.draws.clone();
     let slot = engine.gpu.slot_align as u64;
+    // ---- S5-C: shadow on/off for this frame and the light's orthographic view-projection, sized
+    // from every kit draw's world AABB. Computed before the uniform write so each draw's U carries it.
+    let shadow_on = light.shadow.on && !draws.is_empty();
+    let mut light_vp: M4 = [0.0f32; 16];
+    if shadow_on {
+        if let Some((c, r)) = world_bounds(&draws, meshes) {
+            light_vp = light_view_proj(light.dir, c, r);
+        }
+    }
     if !draws.is_empty() {
         let want = slot * draws.len() as u64;
         if cv.ubuf.is_none() || (cv.ubuf_slots as u64) < want {
@@ -2809,11 +4037,158 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             for f in [base[0], base[1], base[2], emissive].iter() {
                 bytes.extend_from_slice(&f.to_le_bytes());
             }
+            // eye feeds the Blinn-Phong half vector; a draw colour override only replaces base /
+            // emissive, so specular/shininess always come from the material (0 = spec off).
+            for f in [cam.eye[0], cam.eye[1], cam.eye[2], 0.0].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            let (specular, shininess) = mesh.material.map(|m| (m.specular, m.shininess)).unwrap_or((0.0, 32.0));
+            for f in [specular, shininess, 0.0, 0.0].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            // S5-C tail: the light-space matrix and [enabled, strength, bias, 0]. A frame with
+            // shadows off writes an identity-free zero matrix and enabled = 0, and the shadow-less
+            // entries never read either field.
+            for f in m4_cols(&light_vp).iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            let enabled = if shadow_on { 1.0f32 } else { 0.0 };
+            for f in [enabled, light.shadow.strength, light.shadow.bias, 0.0].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
             engine.gpu.queue.write_buffer(ubuf, i as u64 * slot, &bytes);
         }
     }
 
+    // ---- S5-C shadows: the light looks at this frame's geometry from the light side, and the depth
+    // pass fills a 1024x1024 Depth32Float map before the colour pass. The map is allocated (and
+    // charged to the texture budget) once per job, only on a frame that actually runs the depth
+    // pass (shadow on AND at least one kit draw) — a draw-less 2D frame never pays for it. ----
+    if shadow_on {
+        if shadow.is_none() {
+            if *tex_bytes + SHADOW_BYTES > TEXTURE_CAP_BYTES {
+                return Err(format!(
+                    "texture_budget_exceeded: shadow map {SHADOW_SIZE}x{SHADOW_SIZE} needs {SHADOW_BYTES} bytes, job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+                    *tex_bytes
+                ));
+            }
+            let tex = engine.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("shadow map"),
+                size: wgpu::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            let sampler = engine.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("shadow"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                compare: Some(wgpu::CompareFunction::LessEqual),
+                ..Default::default()
+            });
+            let bind = engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shadow map"),
+                layout: &engine.gpu.bgl_shadow,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(&sampler) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                ],
+            });
+            *tex_bytes += SHADOW_BYTES;
+            *shadow = Some(ShadowMap { _tex: tex, view, sampler, bind });
+        }
+        // one line per settings change (or the first activation), never one per frame
+        if *shadow_logged != Some((light.shadow.strength, light.shadow.bias)) {
+            engine.op_log.lock().unwrap().push(format!(
+                "SHADOW map={}x{} format=Depth32Float bytes={} strength={} bias={}",
+                SHADOW_SIZE, SHADOW_SIZE, SHADOW_BYTES, light.shadow.strength, light.shadow.bias
+            ));
+            *shadow_logged = Some((light.shadow.strength, light.shadow.bias));
+        }
+    }
+    if shadow_on {
+        // the analytic centre/corner check cannot know the shadowed colour, so the shadow frames
+        // relax it to coverage; that waiver is recorded once, not per frame
+        if !*shadow_waived {
+            engine.op_log.lock().unwrap().push(
+                "SHADOW_WAIVER analytic centre self-check relaxed to coverage on shadow frames; smoke_scenefinish asserts the shadowed and lit floor pixels"
+                    .to_string(),
+            );
+            *shadow_waived = true;
+        }
+        // per-draw light-space MVP in the same U slot layout (only the mvp field is read)
+        let want = slot * draws.len() as u64;
+        if cv.shadow_ubuf.is_none() || (cv.shadow_slots as u64) < want {
+            if let Some(old) = cv.shadow_ubuf.take() {
+                old.destroy();
+            }
+            cv.shadow_ubuf = Some(engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("shadow uniforms"),
+                size: want,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            cv.shadow_slots = want as u32;
+            cv.shadow_ubind = Some(engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shadow uniforms"),
+                layout: &engine.gpu.bgl3,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: cv.shadow_ubuf.as_ref().unwrap(),
+                        offset: 0,
+                        size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                    }),
+                }],
+            }));
+        }
+        let subuf = cv.shadow_ubuf.as_ref().unwrap();
+        for (i, d) in draws.iter().enumerate() {
+            let Some(mesh) = meshes.get(&d.mesh) else { continue };
+            let model = m4_model(d.pos, d.rot, d.scale * mesh.size);
+            let lvpm = m4_mul(&light_vp, &model);
+            let mut bytes = vec![0u8; UNIFORM_BYTES as usize];
+            for (k, f) in m4_cols(&lvpm).iter().enumerate() {
+                bytes[k * 4..k * 4 + 4].copy_from_slice(&f.to_le_bytes());
+            }
+            engine.gpu.queue.write_buffer(subuf, i as u64 * slot, &bytes);
+        }
+    }
     let mut encoder = engine.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+    // ---- S5-C: the depth-only light pass, same encoder, before the colour pass. Every draw of the
+    // canvas is rendered (textured, detail and untextured alike) so the map holds the whole scene. ----
+    if shadow_on {
+        if let (Some(map), Some(bind)) = (shadow.as_ref(), cv.shadow_ubind.as_ref()) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadow"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &map.view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&engine.gpu.pipeline_shadow);
+            for (i, d) in draws.iter().enumerate() {
+                let Some(mesh) = meshes.get(&d.mesh) else { continue };
+                pass.set_bind_group(0, bind, &[(i as u32) * engine.gpu.slot_align]);
+                pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                pass.set_index_buffer(mesh.ibuf.slice(..), mesh.index_format);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
+        }
+    }
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("frame"),
@@ -2840,8 +4215,38 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        // the HDR copies are the same entries with an Rgba16Float target: only the pipeline handle
+        // differs, so the shading code is shared and the legacy pipelines are never touched
+        // four handles: the 2D path plus one 3D variant per shape. With shadows on the shadow
+        // entries replace the shadow-less ones (same shading + the visibility factor); the target
+        // format decides which of the two sets is used, so a shadow frame can also be an HDR frame.
+        let (p_2d, p_plain, p_tex, p_detail) = if shadow_on && hdr_on {
+            (
+                &engine.gpu.pipeline2d_hdr,
+                &engine.gpu.pipeline3d_shadow_hdr,
+                &engine.gpu.pipeline3d_tex_shadow_hdr,
+                &engine.gpu.pipeline3d_detail_shadow_hdr,
+            )
+        } else if shadow_on {
+            (
+                &engine.gpu.pipeline2d,
+                &engine.gpu.pipeline3d_shadow,
+                &engine.gpu.pipeline3d_tex_shadow,
+                &engine.gpu.pipeline3d_detail_shadow,
+            )
+        } else if hdr_on {
+            (
+                &engine.gpu.pipeline2d_hdr,
+                &engine.gpu.pipeline3d_hdr,
+                &engine.gpu.pipeline3d_tex_hdr,
+                &engine.gpu.pipeline3d_detail_hdr,
+            )
+        } else {
+            (&engine.gpu.pipeline2d, &engine.gpu.pipeline3d, &engine.gpu.pipeline3d_tex, &engine.gpu.pipeline3d_detail)
+        };
+        let shadow_bind = if shadow_on { shadow.as_ref().map(|s| &s.bind) } else { None };
         if vertex_count > 0 {
-            pass.set_pipeline(&engine.gpu.pipeline2d);
+            pass.set_pipeline(p_2d);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.draw(0..vertex_count, 0..1);
         }
@@ -2855,29 +4260,43 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
                     let texed = mesh.tex.and_then(|t| textures.get(&t)).zip(mesh.uvbuf.as_ref());
                     if let Some((tex, uvbuf)) = texed {
                         // detail is a third pipeline variant (base sampler/texture + detail pair);
-                        // everything else still runs the plain textured or the untextured pipeline
+                        // everything else still runs the plain textured or the untextured pipeline.
+                        // The shadow variant binds the shadow map one group further out, so the
+                        // texture groups stay exactly where they were.
                         match mesh.detail_bind.as_ref() {
                             Some(dbind) => {
-                                if cur != 3 {
-                                    pass.set_pipeline(&engine.gpu.pipeline3d_detail);
-                                    cur = 3;
+                                let want = if shadow_on { 6 } else { 3 };
+                                if cur != want {
+                                    pass.set_pipeline(p_detail);
+                                    cur = want;
                                 }
                                 pass.set_bind_group(1, dbind, &[]);
+                                if let Some(sb) = shadow_bind {
+                                    pass.set_bind_group(2, sb, &[]);
+                                }
                             }
                             None => {
-                                if cur != 1 {
-                                    pass.set_pipeline(&engine.gpu.pipeline3d_tex);
-                                    cur = 1;
+                                let want = if shadow_on { 5 } else { 1 };
+                                if cur != want {
+                                    pass.set_pipeline(p_tex);
+                                    cur = want;
                                 }
                                 pass.set_bind_group(1, &tex.bind, &[]);
+                                if let Some(sb) = shadow_bind {
+                                    pass.set_bind_group(2, sb, &[]);
+                                }
                             }
                         }
                         pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
                         pass.set_vertex_buffer(1, uvbuf.slice(..));
                     } else {
-                        if cur != 2 {
-                            pass.set_pipeline(&engine.gpu.pipeline3d);
-                            cur = 2;
+                        let want = if shadow_on { 4 } else { 2 };
+                        if cur != want {
+                            pass.set_pipeline(p_plain);
+                            cur = want;
+                        }
+                        if let Some(sb) = shadow_bind {
+                            pass.set_bind_group(1, sb, &[]);
                         }
                         pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
                     }
@@ -2888,7 +4307,70 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             }
         }
     }
-    if use_fx {
+    if hdr_on {
+        // HU: [exposure, bloom, threshold, tonemap] / the legacy grade / the bloom texel step
+        let (bw, bh) = match (bloom_on, cv.bloom_tex.as_ref()) {
+            (true, Some(t)) => (t.width() as f32, t.height() as f32),
+            _ => (1.0, 1.0),
+        };
+        let mut bytes = Vec::with_capacity(HDR_UNIFORM_BYTES as usize);
+        for f in [hdr.exposure, hdr.bloom, hdr.threshold, hdr.tonemap.code()].iter() {
+            bytes.extend_from_slice(&f.to_le_bytes());
+        }
+        for f in fx.iter() {
+            bytes.extend_from_slice(&f.to_le_bytes());
+        }
+        for f in [1.0 / bw, 1.0 / bh, 0.0, 0.0].iter() {
+            bytes.extend_from_slice(&f.to_le_bytes());
+        }
+        engine.gpu.queue.write_buffer(cv.hdr_ubuf.as_ref().unwrap(), 0, &bytes);
+        if bloom_on {
+            // pass 1: bright(scene) horizontally blurred into the half-resolution buffer
+            let view = cv.bloom_view.as_ref().unwrap();
+            let bind = cv.bloom_bind.as_ref().unwrap();
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bloom h"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&engine.gpu.pipeline_bloom);
+            pass.set_bind_group(0, bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        // pass 2: vertical bloom taps + exposure + tonemap + the legacy grade, into the canvas
+        let bind = cv.hdr_bind.as_ref().unwrap();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("postfx hdr"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &cv.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&engine.gpu.pipeline_post_hdr);
+        pass.set_bind_group(0, bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    if use_fx && !hdr_on {
         let mut bytes = Vec::with_capacity(FX_BYTES as usize);
         for f in fx.iter() {
             bytes.extend_from_slice(&f.to_le_bytes());
@@ -2960,12 +4442,19 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
         expected_center(&draws, meshes, cameras, clear, &light)
     };
     let on_clear = expected_f == clear;
-    // with a grading active the same grading is applied analytically before comparing, so the
-    // self-check still pins the rendered surface instead of just "something non-background"
-    let tol = if use_fx { 8.0 } else { 2.0 };
-    let clear_want = apply_fx(clear, w / 2, h / 2, w, h, fx);
-    let corner_want = apply_fx(clear, 0, 0, w, h, fx);
-    let center_ok = if sampled {
+    // with a grading (or the HDR finish) active the same chain is applied analytically before
+    // comparing, so the self-check still pins the rendered surface, not just "something visible"
+    let mirror = |c: [f32; 4], px: u32, py: u32| -> [f32; 4] {
+        if hdr_on { apply_hdr_fx(c, fx, hdr, px, py, w, h) } else { apply_fx(c, px, py, w, h, fx) }
+    };
+    let tol = if use_fx || hdr_on { 8.0 } else { 2.0 };
+    let clear_want = mirror(clear, w / 2, h / 2);
+    let corner_want = mirror(clear, 0, 0);
+    let center_ok = if shadow_on && !on_clear {
+        // an S5-C shadow frame cannot be mirrored analytically (the map's PCF decides), so the
+        // centre is checked for coverage and the smoke checks the shadowed/lit pixel values
+        !matches(center, clear_want, tol)
+    } else if sampled {
         // textured surface: require coverage, not an exact colour
         !matches(center, clear_want, tol)
     } else if on_clear {
@@ -2973,13 +4462,15 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
         matches(center, clear_want, tol)
     } else if interior {
         // unambiguous face interior: the centre must carry exactly the analytic surface colour
-        matches(center, apply_fx(expected_f, w / 2, h / 2, w, h, fx), if use_fx { 8.0 } else { 4.0 })
+        matches(center, mirror(expected_f, w / 2, h / 2), if use_fx || hdr_on { 8.0 } else { 4.0 })
     } else {
         // ray lands within a few pixels of a face edge, where the pixel may belong to either face:
         // require surface coverage instead of an exact colour
         !matches(center, clear_want, tol)
     };
-    let ok = matches(corner, corner_want, tol) && center_ok;
+    // bloom has no analytic mirror (each pixel sums neighbouring texels), so those frames are an
+    // explicit waiver: ok=true with centre/corner left as reference values for the smoke to check.
+    let ok = bloom_on || (matches(corner, corner_want, tol) && center_ok);
 
     let path = engine.out_dir.join(frame_name(pattern, t));
     let path_str = path.to_string_lossy().into_owned();
