@@ -1,5 +1,5 @@
 // Stage 2 MCP client example — spawns `hwarod mcp` and drives the stdio JSON-RPC surface.
-// Scope: /Users/heojeongho/Desktop/My/hwaro/stage2 only.
+// Scope: stage2 only.
 //
 //   mcp_client [<hwarod path>]        # HWARO_ROOT, HWARO_SCRIPT, HWARO_MCP_FRAMES, HWARO_MCP_SEED
 //

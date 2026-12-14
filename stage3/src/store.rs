@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Total GPU texture budget for live (queued + running) jobs. Design §5 "8GB: 동시 렌더 1·텍스처 상한".
-pub const TEXTURE_CAP_BYTES: u64 = 64 * 1024 * 1024;
+pub const TEXTURE_CAP_BYTES: u64 = 128 * 1024 * 1024;
 
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()

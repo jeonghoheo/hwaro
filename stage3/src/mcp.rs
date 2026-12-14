@@ -1,5 +1,5 @@
 // hwarod mcp — MCP server over stdio (JSON-RPC 2.0, one JSON object per line = MCP stdio transport).
-// Scope: /Users/heojeongho/Desktop/My/hwaro/stage2 only. Design §10: MCP is the first-class surface.
+// Scope: stage2 only. Design §10: MCP is the first-class surface.
 //
 // This server is a thin proxy: every render decision (queue, texture cap, sessions, artifacts)
 // stays inside the warm daemon. If the daemon socket is absent, we spawn `hwarod daemon` once and

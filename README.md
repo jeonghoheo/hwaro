@@ -10,7 +10,7 @@ agent (OpenCode / Rune / any MCP client)
   │   MCP stdio (5 tools)        or        unix socket JSON-lines (7 ops)
   ▼
 hwarod ── warm process, one wgpu device for its whole life
-  ├─ job queue        one render at a time, texture budget 64 MiB
+  ├─ job queue        one render at a time, texture budget 128 MiB
   ├─ sessions         script + seed + params only (data-only snapshots)
   └─ render           Psychoscript VM → wgpu(Metal) → PNG frames → ffmpeg → MP4
 ```
@@ -29,7 +29,7 @@ wgpu는 처음부터 라이브러리이므로 **그 층이 통째로 사라진�
 
 ## 현재 상태
 
-Stage 0–3 통과(2026-12-13) + Stage 4·5·6 증분 완료(2026-12-14, 검수 합격). **설계 §5 로드맵 전 단계 완료.**
+Stage 0–3 통과(2026-12-13) + Stage 4·5·6·7 증분 완료(2026-12-14, 전 단계 검수 합격). Stage 7은 Khronos glTF 10종 재프로브 8/10(남은 실패 Fox skins·AnimatedMorphCube morph). **설계 §5 로드맵 Stage 7까지 완료.**
 
 | 단계 | 목표 | 결과 | 증거 |
 |---|---|---|---|
@@ -40,8 +40,9 @@ Stage 0–3 통과(2026-12-13) + Stage 4·5·6 증분 완료(2026-12-14, 검수 
 | 4 | 회귀 게이트·텍스처 v2·2데몬 동시성 | 통과 | `BASELINE OK (4)` · `MULTITEX SMOKE OK` · `TEAR CONTRACT OK (7)` |
 | 5 | 장면 완성도: 스페큘러·HDR 마감·그림자 (전부 옵트인) | 통과 | `SCENEFINISH SMOKE OK` (20프레임) · `BASELINE OK (4)` |
 | 6 | glTF 실전 확장: 머티리얼·임베드 PNG 텍스처·노드 TRS 애니메이션 | 통과 | `GLTFEXT SMOKE OK` (17프레임) · `GLTFHARD SMOKE OK` (5프레임) · `GLTF SMOKE OK` · `BASELINE OK (4)` |
+| 7 | glTF 재질 확장: JPEG·PBR 텍스처 슬롯·alpha MASK/BLEND·카메라 허용 | 통과 (검수 합격) | `GLTF7 SMOKE OK` (8프레임) · 실제 Khronos 10종 재측정 8/10(예산 128MiB, 프로브 하네스 자동 프레이밍·전체 노드 렌더, 남은 실패 Fox·AnimatedMorphCube, 상세 `docs/research/gltf-coverage.md`) · `BASELINE OK (4)` · `docs/review/stage7.md` |
 
-Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG, **밉·sRGB·detail 옵트인**) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 7종(2데몬 동시성 포함) · **회귀 baseline**(`regress.sh`, 4씬 PNG md5 고정) · **스페큘러 하이라이트·HDR 노출/톤매핑/블룸·방향광 그림자**(Stage 5, 전부 옵트인) · **glTF 임베드 PNG baseColor 텍스처·sampler·노드 TRS 애니메이션(`model.pose`)**(Stage 6) · **Stage 6 하드닝**(Khronos `BoxTextured`/`BoxAnimated` 실렌더, glTF `*Mipmap*` sampler 렌더 프레임, 임베드 텍스처 예산 초과 런타임).
+Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG, **밉·sRGB·detail 옵트인**) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 7종(2데몬 동시성 포함) · **회귀 baseline**(`regress.sh`, 4씬 PNG md5 고정) · **스페큘러 하이라이트·HDR 노출/톤매핑/블룸·방향광 그림자**(Stage 5, 전부 옵트인) · **glTF 임베드 PNG baseColor 텍스처·sampler·노드 TRS 애니메이션(`model.pose`)**(Stage 6) · **Stage 6 하드닝**(Khronos `BoxTextured`/`BoxAnimated` 실렌더, glTF `*Mipmap*` sampler 렌더 프레임, 임베드 텍스처 예산 초과 런타임) · **Stage 7 glTF 재질 확장**(JPEG·PBR 텍스처 슬롯·alpha MASK/BLEND·카메라 허용).
 
 ## 빠른 시작
 
@@ -57,11 +58,13 @@ bash smoke_multitex.sh  # 밉·sRGB·detail 조합 픽셀 검사            → 
 bash smoke_scenefinish.sh # 스페큘러·HDR 톤매핑/블룸·그림자 픽셀 검사 → SCENEFINISH SMOKE OK
 bash smoke_gltfext.sh   # glTF 임베드 텍스처·sampler·노드 애니메이션 검사(음성 9종 포함) → GLTFEXT SMOKE OK
 bash smoke_gltfhard.sh  # 외부 Khronos glTF 2종·glTF 밉 sampler 렌더 검사 → GLTFHARD SMOKE OK
+bash smoke_gltf7.sh     # glTF JPEG·PBR 텍스처·alpha MASK/BLEND·카메라 검사(8프레임) → GLTF7 SMOKE OK
+bash smoke_mcp.sh       # MCP stdio 5툴 E2E 2회(48프레임 MP4 md5 일치) → MCP SMOKE OK pass=10 fail=0
 bash tear/run.sh        # 계약 7종(순서·결정론·파라미터·취소·스냅샷·동시성) → TEAR CONTRACT OK (7)
 bash regress.sh         # 4씬 PNG md5 회귀 게이트(baseline 대조)  → BASELINE OK (4)
 ```
 
-산출물은 `stage3/artifacts/<job>/`(MP4·PNG·`result.json`), 스모크별로는 `artifacts/gltf|gltfext|gltfhard|postfx|texlight/`에 보존된다. 스모크는 자기 디렉터리만 정리한다.
+산출물은 `stage3/artifacts/<job>/`(MP4·PNG·`result.json`), 스모크별로는 `artifacts/gltf|gltfext|gltfhard|postfx|texlight|mcp/`에 보존된다. 스모크는 자기 디렉터리만 정리한다.
 
 ## MCP로 쓰기
 
@@ -78,6 +81,20 @@ opencode mcp add hwaro --global -- "$PWD/stage3/target/release/hwarod" mcp
 | `hwaro_cancel` | `job` | 대기=즉시 종료, 실행 중=프레임 경계에서 정지·부분 산출물 폐기 |
 
 소켓을 직접 쓸 때의 op: `create_session · submit · status · result · snapshot · cancel · shutdown` (줄 단위 JSON).
+
+### MCP E2E 데모
+
+![MCP E2E 데모](docs/images/mcp_gltf.gif)
+
+*`stage3/scenes/mcp_demo_scene.js` — 48프레임·24fps, MCP 5툴(`hwarod mcp` stdio) 경유로 렌더한 MP4에서 만든 GIF(256px·12fps로 축소). 왼쪽 `assets/BoxTextured.glb`, 오른쪽 `assets/BoxAnimated.glb`(`pose(time)`를 프레임 수에 맞춰 루프)를 kit 바닥·조명·궤도 카메라 위에 배치한다.*
+
+- 검증: `bash stage3/smoke_mcp.sh` → 두 고립 root에서 `MCP SMOKE OK pass=10 fail=0` 2회, 48프레임·24fps MP4 `aad847a858c42ead5cfe277df2d9ea18`(78,573B) md5 2회 일치, 48/48 PNG md5 일치. 장면·실측·로그 경로는 [`stage3/README.md`](stage3/README.md).
+- GIF 재생성(MCP 산출 MP4 → `docs/images/mcp_gltf.gif`):
+  ```sh
+  ffmpeg -y -i stage3/artifacts/mcp/mcp_demo.mp4 \
+    -vf "fps=12,scale=256:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5" \
+    -loop 0 docs/images/mcp_gltf.gif
+  ```
 
 ## 씬은 이렇게 생겼다
 
@@ -119,7 +136,7 @@ for (let t = 0; t < hw.frames(); t++) {
 - **결정론**: 같은 `script + seed + params` → 같은 산출물. 시퀀스 PNG md5·MP4 바이트까지 2회 렌더 대조로 검증한다.
 - **옵트인**: 새 기능(밉·sRGB·detail·스페큘러·HDR 마감·그림자)은 명시할 때만 픽셀을 바꾼다. 기본 경로는 기존 4씬 baseline md5로 고정한다.
 - **스냅샷은 데이터 전용**: 살아있는 VM 토큰·GPU 핸들은 저장하지 않는다. 세션 = 코드 + 시드 + 파라미터 → 재생·롤백 가능.
-- **자원 중재**: 동시 렌더 1, 텍스처 예산 64MiB, 초과 잡은 명시적 `texture_budget_exceeded`로 거부.
+- **자원 중재**: 동시 렌더 1, 텍스처 예산 128MiB, 초과 잡은 명시적 `texture_budget_exceeded`로 거부.
 - **취소**: 대기 잡은 즉시, 실행 중 잡은 프레임 경계에서. 부분 산출물은 남기지 않는다(`artifacts_removed` 로그).
 - **검증은 tear**: `hwarod`를 자식 프로세스로 띄워 계약 7종을 반복 실행(`RUNS=n`). 반복 실행이 실제로 cancel 경합(TOCTOU)을 잡아내 수정으로 이어졌다 — `docs/research/tear/07-contract-suite.md`
 
@@ -131,7 +148,7 @@ for (let t = 0; t < hw.frames(); t++) {
 | `stage1/` | 지속 device, 120프레임 MP4 파이프라인 |
 | `stage2/` | 웜 데몬·잡 큐·스냅샷·MCP 5툴 (삼각형만) |
 | `stage3/` | **현재 본선**: kit 층, glTF, postFX, 텍스처·조명, tear 스위트 |
-| `docs/design/` | 정본 설계(§0–§10), 폐기된 대안 |
+| `docs/design/` | 정본 설계(§0–§10), 폐기된 대안, 단계 설계(`stage4-plan`~`stage7-plan`) |
 | `docs/research/` | baku 역설계, 헤드리스 WebGPU 지형, Psychoscript API, tear 통합 등 |
 | `docs/review/` | 단계별 검수 기록 |
 
@@ -143,7 +160,7 @@ for (let t = 0; t < hw.frames(); t++) {
 ## 알려진 한계 / 미검증
 
 - 텍스처: 메시당 base 1장 + 선택적 `detail` 1장(uv×2 repeat). 밉·sRGB는 **옵트인**(`{mip:true}` / `{srgb:true}`, 조합 가능). 큐브맵·텍스처 배열·압축 포맷(KTX2/Basis) 미지원.
-- glTF는 `.glb` 부분집합만: `baseColorFactor` · `baseColorTexture`(임베드 PNG만 — 팔레트 PNG 포함, `TEXCOORD_0`, sampler 랩/필터/밉, sRGB 업로드) · 노드 TRS 애니메이션(`translation`/`rotation`/`scale`, `LINEAR`/`STEP`/`CUBICSPLINE`, 균일 월드 스케일). Khronos `BoxTextured`(팔레트 PNG·minFilter 9986 밉)·`BoxAnimated`(무명 애니메이션) 2종 실렌더로 검증했다. 스킨·모프/weights·카메라·extensions·외부 URI·JPEG/WebP·alpha blend/mask·노멀/오클루전/발광/금속거칠기 텍스처·비균일 애니메이션 스케일은 명시적 에러로 거부. PBR 금속/거칠기 셰이딩은 없음(Lambert+Blinn-Phong 근사). 다른 외부 glTF 파일은 미검증.
+- glTF는 `.glb` 부분집합만: `baseColorFactor` · `baseColorTexture`(임베드 PNG·JPEG — 팔레트 PNG 포함, `TEXCOORD_0`, sampler 랩/필터/밉, sRGB 업로드) · metallicRoughness/normal/occlusion/emissive 텍스처 · `emissiveFactor` · `alphaMode` OPAQUE/MASK/BLEND · `doubleSided`(엔진이 항상 양면 렌더라 사실상 무시) · 노드 TRS 애니메이션(`translation`/`rotation`/`scale`, `LINEAR`/`STEP`/`CUBICSPLINE`, 균일 월드 스케일). `cameras` 배열은 무시한다(카메라는 `hw.kit.camera`). 미지원(명시적 에러): skins · morph/weights · extensions · sparse accessor · 외부 URI · KTX2/WebP · `TEXCOORD_1+` · 비-TRIANGLES. PBR은 근사 셰이딩(정식 metallic-roughness BRDF/IBL 없음)이고 BLEND 정렬은 없으며 비-OPAQUE mesh는 그림자에서 제외된다. PBR alpha(MASK/BLEND) 프레임은 `PBR_ALPHA_WAIVER`로 자체검사 완화(문서화). JPEG 의존성은 `jpeg-decoder`(MIT/Apache-2.0). Khronos `BoxTextured`(팔레트 PNG·minFilter 9986 밉)·`BoxAnimated`(무명 애니메이션) 2종은 `smoke_gltfhard.sh`로, 합성 Stage 7 픽스처 8종은 `smoke_gltf7.sh`로 검증했다. Khronos 10종 실측은 ignored 로그 기반이며 해당 GLB는 저장소에 커밋하지 않는다(라이선스/용량). 현재 실측은 8/10(목표 달성 — 예산 128MiB, 재프로브 하네스는 모든 노드를 그리며 bbox 기반 자동 프레이밍(fit scale)을 적용; 실패: Fox=skins, AnimatedMorphCube=morph/weights; 상세 `docs/research/gltf-coverage.md`). 다른 외부 glTF 파일은 미검증.
 - 조명은 방향광 1개 + 앰비언트(그림자 맵 1장, 1024²)만: 다중 광원·CSM·IBL/SSAO 없음.
 - 셀프체크 완화(문서·호스트 로그 명시): 블룸 프레임은 해석적 center 검사 waiver(`POSTFX_HDR_WAIVER`), 그림자 프레임은 center coverage 완화(`SHADOW_WAIVER`) — 픽셀 정확성은 `smoke_scenefinish.sh`가 검증한다.
 - 2데몬: 같은 root·소켓은 기동 시 명시적으로 거부(`ROOT IN USE` / `SOCKET IN USE`, exit 2)하고, 다른 root+sock 2데몬 병행은 계약으로 md5 일치까지 검증(2026-12-14). 프로세스당 동시 렌더는 1.
@@ -153,9 +170,12 @@ for (let t = 0; t < hw.frames(); t++) {
 ## 문서
 
 - 설계 정본: [`docs/design/webgpu-daemon-design.md`](docs/design/webgpu-daemon-design.md)
-- 단계 검수: [`docs/review/`](docs/review/) · 단계 설계: [`stage4-plan.md`](docs/design/stage4-plan.md) · [`stage5-plan.md`](docs/design/stage5-plan.md) · [`stage6-plan.md`](docs/design/stage6-plan.md)
+- 단계 검수: [`docs/review/`](docs/review/) ([`stage7.md`](docs/review/stage7.md)) · 단계 설계: [`stage4-plan.md`](docs/design/stage4-plan.md) · [`stage5-plan.md`](docs/design/stage5-plan.md) · [`stage6-plan.md`](docs/design/stage6-plan.md) · [`stage7-plan.md`](docs/design/stage7-plan.md)
 - tear 통합: [`docs/research/tear-integration.md`](docs/research/tear-integration.md) · [계약 스위트](docs/research/tear/07-contract-suite.md)
+- stage3 스모크·검증: [`stage3/README.md`](stage3/README.md) (kit/glTF/tear와 MCP E2E `smoke_mcp.sh`)
 
 ## 라이선스
 
-미정 — 공개 전에 결정한다. 의존: Psychoscript(MIT), wgpu(MIT/Apache-2.0), png(MIT/Apache-2.0).
+[GPL-3.0-or-later](LICENSE) — Copyright (c) 2026 jeonghoheo. baku와 같은 방식(GPL-3.0-or-later)으로 공개한다. baku 코드는 참조·복사하지 않았다(클린룸) — `docs/research/baku-architecture-reverse.md`.
+
+직접 의존: Psychoscript(MIT, © 2026 Anomaly)·Psychoscript-std(MIT)·wgpu(MIT/Apache-2.0)·pollster(MIT/Apache-2.0)·png(MIT/Apache-2.0)·jpeg-decoder(MIT/Apache-2.0)·serde/serde_json(MIT/Apache-2.0). 전문·고지: [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), Khronos 샘플 자산(CC BY 4.0 © 2017 Cesium): [`stage3/assets/README.md`](stage3/assets/README.md).

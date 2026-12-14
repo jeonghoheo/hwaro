@@ -1,5 +1,5 @@
 // Stage 1: one persistent device for the whole run, N frames -> PNG sequence -> H.264 MP4.
-// Scope: /Users/heojeongho/Desktop/My/hwaro/stage1 only.
+// Scope: stage1 only.
 //
 // Structural change vs stage0: instance/adapter/device/pipeline/texture/readback/vertex buffer are
 // created once on the init path; the frame loop only writes the vertex buffer, submits, maps and

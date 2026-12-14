@@ -1,5 +1,5 @@
 // hwarod — warm WebGPU render daemon (Stage 2).
-// Scope: /Users/heojeongho/Desktop/My/hwaro/stage2 only.
+// Scope: stage2 only.
 //
 // Shape: one device/adapter/pipeline for the daemon's lifetime (Stage 1 init path), one warm render
 // worker thread (concurrent renders = 1), JSON-lines protocol on a unix socket, sessions and jobs
@@ -250,7 +250,10 @@ fn run_daemon(root: PathBuf, sock: Option<PathBuf>) -> ! {
         let gpu = Arc::new(gpu);
         std::thread::spawn(move || render_loop(app, gpu, rx));
     }
-    log("QUEUE warm render worker started (max_concurrent_renders=1, texture_cap=64MB)");
+    log(format!(
+        "QUEUE warm render worker started (max_concurrent_renders=1, texture_cap={}MB)",
+        TEXTURE_CAP_BYTES / (1024 * 1024)
+    ));
     for id in requeue {
         let _ = app.tx.send(id);
     }
@@ -753,7 +756,7 @@ fn submit(app: &Arc<App>, req: &Value) -> Value {
         return json!({"ok": false, "error": "bad_params", "detail": e});
     }
 
-    // texture arbitration: summed live estimate (queued + running) must stay under the 64MB cap
+    // texture arbitration: summed live estimate (queued + running) must stay under the TEXTURE_CAP_BYTES cap (128 MiB)
     let need = params.texture_bytes();
     let live = st.live_texture_bytes();
     if need > TEXTURE_CAP_BYTES || live + need > TEXTURE_CAP_BYTES {

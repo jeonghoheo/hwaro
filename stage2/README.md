@@ -1,6 +1,6 @@
 # Stage 2 — warm daemon (hwarod)
 
-Scope: `/Users/heojeongho/Desktop/My/hwaro/stage2` only. Stage 0/1, `docs/`, `AGENTS.md` untouched.
+Scope: `stage2/` only. Stage 0/1, `docs/`, `AGENTS.md` untouched.
 
 ## What it is
 
@@ -87,7 +87,7 @@ Methods: `initialize` (echoes the client's `protocolVersion`, advertises `capabi
 ### Register in OpenCode (documentation only — not run by this stage)
 
 ```bash
-opencode mcp add hwaro -- /Users/heojeongho/Desktop/My/hwaro/stage2/target/release/hwarod mcp
+opencode mcp add hwaro -- "$PWD/target/release/hwarod" mcp
 ```
 
 `opencode mcp list` should then show `hwaro` connected. `opencode.jsonc` is never touched by the

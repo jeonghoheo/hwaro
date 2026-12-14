@@ -4,10 +4,10 @@
 #   ② initialize -> notifications/initialized -> tools/list (5 tools)
 #   ③ hwaro_render -> hwaro_status (poll) -> hwaro_result (MP4 path + frames + bytes + wall time)
 #   ④ hwaro_snapshot -> data-only session snapshot path
-# Scope: /Users/heojeongho/Desktop/My/hwaro/stage2 only.
+# Scope: stage2 only.
 set -uo pipefail
 
-ROOT="${HWARO_ROOT:-/Users/heojeongho/Desktop/My/hwaro/stage2}"
+ROOT="${HWARO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 BIN="$ROOT/target/release/hwarod"
 CLIENT="$ROOT/target/release/examples/mcp_client"
 SOCK="$ROOT/run/hwaro.sock"

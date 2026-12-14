@@ -6,9 +6,11 @@
 //     (absent -> sequential), primitive mode TRIANGLES only
 //   * nodes: TRS (translation / rotation quaternion / scale) or a 4x4 'matrix' entry;
 //     scene 0 traversal, transforms composed down the tree
-//   * material baseColorFactor + baseColorTexture (embedded PNG only, TEXCOORD_0, samplers)
-// Everything else — unsupported texture slots, JPEG/external images, skins, animations, morph
-// targets, cameras, extensions, sparse accessors, external buffers — is rejected with an explicit error.
+//   * material baseColorFactor + baseColorTexture, plus the glTF 2.0 PBR slots
+//     (metallicRoughness/normal/occlusion/emissive textures), metallic/roughness/emissive factors,
+//     alphaMode/alphaCutoff and doubleSided (embedded PNG/JPEG, TEXCOORD_0, samplers)
+// Everything else — external images, skins, morph targets, extensions, sparse accessors,
+// external buffers — is rejected with an explicit error. glTF cameras are accepted and ignored.
 //
 // Node transforms are flattened into the engine's draw parameters: node scale is baked into the
 // vertices, node rotation becomes Euler angles in the same Ry*Rx*Rz order the engine's m4_model
@@ -100,10 +102,30 @@ pub struct TexUse {
     pub sampler: SamplerSpec,
 }
 
+/// glTF material alpha mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlphaMode {
+    Opaque,
+    Mask,
+    Blend,
+}
+
 #[derive(Clone, Debug)]
 pub struct Material {
     pub color: [f32; 4],
     pub base_color: Option<TexUse>,
+    pub emissive: [f32; 3],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub metallic_roughness: Option<TexUse>,
+    pub normal: Option<TexUse>,
+    pub normal_scale: f32,
+    pub occlusion: Option<TexUse>,
+    pub occlusion_strength: f32,
+    pub emissive_tex: Option<TexUse>,
+    pub alpha_mode: AlphaMode,
+    pub alpha_cutoff: f32,
+    pub double_sided: bool,
 }
 
 /// One embedded image: its raw bytes are passed on for the engine's PNG decoder.
@@ -124,6 +146,22 @@ pub struct Prim {
     pub color: [f32; 4],
     pub uv: Option<Vec<f32>>,
     pub texture: Option<TexUse>,
+    pub emissive: [f32; 3],
+    pub metallic: f32,
+    pub roughness: f32,
+    pub metallic_roughness: Option<TexUse>,
+    pub normal: Option<TexUse>,
+    pub normal_scale: f32,
+    pub occlusion: Option<TexUse>,
+    pub occlusion_strength: f32,
+    pub emissive_tex: Option<TexUse>,
+    pub alpha_mode: AlphaMode,
+    pub alpha_cutoff: f32,
+    pub double_sided: bool,
+    /// True when the primitive needs the Stage 7 PBR pipeline. Base-color-only materials keep
+    /// the original flat/textured path (doubleSided alone and factor-only metallic/roughness stay
+    /// on the old path because the engine already renders double-sided and ignores those factors).
+    pub needs_pbr: bool,
 }
 
 /// One node instance that draws a primitive.
@@ -339,9 +377,9 @@ pub fn parse_container(bytes: &[u8]) -> Result<Scene, String> {
 // ---------------------------------------------------------------------------------------------
 fn build(doc: &Value, bin: &[u8]) -> Result<Scene, String> {
     // features this loader deliberately refuses, named one by one so the message is actionable
+    // glTF cameras are accepted and ignored: scene cameras come from hw.kit.camera.
     for (key, what) in [
         ("skins", "skins"),
-        ("cameras", "cameras"),
         ("extensionsUsed", "extensions"),
         ("extensionsRequired", "extensions"),
         ("extensions", "extensions"),
@@ -353,7 +391,7 @@ fn build(doc: &Value, bin: &[u8]) -> Result<Scene, String> {
         };
         if has {
             return Err(format!(
-                "glb uses {what} ({key}), which is not supported (meshes, nodes and baseColorFactor only)"
+                "glb uses {what} ({key}), which is not supported (supported: meshes, nodes, glTF 2.0 materials with PBR texture slots, embedded PNG/JPEG images and node TRS animations)"
             ));
         }
     }
@@ -550,16 +588,18 @@ fn load_images(doc: &Value, reader: &Reader) -> Result<Vec<Image>, String> {
         }
         reject_extensions(im, &format!("glb image {i}"))?;
         if im.get("uri").is_some() {
-            return Err(format!("glb image {i} uses uri, which is not supported (embedded bufferView PNG only)"));
+            return Err(format!(
+                "glb image {i} uses uri, which is not supported (embedded bufferView PNG/JPEG only)"
+            ));
         }
         let mime = match im.get("mimeType") {
             Some(Value::String(s)) => s.clone(),
             Some(_) => return Err(format!("glb image {i} mimeType must be a string")),
-            None => return Err(format!("glb image {i} has no mimeType (expected image/png)")),
+            None => return Err(format!("glb image {i} has no mimeType (expected image/png or image/jpeg)")),
         };
-        if mime != "image/png" {
+        if mime != "image/png" && mime != "image/jpeg" {
             return Err(format!(
-                "glb image {i} uses mimeType {mime:?}, only embedded PNG (image/png) is supported"
+                "glb image {i} uses mimeType {mime:?}, only embedded PNG (image/png) and JPEG (image/jpeg) are supported"
             ));
         }
         let bv = require_u64(im.get("bufferView"), &format!("glb image {i} bufferView"))? as usize;
@@ -609,6 +649,48 @@ fn load_textures(doc: &Value, sampler_count: usize, image_count: usize) -> Resul
     Ok(out)
 }
 
+/// Parse one glTF textureInfo object: index range, sampler validity, texCoord 0 only, no extensions.
+fn parse_tex_info(
+    v: &Value,
+    what: &str,
+    textures: &[TextureDef],
+    samplers: &[SamplerSpec],
+) -> Result<TexUse, String> {
+    if !v.is_object() {
+        return Err(format!("glb {what} must be an object"));
+    }
+    reject_extensions(v, &format!("glb {what}"))?;
+    if let Some(tc) = v.get("texCoord") {
+        let n = require_u64(Some(tc), &format!("glb {what} texCoord"))?;
+        if n != 0 {
+            return Err(format!(
+                "glb {what} texCoord {n} is not supported (only TEXCOORD_0)"
+            ));
+        }
+    }
+    let ti = require_u64(v.get("index"), &format!("glb {what} index"))? as usize;
+    let tex = textures.get(ti).ok_or_else(|| {
+        format!("glb {what} index {ti} is out of range ({} texture(s))", textures.len())
+    })?;
+    let sampler = match tex.sampler {
+        Some(si) => *samplers
+            .get(si)
+            .ok_or_else(|| format!("glb texture {ti} sampler {si} is out of range"))?,
+        None => SamplerSpec::default(),
+    };
+    Ok(TexUse { image: tex.source, sampler })
+}
+
+fn read_unit_number(v: &Value, what: &str) -> Result<f32, String> {
+    let n = v
+        .as_f64()
+        .ok_or_else(|| format!("glb {what} must be a number"))?;
+    if !n.is_finite() || !(0.0..=1.0).contains(&n) {
+        return Err(format!("glb {what} value {n} is out of range (expected 0..1)"));
+    }
+    Ok(n as f32)
+}
+
 fn load_materials(doc: &Value, textures: &[TextureDef], samplers: &[SamplerSpec]) -> Result<Vec<Material>, String> {
     let mut out = Vec::new();
     for (i, m) in array_field(doc, "materials")?.iter().enumerate() {
@@ -622,15 +704,8 @@ fn load_materials(doc: &Value, textures: &[TextureDef], samplers: &[SamplerSpec]
                 return Err(format!("glb material {i} pbrMetallicRoughness must be an object"));
             }
             reject_extensions(p, &format!("glb material {i} pbrMetallicRoughness"))?;
-            if p.get("metallicRoughnessTexture").is_some() {
-                return Err(format!("glb material {i} uses metallicRoughnessTexture, which is not supported"));
-            }
         }
-        for key in ["normalTexture", "occlusionTexture", "emissiveTexture"] {
-            if m.get(key).is_some() {
-                return Err(format!("glb material {i} uses {key}, which is not supported"));
-            }
-        }
+        let mut emissive = [0.0f32; 3];
         if let Some(ef) = m.get("emissiveFactor") {
             let arr = ef
                 .as_array()
@@ -642,24 +717,48 @@ fn load_materials(doc: &Value, textures: &[TextureDef], samplers: &[SamplerSpec]
                 let n = v.as_f64().ok_or_else(|| {
                     format!("glb material {i} emissiveFactor[{k}] is not a number")
                 })?;
-                if n != 0.0 {
+                if !n.is_finite() || !(0.0..=1.0).contains(&n) {
                     return Err(format!(
-                        "glb material {i} uses non-zero emissiveFactor, which is not supported"
+                        "glb material {i} emissiveFactor[{k}] value {n} is out of range (expected 0..1)"
                     ));
                 }
+                emissive[k] = n as f32;
             }
         }
-        if let Some(am) = m.get("alphaMode") {
-            match am.as_str() {
-                Some("OPAQUE") => {}
+        let alpha_mode = match m.get("alphaMode") {
+            None | Some(Value::Null) => AlphaMode::Opaque,
+            Some(am) => match am.as_str() {
+                Some("OPAQUE") => AlphaMode::Opaque,
+                Some("MASK") => AlphaMode::Mask,
+                Some("BLEND") => AlphaMode::Blend,
                 Some(other) => {
                     return Err(format!(
-                        "glb material {i} uses alphaMode {other:?}, only OPAQUE is supported"
+                        "glb material {i} uses alphaMode {other:?}, expected OPAQUE, MASK or BLEND"
                     ))
                 }
                 None => return Err(format!("glb material {i} alphaMode must be a string")),
+            },
+        };
+        let alpha_cutoff = match m.get("alphaCutoff") {
+            None | Some(Value::Null) => 0.5,
+            Some(v) => {
+                let n = v
+                    .as_f64()
+                    .ok_or_else(|| format!("glb material {i} alphaCutoff must be a number"))?;
+                if !n.is_finite() || n < 0.0 {
+                    return Err(format!(
+                        "glb material {i} alphaCutoff value {n} is out of range (expected a finite number >= 0)"
+                    ));
+                }
+                n as f32
             }
-        }
+        };
+        let double_sided = match m.get("doubleSided") {
+            None | Some(Value::Null) => false,
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| format!("glb material {i} doubleSided must be a boolean"))?,
+        };
         let mut color = [1.0f32, 1.0, 1.0, 1.0];
         if let Some(bf) = pbr.and_then(|p| p.get("baseColorFactor")) {
             let arr = bf
@@ -675,33 +774,86 @@ fn load_materials(doc: &Value, textures: &[TextureDef], samplers: &[SamplerSpec]
                     as f32;
             }
         }
+        let metallic = match pbr.and_then(|p| p.get("metallicFactor")) {
+            None | Some(Value::Null) => 1.0,
+            Some(v) => read_unit_number(v, &format!("material {i} metallicFactor"))?,
+        };
+        let roughness = match pbr.and_then(|p| p.get("roughnessFactor")) {
+            None | Some(Value::Null) => 1.0,
+            Some(v) => read_unit_number(v, &format!("material {i} roughnessFactor"))?,
+        };
         let mut base_color = None;
         if let Some(bt) = pbr.and_then(|p| p.get("baseColorTexture")) {
-            if !bt.is_object() {
-                return Err(format!("glb material {i} baseColorTexture must be an object"));
-            }
-            reject_extensions(bt, &format!("glb material {i} baseColorTexture"))?;
-            if let Some(tc) = bt.get("texCoord") {
-                let n = require_u64(Some(tc), &format!("glb material {i} baseColorTexture texCoord"))?;
-                if n != 0 {
-                    return Err(format!(
-                        "glb material {i} baseColorTexture texCoord {n} is not supported (only TEXCOORD_0)"
-                    ));
+            let tu = parse_tex_info(bt, &format!("material {i} baseColorTexture"), textures, samplers)?;
+            base_color = Some(tu);
+        }
+        let metallic_roughness = match pbr.and_then(|p| p.get("metallicRoughnessTexture")) {
+            None | Some(Value::Null) => None,
+            Some(t) => Some(parse_tex_info(
+                t,
+                &format!("material {i} metallicRoughnessTexture"),
+                textures,
+                samplers,
+            )?),
+        };
+        let mut normal = None;
+        let mut normal_scale = 1.0f32;
+        if let Some(nt) = m.get("normalTexture") {
+            if nt.is_null() {
+                // glTF null optional texture => absent
+            } else {
+                normal = Some(parse_tex_info(nt, &format!("material {i} normalTexture"), textures, samplers)?);
+                if let Some(sc) = nt.get("scale") {
+                    let n = sc
+                        .as_f64()
+                        .ok_or_else(|| format!("glb material {i} normalTexture.scale must be a number"))?;
+                    if !n.is_finite() {
+                        return Err(format!(
+                            "glb material {i} normalTexture.scale must be a finite number (got {n})"
+                        ));
+                    }
+                    normal_scale = n as f32;
                 }
             }
-            let ti = require_u64(bt.get("index"), &format!("glb material {i} baseColorTexture index"))? as usize;
-            let tex = textures.get(ti).ok_or_else(|| {
-                format!("glb material {i} baseColorTexture index {ti} is out of range ({} texture(s))", textures.len())
-            })?;
-            let sampler = match tex.sampler {
-                Some(si) => *samplers
-                    .get(si)
-                    .ok_or_else(|| format!("glb texture {ti} sampler {si} is out of range"))?,
-                None => SamplerSpec::default(),
-            };
-            base_color = Some(TexUse { image: tex.source, sampler });
         }
-        out.push(Material { color, base_color });
+        let mut occlusion = None;
+        let mut occlusion_strength = 1.0f32;
+        if let Some(ot) = m.get("occlusionTexture") {
+            if !ot.is_null() {
+                occlusion = Some(parse_tex_info(ot, &format!("material {i} occlusionTexture"), textures, samplers)?);
+                if let Some(st) = ot.get("strength") {
+                    let n = st
+                        .as_f64()
+                        .ok_or_else(|| format!("glb material {i} occlusionTexture.strength must be a number"))?;
+                    if !n.is_finite() || !(0.0..=1.0).contains(&n) {
+                        return Err(format!(
+                            "glb material {i} occlusionTexture.strength value {n} is out of range (expected 0..1)"
+                        ));
+                    }
+                    occlusion_strength = n as f32;
+                }
+            }
+        }
+        let emissive_tex = match m.get("emissiveTexture") {
+            None | Some(Value::Null) => None,
+            Some(t) => Some(parse_tex_info(t, &format!("material {i} emissiveTexture"), textures, samplers)?),
+        };
+        out.push(Material {
+            color,
+            base_color,
+            emissive,
+            metallic,
+            roughness,
+            metallic_roughness,
+            normal,
+            normal_scale,
+            occlusion,
+            occlusion_strength,
+            emissive_tex,
+            alpha_mode,
+            alpha_cutoff,
+            double_sided,
+        });
     }
     Ok(out)
 }
@@ -1644,12 +1796,68 @@ fn build_prim(
         .and_then(|m| materials.get(m as usize));
     let color = mat.map(|m| m.color).unwrap_or([1.0, 1.0, 1.0, 1.0]);
     let texture = mat.and_then(|m| m.base_color.clone());
-    if texture.is_some() && uv.is_none() {
-        return Err(format!(
-            "glb mesh {mesh_name:?} primitive {prim_index} uses baseColorTexture but has no TEXCOORD_0"
-        ));
+    let emissive = mat.map(|m| m.emissive).unwrap_or([0.0; 3]);
+    let metallic = mat.map(|m| m.metallic).unwrap_or(1.0);
+    let roughness = mat.map(|m| m.roughness).unwrap_or(1.0);
+    let metallic_roughness = mat.and_then(|m| m.metallic_roughness.clone());
+    let normal = mat.and_then(|m| m.normal.clone());
+    let normal_scale = mat.map(|m| m.normal_scale).unwrap_or(1.0);
+    let occlusion = mat.and_then(|m| m.occlusion.clone());
+    let occlusion_strength = mat.map(|m| m.occlusion_strength).unwrap_or(1.0);
+    let emissive_tex = mat.and_then(|m| m.emissive_tex.clone());
+    let alpha_mode = mat.map(|m| m.alpha_mode).unwrap_or(AlphaMode::Opaque);
+    let alpha_cutoff = mat.map(|m| m.alpha_cutoff).unwrap_or(0.5);
+    let double_sided = mat.map(|m| m.double_sided).unwrap_or(false);
+    let slots: [(&str, bool); 5] = [
+        ("baseColorTexture", texture.is_some()),
+        ("metallicRoughnessTexture", metallic_roughness.is_some()),
+        ("normalTexture", normal.is_some()),
+        ("occlusionTexture", occlusion.is_some()),
+        ("emissiveTexture", emissive_tex.is_some()),
+    ];
+    if uv.is_none() {
+        for (slot, used) in slots {
+            if used {
+                return Err(format!(
+                    "glb mesh {mesh_name:?} primitive {prim_index} uses {slot} but has no TEXCOORD_0"
+                ));
+            }
+        }
     }
-    Ok(Prim { name: format!("{mesh_name}/{prim_index}"), positions, normals, indices, color, uv, texture })
+    let needs_pbr = metallic_roughness.is_some()
+        || normal.is_some()
+        || occlusion.is_some()
+        || emissive_tex.is_some()
+        || emissive != [0.0, 0.0, 0.0]
+        || alpha_mode != AlphaMode::Opaque;
+    if needs_pbr && uv.is_none() {
+        // PBR path always binds a UV buffer; when the material only carries factors or alphaMode
+        // (no texture slot), fill zero UVs for the final expanded vertex count.
+        let vcount = positions.len() / 3;
+        uv = Some(vec![0.0f32; vcount * 2]);
+    }
+    Ok(Prim {
+        name: format!("{mesh_name}/{prim_index}"),
+        positions,
+        normals,
+        indices,
+        color,
+        uv,
+        texture,
+        emissive,
+        metallic,
+        roughness,
+        metallic_roughness,
+        normal,
+        normal_scale,
+        occlusion,
+        occlusion_strength,
+        emissive_tex,
+        alpha_mode,
+        alpha_cutoff,
+        double_sided,
+        needs_pbr,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2072,7 +2280,7 @@ mod tests {
     #[test]
     fn rejects_unsupported_features() {
         let mut bin = Vec::new();
-        for f in [0.0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+        for f in [0.0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
             bin.extend_from_slice(&f.to_le_bytes());
         }
         let base = |extra: &str| {
@@ -2093,8 +2301,12 @@ mod tests {
         ))
         .expect_err("anims");
         assert!(anim.contains("weights"), "{anim}");
-        let cam = parse_container(&glb(&base(r#","cameras":[{}]"#), &bin)).expect_err("cams");
-        assert!(cam.contains("cameras"), "{cam}");
+        // cameras are accepted and ignored (scene camera comes from hw.kit.camera)
+        let cam = parse_container(&glb(&base(r#","cameras":[{"type":"perspective","perspective":{"yfov":0.5,"znear":0.1,"zfar":100}}]"#), &bin))
+            .expect("cameras accepted");
+        assert_eq!(cam.prims.len(), 1);
+        let cam_empty = parse_container(&glb(&base(r#","cameras":[]"#), &bin)).expect("empty cameras accepted");
+        assert_eq!(cam_empty.prims.len(), 1);
         let ext = parse_container(&glb(&base(r#","extensionsUsed":["KHR_draco"]"#), &bin)).expect_err("ext");
         assert!(ext.contains("extensions"), "{ext}");
         let img_uri = parse_container(&glb(&base(r#","images":[{"uri":"x.png"}]"#), &bin)).expect_err("uri");
@@ -2119,8 +2331,8 @@ mod tests {
         let img = r#"{"bufferView":2,"mimeType":"image/png"}"#;
         let cases: Vec<(Vec<u8>, &str)> = vec![
             (
-                tex_glb_with(pbr, attrs, "", r#"{"bufferView":2,"mimeType":"image/jpeg"}"#, ""),
-                "image/jpeg",
+                tex_glb_with(pbr, attrs, "", r#"{"bufferView":2,"mimeType":"image/webp"}"#, ""),
+                "image/webp",
             ),
             (
                 tex_glb_with(pbr, attrs, "", r#"{"uri":"q.png","mimeType":"image/png"}"#, ""),
@@ -2149,14 +2361,32 @@ mod tests {
             ),
             (tex_glb_with(r#"{"baseColorTexture":{"index":0}}"#, r#"{"POSITION":0}"#, "", img, ""), "TEXCOORD_0"),
             (
+                tex_glb_with(r#"{"baseColorTexture":{"index":0,"texCoord":1}}"#, attrs, "", img, ""),
+                "texCoord",
+            ),
+            (
+                tex_glb_with(r#"{"metallicRoughnessTexture":{"index":0,"texCoord":1}}"#, attrs, "", img, ""),
+                "texCoord",
+            ),
+            (
                 tex_glb_with(
-                    r#"{"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":0}}"#,
+                    r#"{"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":5}}"#,
                     attrs,
                     "",
                     img,
                     "",
                 ),
-                "metallicRoughnessTexture",
+                "out of range",
+            ),
+            (
+                tex_glb_full(
+                    r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"normalTexture":{"index":0,"texCoord":1}}"#,
+                    attrs,
+                    r#"{"source":0}"#,
+                    img,
+                    "",
+                ),
+                "texCoord",
             ),
         ];
         // source out of range is reported as missing "source" because texture has no source field
@@ -2166,12 +2396,15 @@ mod tests {
         }
         // material-level rejections on a valid textured base
         for (extra, needle) in [
-            (r#""normalTexture":{"index":0}"#, "normalTexture"),
-            (r#""occlusionTexture":{"index":0}"#, "occlusionTexture"),
-            (r#""emissiveTexture":{"index":0}"#, "emissiveTexture"),
-            (r#""alphaMode":"BLEND""#, "BLEND"),
-            (r#""alphaMode":"MASK""#, "MASK"),
-            (r#""emissiveFactor":[0.1,0,0]"#, "emissiveFactor"),
+            (r#""alphaMode":"ADD""#, "alphaMode"),
+            (r#""alphaMode":1"#, "alphaMode"),
+            (r#""emissiveFactor":[2,0,0]"#, "emissiveFactor"),
+            (r#""emissiveFactor":[-0.1,0,0]"#, "emissiveFactor"),
+            (r#""doubleSided":"yes""#, "doubleSided"),
+            (r#""normalTexture":{"index":0,"scale":"big"}"#, "scale"),
+            (r#""occlusionTexture":{"index":0,"strength":1.5}"#, "strength"),
+            (r#""alphaCutoff":-0.1"#, "alphaCutoff"),
+            (r#""alphaCutoff":"x""#, "alphaCutoff"),
         ] {
             let mat = format!(
                 r#"{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}},{extra}}}"#
@@ -2180,10 +2413,254 @@ mod tests {
             let err = parse_container(&b).expect_err(needle);
             assert!(err.contains(needle), "want {needle:?} in {err:?}");
         }
+        // metallicFactor / roughnessFactor out of range are rejected
+        for (extra, needle) in [
+            (r#""metallicFactor":1.5"#, "metallicFactor"),
+            (r#""metallicFactor":-0.2"#, "metallicFactor"),
+            (r#""roughnessFactor":2"#, "roughnessFactor"),
+        ] {
+            let mat = format!(
+                r#"{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}},{extra}}}}}"#
+            );
+            let b = tex_glb_full(&mat, attrs, r#"{"source":0}"#, img, "");
+            let err = parse_container(&b).expect_err(needle);
+            assert!(err.contains(needle), "want {needle:?} in {err:?}");
+        }
+        // textureInfo must be an object and reject extensions
+        let mat = r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"normalTexture":5}"#;
+        let err = parse_container(&tex_glb_full(mat, attrs, r#"{"source":0}"#, img, "")).expect_err("object");
+        assert!(err.contains("normalTexture") && err.contains("object"), "{err}");
+        let mat = r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"emissiveTexture":{"index":0,"extensions":{"X":{}}}}"#;
+        let err = parse_container(&tex_glb_full(mat, attrs, r#"{"source":0}"#, img, "")).expect_err("ext");
+        assert!(err.contains("extensions"), "{err}");
         // alphaMode OPAQUE, zero emissiveFactor and metallic/roughness factors are accepted
         let mat = r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.3,"roughnessFactor":0.7},"alphaMode":"OPAQUE","emissiveFactor":[0,0,0]}"#;
         let ok = tex_glb_full(mat, attrs, r#"{"source":0}"#, img, "");
         parse_container(&ok).expect("OPAQUE accepted");
+    }
+
+    #[test]
+    fn accepts_pbr_material_fields_and_needs_pbr() {
+        let attrs = r#"{"POSITION":0,"TEXCOORD_0":1}"#;
+        let img = r#"{"bufferView":2,"mimeType":"image/png"}"#;
+        let mat = r#"{
+            "pbrMetallicRoughness":{
+                "baseColorFactor":[0.2,0.4,0.6,0.8],
+                "baseColorTexture":{"index":0},
+                "metallicFactor":0.3,
+                "roughnessFactor":0.7,
+                "metallicRoughnessTexture":{"index":0}
+            },
+            "normalTexture":{"index":0,"scale":0.5},
+            "occlusionTexture":{"index":0,"strength":0.25},
+            "emissiveTexture":{"index":0},
+            "emissiveFactor":[0.1,0.2,0.3],
+            "alphaMode":"MASK",
+            "alphaCutoff":0.25,
+            "doubleSided":true
+        }"#;
+        let scene = parse_container(&tex_glb_full(mat, attrs, r#"{"source":0}"#, img, "")).expect("PBR material");
+        assert_eq!(scene.materials.len(), 1);
+        let m = &scene.materials[0];
+        assert_eq!(m.color, [0.2, 0.4, 0.6, 0.8]);
+        let want_tex = TexUse { image: 0, sampler: SamplerSpec::default() };
+        assert_eq!(m.base_color, Some(want_tex.clone()));
+        assert_eq!(m.metallic_roughness, Some(want_tex.clone()));
+        assert_eq!(m.normal, Some(want_tex.clone()));
+        assert_eq!(m.occlusion, Some(want_tex.clone()));
+        assert_eq!(m.emissive_tex, Some(want_tex));
+        assert_eq!(m.emissive, [0.1, 0.2, 0.3]);
+        assert_eq!(m.metallic, 0.3);
+        assert_eq!(m.roughness, 0.7);
+        assert_eq!(m.normal_scale, 0.5);
+        assert_eq!(m.occlusion_strength, 0.25);
+        assert_eq!(m.alpha_mode, AlphaMode::Mask);
+        assert_eq!(m.alpha_cutoff, 0.25);
+        assert!(m.double_sided);
+        let p = &scene.prims[0];
+        assert_eq!(p.color, [0.2, 0.4, 0.6, 0.8]);
+        assert_eq!(p.emissive, [0.1, 0.2, 0.3]);
+        assert_eq!(p.metallic, 0.3);
+        assert_eq!(p.roughness, 0.7);
+        assert!(p.metallic_roughness.is_some());
+        assert!(p.normal.is_some());
+        assert_eq!(p.normal_scale, 0.5);
+        assert!(p.occlusion.is_some());
+        assert_eq!(p.occlusion_strength, 0.25);
+        assert!(p.emissive_tex.is_some());
+        assert_eq!(p.alpha_mode, AlphaMode::Mask);
+        assert_eq!(p.alpha_cutoff, 0.25);
+        assert!(p.double_sided);
+        assert!(p.needs_pbr);
+    }
+
+    #[test]
+    fn accepts_jpeg_mime_and_ignores_cameras() {
+        let attrs = r#"{"POSITION":0,"TEXCOORD_0":1}"#;
+        let b = tex_glb_with(
+            r#"{"baseColorTexture":{"index":0}}"#,
+            attrs,
+            "",
+            r#"{"bufferView":2,"mimeType":"image/jpeg","name":"j"}"#,
+            "",
+        );
+        let scene = parse_container(&b).expect("jpeg accepted");
+        assert_eq!(scene.images.len(), 1);
+        assert_eq!(scene.images[0].mime, "image/jpeg");
+        assert_eq!(scene.images[0].name, "j");
+        assert_eq!(scene.images[0].bytes, b"PNGDATA!");
+        assert_eq!(scene.prims[0].texture.as_ref().map(|t| t.image), Some(0));
+    }
+
+    #[test]
+    fn computes_needs_pbr_and_defaults() {
+        let attrs = r#"{"POSITION":0,"TEXCOORD_0":1}"#;
+        let img = r#"{"bufferView":2,"mimeType":"image/png"}"#;
+        // baseColor only: defaults, old path
+        let mat = r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}"#;
+        let scene = parse_container(&tex_glb_full(mat, attrs, r#"{"source":0}"#, img, "")).expect("base");
+        let m = &scene.materials[0];
+        assert_eq!(m.emissive, [0.0, 0.0, 0.0]);
+        assert_eq!(m.metallic, 1.0);
+        assert_eq!(m.roughness, 1.0);
+        assert_eq!(m.metallic_roughness, None);
+        assert_eq!(m.normal, None);
+        assert_eq!(m.normal_scale, 1.0);
+        assert_eq!(m.occlusion, None);
+        assert_eq!(m.occlusion_strength, 1.0);
+        assert_eq!(m.emissive_tex, None);
+        assert_eq!(m.alpha_mode, AlphaMode::Opaque);
+        assert_eq!(m.alpha_cutoff, 0.5);
+        assert!(!m.double_sided);
+        assert!(!scene.prims[0].needs_pbr);
+        // doubleSided alone and metallic/roughness factors alone stay on the old path
+        for extra in [
+            r#","doubleSided":true"#,
+            r#","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.2,"roughnessFactor":0.8}"#,
+        ] {
+            let mat = if extra.starts_with(r#","pbrMetallicRoughness"#) {
+                format!(r#"{{"doubleSided":true{extra}}}"#)
+            } else {
+                format!(r#"{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}}}}{extra}}}"#)
+            };
+            let scene = parse_container(&tex_glb_full(&mat, attrs, r#"{"source":0}"#, img, "")).expect("old path");
+            assert!(!scene.prims[0].needs_pbr, "mat={mat}");
+        }
+        // anything that selects the PBR pipeline flips needs_pbr
+        for mat in [
+            r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":0}}}"#,
+            r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"normalTexture":{"index":0}}"#,
+            r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"occlusionTexture":{"index":0}}"#,
+            r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"emissiveTexture":{"index":0}}"#,
+            r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"emissiveFactor":[0.1,0,0]}"#,
+            r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"alphaMode":"MASK"}"#,
+            r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"alphaMode":"BLEND"}"#,
+        ] {
+            let scene = parse_container(&tex_glb_full(mat, attrs, r#"{"source":0}"#, img, "")).expect("pbr path");
+            assert!(scene.prims[0].needs_pbr, "mat={mat}");
+        }
+        // alphaCutoff alone does not select PBR (alphaMode stays OPAQUE)
+        let mat = r#"{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"alphaCutoff":0.3,"emissiveFactor":[0,0,0]}"#;
+        let scene = parse_container(&tex_glb_full(mat, attrs, r#"{"source":0}"#, img, "")).expect("opaque");
+        assert!(!scene.prims[0].needs_pbr);
+        assert_eq!(scene.prims[0].alpha_cutoff, 0.3);
+    }
+
+    #[test]
+    fn pbr_without_uv_gets_zero_uvs_and_slots_require_uv() {
+        // emissiveFactor only, no NORMAL -> flat expansion 3 -> 9 verts, 6 zero uv floats
+        let mat = r#"{"emissiveFactor":[1,0,0]}"#;
+        let b = tex_glb_full(mat, r#"{"POSITION":0}"#, r#"{"source":0}"#, r#"{"bufferView":2,"mimeType":"image/png"}"#, "");
+        let scene = parse_container(&b).expect("emissive factor only");
+        let p = &scene.prims[0];
+        assert!(p.needs_pbr);
+        assert_eq!(p.positions.len(), 9);
+        assert_eq!(p.normals.len(), 9);
+        assert_eq!(p.uv, Some(vec![0.0; 6]));
+        // alphaMode alone also gets zero UVs
+        let mat = r#"{"alphaMode":"BLEND","pbrMetallicRoughness":{"baseColorFactor":[1,1,1,0.5]}}"#;
+        let b = tex_glb_full(mat, r#"{"POSITION":0}"#, r#"{"source":0}"#, r#"{"bufferView":2,"mimeType":"image/png"}"#, "");
+        let scene = parse_container(&b).expect("alpha mode only");
+        let p = &scene.prims[0];
+        assert!(p.needs_pbr);
+        assert_eq!(p.alpha_mode, AlphaMode::Blend);
+        assert_eq!(p.positions.len(), 9);
+        assert_eq!(p.uv, Some(vec![0.0; 6]));
+        // a texture slot without TEXCOORD_0 fails naming the slot
+        for (mat, slot) in [
+            (
+                r#"{"pbrMetallicRoughness":{"metallicRoughnessTexture":{"index":0}}}"#,
+                "metallicRoughnessTexture",
+            ),
+            (r#"{"normalTexture":{"index":0}}"#, "normalTexture"),
+            (r#"{"occlusionTexture":{"index":0}}"#, "occlusionTexture"),
+            (r#"{"emissiveTexture":{"index":0}}"#, "emissiveTexture"),
+        ] {
+            let b = tex_glb_full(mat, r#"{"POSITION":0}"#, r#"{"source":0}"#, r#"{"bufferView":2,"mimeType":"image/png"}"#, "");
+            let err = parse_container(&b).expect_err(slot);
+            assert!(err.contains(slot) && err.contains("TEXCOORD_0"), "slot {slot}: {err}");
+        }
+    }
+
+    #[test]
+    fn animated_pbr_material_stays_pose_compatible() {
+        let mut bin = Vec::new();
+        // 0: POSITION (3 verts) 0..36
+        for f in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        // 1: TEXCOORD_0 36..60
+        for f in [0.0f32, 0.0, 1.0, 0.0, 0.5, 1.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        // 2: times [0,1] 60..68
+        for f in [0.0f32, 1.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        // 3: translation [0,0,0, 2,0,0] 68..92
+        for f in [0.0f32, 0.0, 0.0, 2.0, 0.0, 0.0] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        // image bytes 92..100
+        bin.extend_from_slice(b"PNGDATA!");
+        let json = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+            "nodes":[{"name":"n","mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"material":0}]}],
+            "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0.5,0.5,1]},
+                          "normalTexture":{"index":0,"scale":0.5},
+                          "alphaMode":"MASK","alphaCutoff":0.25}],
+            "textures":[{"source":0}],
+            "images":[{"bufferView":4,"mimeType":"image/png"}],
+            "animations":[{"name":"A","channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}],
+                           "samplers":[{"input":2,"output":3}]}],
+            "accessors":[
+              {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+              {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},
+              {"bufferView":2,"componentType":5126,"count":2,"type":"SCALAR"},
+              {"bufferView":3,"componentType":5126,"count":2,"type":"VEC3"}
+            ],
+            "bufferViews":[
+              {"buffer":0,"byteOffset":0,"byteLength":36},
+              {"buffer":0,"byteOffset":36,"byteLength":24},
+              {"buffer":0,"byteOffset":60,"byteLength":8},
+              {"buffer":0,"byteOffset":68,"byteLength":24},
+              {"buffer":0,"byteOffset":92,"byteLength":8}
+            ],
+            "buffers":[{"byteLength":100}]}"#;
+        let scene = parse_container(&glb(json, &bin)).expect("animated pbr");
+        assert!(scene.is_animated());
+        let p = &scene.prims[0];
+        assert!(p.needs_pbr);
+        assert_eq!(p.uv, Some(vec![0.0, 0.0, 1.0, 0.0, 0.5, 1.0]));
+        assert!(p.normal.is_some());
+        assert_eq!(p.normal_scale, 0.5);
+        assert_eq!(p.alpha_mode, AlphaMode::Mask);
+        assert_eq!(p.alpha_cutoff, 0.25);
+        assert_eq!(p.color, [1.0, 0.5, 0.5, 1.0]);
+        let mid = scene.pose(0, 0.5).expect("pose");
+        assert_eq!(mid.len(), 1);
+        assert_eq!(mid[0].prim, 0);
+        assert!((mid[0].pos[0] - 1.0).abs() < 1e-5, "pos={:?}", mid[0].pos);
     }
 
     /// Animated test GLB: triangle mesh + time keys [0,1] + translation/rotation/scale outputs.

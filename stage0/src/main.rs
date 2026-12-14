@@ -1,5 +1,5 @@
 // Stage 0 spike: Psychoscript host ops -> wgpu (Metal) -> PNG readback.
-// Scope: /Users/heojeongho/Desktop/My/hwaro/stage0 only.
+// Scope: stage0 only.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc;

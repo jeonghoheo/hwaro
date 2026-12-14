@@ -11,7 +11,48 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
     bash stage3/smoke_scenefinish.sh # Stage 5: specular / HDR finish / shadows (20 frames) -> SCENEFINISH SMOKE OK
     bash stage3/smoke_gltfext.sh # Stage 6: glTF embedded textures / samplers / node animation (17 frames) -> GLTFEXT SMOKE OK
     bash stage3/smoke_gltfhard.sh # Stage 6 hardening: external Khronos glTF / mipmap render (5 frames) -> GLTFHARD SMOKE OK
+    bash stage3/smoke_gltf7.sh # Stage 7: glTF JPEG / PBR texture slots / alpha MASK+BLEND / cameras (8 frames) -> GLTF7 SMOKE OK
+    bash stage3/smoke_mcp.sh  # MCP stdio E2E (5 tools) x2 isolated roots, 48 frames @24fps -> MCP SMOKE OK pass=10 fail=0
     bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
+
+## MCP E2E smoke + demo (unit ②/MCP)
+
+- **Scene** — `scenes/mcp_demo_scene.js` is kit-only (`hw.kit.camera/light/mesh/material/gltf/draw`,
+  `hw.kit.tick`): `assets/BoxTextured.glb` on the left and `assets/BoxAnimated.glb` on the right on
+  a kit plane floor, with a gentle orbiting camera and a warm directional light. The animated pose is
+  sampled as a seamless loop `time = (t / N) * duration, pose(time, 0)`; no `Math.random`, no wall
+  clock, no raw geometry ops. Dimensions come from `params.width/height` (MCP `hwaro_render` keeps
+  the daemon default 640x480; 320x240 works when passed through the socket params), and the frame
+  contract holds every frame (centre ray hits the floor, top-left corner stays clear sky).
+- **Smoke** — `bash smoke_mcp.sh` builds (`run/mcp_build.log`), then runs
+  `target/release/examples/mcp_client` twice against isolated roots `run/mcp_root1` and
+  `run/mcp_root2` with `HWARO_ROOT`, `HWARO_BIN`, `HWARO_SCRIPT`, `HWARO_MCP_FRAMES=48`,
+  `HWARO_MCP_SEED=20260104`, `HWARO_MCP_LONG_FRAMES=1200` (so the cancel-running step catches a
+  live job and stops at a frame boundary). Outputs are teed to `run/mcp_run1.log` / `run/mcp_run2.log`;
+  each daemon is shut down over its own socket with `{"op":"shutdown"}` and the socket/process is
+  checked gone. Checks (kept in `run/mcp_checks.log`, all `run/mcp_*` ignored): `MCP SMOKE OK
+  pass=10 fail=0` in both logs, `hwaro_result` MP4 path/bytes on disk, `ffprobe -v error
+  -count_frames -select_streams v:0 -show_entries stream=nb_read_frames,r_frame_rate -of csv=p=0`
+  → `24/1,48`, MP4 md5 equal across the two runs, 48/48 PNG md5 equal, `frame_0000.png` present.
+  Representative run-1 artifacts are copied to `artifacts/mcp/` (`frame_*.png`, `result.json`,
+  `mcp_demo.mp4`). On failure the script tails the logs and exits 1 with `MCP SMOKE FAILED`.
+- **Measured (2026-12-14, Apple M1)** — `bash smoke_mcp.sh` exit 0, last line
+  `MCP SMOKE OK pass=10 fail=0 frames=48 mp4_md5=aad847a858c42ead5cfe277df2d9ea18 mp4_bytes=78573 fps=24/1`.
+  Both runs: 78,573 B, 48 frames @ 24/1 fps, ffprobe `24/1,48`, 48/48 PNGs identical; daemon/socket
+  gone after each run. Run-1 step wall_ms from `run/mcp_run1.log`: initialize 284,
+  notifications/initialized 284, tools/list 0, hwaro_render 63 (daemon_spawn_ms 62),
+  hwaro_status 441, hwaro_result 378 (render ${rj.render_ms} + encode ${rj.encode_ms} ms inside daemon), hwaro_snapshot 0,
+  cancel(queued) 0 ms, cancel(running) 60 ms (`frames_at_stop=0/1200`, artifacts removed),
+  snapshot(load) 182, total `client_wall_ms=1036` (run 2: 551 ms). Scene log: `size=640x480`,
+  `duration=3.70833`, centre/corner `41,49,64` / `11,15,26`, one TEXTURE upload for BoxTextured.
+- **Demo GIF** — `../docs/images/mcp_gltf.gif` (105,635 B, 256x192, 12fps, 24 frames, loop) is
+  generated from the MCP-rendered MP4 `artifacts/mcp/mcp_demo.mp4` (md5
+  `aad847a858c42ead5cfe277df2d9ea18`), not from a separate socket render. Regenerate from `stage3/`:
+  ```sh
+  ffmpeg -y -i artifacts/mcp/mcp_demo.mp4 \
+    -vf "fps=12,scale=256:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5" \
+    -loop 0 ../docs/images/mcp_gltf.gif
+  ```
 
 ## Daemon concurrency (unit ②/S4-C)
 
@@ -32,10 +73,10 @@ One daemon per root, and a live socket is never stolen:
 
 - `hw.kit.camera({fov, near, far, pos, lookAt, up})` — host op. Perspective + view matrix, returns a camera id.
 - `hw.kit.mesh({shape: "cube"|"plane", size})` — host op. Geometry -> vertex/index buffers, returns a mesh id.
-- `hw.kit.material({mesh, color, emissive, texture, detail})` — host op. Base colour + emissive on a mesh; a later call replaces it. `texture` is a `hw.kit.texture` id, and the opt-in `detail` id is sampled at uv*2 (repeat) and multiplied into the base colour.
+- `hw.kit.material({mesh, color, emissive, texture, detail})` — host op. Base colour + emissive on a mesh; a later call replaces it. `texture` is a `hw.kit.texture` id, and the opt-in `detail` id is sampled at uv*2 (repeat) and multiplied into the base colour. A direct call on a glTF mesh loaded onto the Stage 7 PBR path releases its PBR state and installs the legacy material path.
 - `hw.kit.texture(path | {path}, {mip, srgb})` — host op. Both options default off: `{mip: true}` builds the full mip chain (trilinear, budget charged for the whole chain) and `{srgb: true}` uploads as `Rgba8UnormSrgb` instead of `Rgba8Unorm`. They combine: `{mip, srgb}` builds the chain through the sRGB blit pipeline so every level stays `Rgba8UnormSrgb` (linear-light filtering), and an sRGB base can take a unorm `detail`.
 - `hw.kit.draw(canvas, {mesh, camera, pos, rot, scale, color})` — host op. One draw call; `color` overrides the material for that draw.
-- `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, applies each primitive's `baseColorFactor`/`baseColorTexture` through `hw.kit.material`, and returns `{path, bytes, generator, prims, nodes, animations, duration, pose}`. Every node carries `{name, mesh, pos, rot, scale, color, texture}` (texture id 0 = none); `animations` is `[{name, duration}]`; `pose(time, animation?)` samples an animation (seconds, index or name; static files ignore time) and returns the posed node list.
+- `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, loads each primitive's material state (`baseColorFactor`/`baseColorTexture`, PBR texture slots, `emissiveFactor`, `alphaMode`, `doubleSided`) directly onto the mesh (legacy path for base-colour-only OPAQUE materials, Stage 7 PBR path otherwise; glTF `cameras` are ignored and the scene camera stays `hw.kit.camera`), and returns `{path, bytes, generator, prims, nodes, animations, duration, pose}`. Every node carries `{name, mesh, pos, rot, scale, color, texture}` (texture id 0 = none); `animations` is `[{name, duration}]`; `pose(time, animation?)` samples an animation (seconds, index or name; static files ignore time) and returns the posed node list.
 - `hw.kit.tween(target, {from, to, dur, ease, loop})` — **JS prelude**. Pure interpolation of numeric fields; `loop: false|true|"pingpong"`; `dur` in frames.
 - `hw.kit.tick(t)` — **JS prelude**. Advances every tween to frame `t`.
 - `hw.kit.eases` — **JS prelude**. The 12 easing names.
@@ -49,39 +90,52 @@ engine consumes them when a frame is rendered.
 ## glTF subset (`.glb` only)
 
 `src/glb.rs` is a hand-written container reader (12-byte header + JSON chunk + BIN chunk) on top of
-`serde_json`; no new dependency. Supported: `meshes` `POSITION` (required) + `NORMAL` (optional —
-flat normals are synthesised when absent) + `TEXCOORD_0`, `indices` as u8/u16/u32 (absent =
-sequential), primitive mode `TRIANGLES`, node `translation`/`rotation` quaternion/`scale` or a 4x4
-`matrix`, scene 0 traversal, material `baseColorFactor` + `baseColorTexture` (embedded PNG only,
-`bufferView` + `image/png`, including indexed palette PNGs; sRGB upload), glTF sampler enum mapping (wrap Clamp/Mirror/Repeat,
-mag/min Nearest/Linear, `*Mipmap*` builds the full mip chain), and node animations (`translation`,
-`rotation`, `scale`; `LINEAR`/`STEP`/`CUBICSPLINE`; quaternion slerp shortest path).
+`serde_json`; Stage 7 adds only the embedded JPEG decoder (`jpeg-decoder`, MIT/Apache-2.0).
+Supported: `meshes` `POSITION` (required) + `NORMAL` (optional — flat normals are synthesised when
+absent) + `TEXCOORD_0`, `indices` as u8/u16/u32 (absent = sequential), primitive mode `TRIANGLES`,
+node `translation`/`rotation` quaternion/`scale` or a 4x4 `matrix`, scene 0 traversal, material
+`baseColorFactor` + `baseColorTexture` (embedded PNG or JPEG, `bufferView` + `image/png` or
+`image/jpeg`, including indexed palette PNGs), `metallicRoughnessTexture` + `metallicFactor`/`roughnessFactor`,
+`normalTexture` + `scale`, `occlusionTexture` + `strength`, `emissiveTexture` + `emissiveFactor`,
+`alphaMode` `OPAQUE`/`MASK` (`alphaCutoff`)/`BLEND`, `doubleSided` (accepted; all pipelines use
+`cull_mode: None` so rendering is always double-sided), `cameras` (accepted and ignored — the camera
+is `hw.kit.camera`), glTF sampler enum mapping (wrap Clamp/Mirror/Repeat, mag/min Nearest/Linear,
+`*Mipmap*` builds the full mip chain), and node animations (`translation`, `rotation`, `scale`;
+`LINEAR`/`STEP`/`CUBICSPLINE`; quaternion slerp shortest path).
+
+Base colour and emissive images upload as `Rgba8UnormSrgb`; metallicRoughness/normal/occlusion upload
+as linear `Rgba8Unorm` (the same image used in both roles is uploaded once per `(image, sampler, srgb)`
+combination). Every texture slot requires `TEXCOORD_0`; missing slots use a 1x1 fallback (white, or
+flat normal `(128,128,255)`) that is not charged to the texture budget. A material takes the Stage 7
+PBR pipeline when it has an extra texture slot, non-zero `emissiveFactor`, or a non-OPAQUE `alphaMode`;
+base-colour-only OPAQUE materials keep the legacy path unchanged.
 
 Two internal modes: files without `animations` keep the Stage 3 flatten path (node scale baked
 into the geometry, node rotation converted to the engine's `rot` Euler triple `Ry*Rx*Rz`, one mesh
 cached per primitive+transform); files with `animations` keep the node hierarchy and local TRS,
 upload each primitive once unscaled, and `pose(t, anim)` composes parent*local, decomposes to
 `(pos, rot, scale)`, and requires a uniform world scale (non-uniform/zero/mirrored animated scale is
-an explicit error). Refused with an explicit error: skins, animation `weights`/morph targets,
-cameras, extensions, sparse accessors, external buffers/images (`uri`), JPEG/WebP images,
-normal/occlusion/emissive/metallicRoughness textures, non-zero emissiveFactor, non-OPAQUE
-alphaMode, non-triangle modes, mirrored transforms. `metallicFactor`/`roughnessFactor` are ignored
-(no PBR shading).
+an explicit error). Refused with an explicit error: skins, animation `weights`/morph targets, extensions, sparse
+accessors, external buffers/images (`uri`), WebP/KTX2 images, `TEXCOORD_1+`, non-triangle modes,
+mirrored transforms, non-uniform animated world scale. glTF cameras are no longer refused (ignored;
+see above).
 
 `assets/Box.glb` — Khronos glTF-Sample-Assets `Box`, © 2017 Cesium, CC BY 4.0; the Stage 6
-authored fixtures `assets/gltf_{tex,wrap,anim,anim_tex}.glb` come from
-`tools/make_gltf_fixtures.py` (see `assets/README.md`). The hardening adds the unchanged Khronos
-samples `assets/BoxTextured.glb` and `assets/BoxAnimated.glb` (same source/licence) for
+authored fixtures `assets/gltf_{tex,wrap,anim,anim_tex}.glb` and the Stage 7 authored fixtures
+`assets/gltf_{jpeg,camera,alpha_mask,alpha_blend,pbr_mr,pbr_occlusion,pbr_emissive,pbr_normal}.glb`
+come from `tools/make_gltf_fixtures.py` (see `assets/README.md`). The hardening adds the unchanged
+Khronos samples `assets/BoxTextured.glb` and `assets/BoxAnimated.glb` (same source/licence) for
 `smoke_gltfhard.sh`; `scenes/gltf_scene.js` draws Box.glb, `scenes/gltfext_scene.js` drives the
-Stage 6 smoke, and `scenes/gltfhard_scene.js` drives the hardening smoke.
+Stage 6 smoke, `scenes/gltfhard_scene.js` drives the hardening smoke, and
+`scenes/gltf7_scene.js` drives `smoke_gltf7.sh`.
 
 ## Engine choices
 
 - **Matrices: written here, no dependency.** `m4_perspective` (WebGPU depth range 0..1),
   `m4_look_at`, `m4_model`, `m4_mul` in `src/engine.rs`; no glam — about 90 lines instead of another
-  dependency, and the daemon stays at wgpu + png + serde.
+  dependency, and the daemon stays at wgpu + png + jpeg-decoder (MIT/Apache-2.0) + serde.
 - **Depth:** one `Depth32Float` texture per canvas, `LessEqual`, cleared to 1.0 before the 2D pass
-  (2D runs with depth off). `DepthChannel::Second` packing keeps it inside the same 64MB cap.
+  (2D runs with depth off). `DepthChannel::Second` packing keeps it inside the same 128MB cap.
 - **Light:** `lambert = base * (ambient + (1-ambient) * max(dot(n, lightDir), 0))` with
   `ambient = 0.25`, plus `emissive`. Cube normals are face normals (flat shading).
 - **Pixel self-check:** the host re-traces the centre ray of every frame against the same cube/plane
@@ -127,7 +181,7 @@ through a cosine palette, floor plane. Zero raw geometry calls: `grep -c "hw.tri
   `texture:` on a glb mesh is refused instead of guessed.
   Path rule is the loader's, unchanged: relative to the stage3 root, no `.`/`..`/absolute
   components, must end `.png`, canonicalised and re-checked with `starts_with(root)`, then read.
-  Every upload counts against the same 64 MB `TEXTURE_CAP_BYTES` budget as the canvases.
+  Every upload counts against the same 128 MB `TEXTURE_CAP_BYTES` budget as the canvases.
 - **Light:** `hw.kit.light({ dir, color, intensity, ambient })` sets the one scene-wide directional
   light (`__hw.light`). Lambert is `ambient + (1-ambient)*max(dot(n,L),0)*intensity`, and the
   light's `color` tints the diffuse term and the ambient floor; `intensity` scales the diffuse
@@ -140,9 +194,11 @@ through a cosine palette, floor plane. Zero raw geometry calls: `grep -c "hw.tri
   (multiplying by 1.0 is exact), the uniform only grows 160 -> 176 bytes, and the textured pipeline
   is a separate entry point picked per draw — so existing scenes keep their shading and path. The
   kit/glTF/postFX/tear regressions below are the evidence.
-- **Self-check:** the engine's analytic centre probe uses the scene light and, for a textured draw,
-  falls back to coverage-only (a filtered PNG cannot be reproduced analytically) rather than
-  pretending to an exact colour.
+- **Self-check:** the engine's analytic probe uses the scene light and traces the centre along the
+  camera forward axis and the (0,0) corner along that pixel's ray from the camera basis. A corner
+  ray that hits no draw must be clear; a hit checks coverage (textured/PBR, shadowed, or near a face
+  edge) or the analytic colour (untextured interior). A textured draw falls back to coverage-only
+  (a filtered PNG cannot be reproduced analytically) rather than pretending to an exact colour.
 - **Demo:** `scenes/texlight_scene.js` — one textured cube, camera fixed, `intensity` tweened
   1 -> 0 over 12 frames with the ambient floor held at 0.15. `smoke_texlight.sh` decodes frames 0
   and 12 and requires: band mean luminance 102.3 -> 20.5 (4.99x), band p90-p10 125.1 (the checker is
@@ -233,10 +289,83 @@ textured pipeline. No new dependency; fixtures are authored by `tools/make_gltf_
   The smoke tees its Python check output (all measured numbers) to `run/gltfhard_checks.log`.
   Tear MBT `RUNS=5` (run in the main tree with its node_modules and the hardening binary): 5/5 test
   files, 7 contracts, 5179 ms, `TEAR CONTRACT OK (7)`.
-  The 9th negative fixture `neg_texture_budget.glb` (4096×4096 PNG, 74152 B) fails the job at runtime
-  with `texture_budget_exceeded`; `smoke_gltfext.sh` now reports 9/9 negatives. Code changes 0.
-- **Limits** — no skins/skeletal, morph targets, camera, animation weights/blending, PBR
-  metallic/roughness shading, normal/occlusion/emissive textures, alpha blend/mask, JPEG/WebP/KTX2,
-  Draco/meshopt/KHR extensions, texture transforms, external URIs, non-uniform animated scale.
-  External-file coverage is limited to those two Khronos samples; only the 9986 mipmap filter has a
-  rendered-frame proof (9984/9985/9987 stay enum unit tests).
+  The 9th negative fixture `neg_texture_budget.glb` (now 2× 4096×4096 embedded PNG = 134,217,728 B
+  decoded + canvas > the 128 MiB cap, regenerated by `tools/make_gltf_fixtures.py`) fails the job at
+  runtime with `texture_budget_exceeded` (`needs 134217728 bytes for 2 texture(s)`, cap `134217728`);
+  `smoke_gltfext.sh` reports 9/9 negatives. Stage 6 code changes 0.
+- **Limits at Stage 6** (Stage 7 below adds JPEG, PBR texture slots, alpha MASK/BLEND and ignored
+  cameras) — no skins/skeletal, morph targets, animation weights/blending, full metallic-roughness
+  BRDF, WebP/KTX2, Draco/meshopt/KHR extensions, texture transforms, external URIs, non-uniform
+  animated scale. External-file coverage is limited to two Khronos samples for Stage 6; only the
+  9986 mipmap filter has a rendered-frame proof (9984/9985/9987 stay enum unit tests).
+
+## glTF JPEG, PBR texture slots, alpha MASK/BLEND, cameras (Stage 7)
+
+Plan: `docs/design/stage7-plan.md`. The legacy baseColor-only OPAQUE path stays bit-for-bit; the
+Stage 7 changes are opt-in by material features. Fixtures are authored by
+`tools/make_gltf_fixtures.py` (python3 stdlib only, deterministic).
+
+- **Images** — `decode_png` + `decode_jpeg` (`jpeg-decoder`, RGB/Luma to RGBA8) behind
+  `decode_image(mime, bytes, name)`; `TEX_MAX_PX` and the same decode-error path apply. Per-slot roles:
+  baseColor/emissive upload `Rgba8UnormSrgb`, metallicRoughness/normal/occlusion upload linear
+  `Rgba8Unorm`; dedup key is `(image_index, sampler, srgb)`. All needed slot textures are decoded and
+  budget-checked before any state changes; missing slots use the uncharged 1x1 fallbacks (white / flat
+  normal). Existing `TEXTURE` log lines keep their format (linear slots show `format=Rgba8Unorm`).
+- **Parser** — `Material` now carries `emissive`, `metallic`, `roughness`, optional
+  metallicRoughness/normal(+scale)/occlusion(+strength)/emissive texture uses, `alphaMode`
+  (`OPAQUE`/`MASK`/`BLEND`), `alphaCutoff` and `doubleSided`. All `textureInfo` accepts only
+  `texCoord` 0 and rejects extensions; a material with any texture slot requires `TEXCOORD_0`.
+  `cameras` is accepted and ignored (scene cameras come from `hw.kit.camera`). skins, morph
+  targets/weights, extensions, sparse accessors, external URIs, WebP/KTX2, `TEXCOORD_1+` and
+  non-TRIANGLES remain explicit errors.
+- **Engine / PBR paths** — 8 PBR pipeline variants: (target `Rgba8Unorm` / `Rgba16Float` HDR) ×
+  (shadow / no shadow) × (opaque-mask / blend). Blend variants use `BlendState::ALPHA_BLENDING`,
+  `depth_write_enabled=false`, `depth_compare=LessEqual`; all pipelines keep `cull_mode: None`, so
+  `doubleSided` is accepted but has no visual effect. PBR binds 5 sampler+texture pairs at group 1
+  (`bgl_pbr`), shadow map at group 2 when shadowed, uniform grows 288 -> 336 bytes (`pbr0/pbr1/pbr2`
+  tail: metallic, roughness, occlusion_strength, alpha_cutoff; emissiveFactor rgb, normal_scale;
+  alpha_mode_code, base_alpha_factor). Opaque/mask PBR draws run before PBR blend draws in the same
+  colour pass; blend draws are unsorted (glTF primitive order), and non-OPAQUE PBR meshes are excluded
+  from the shadow depth pass.
+- **PBR shading (approximate, documented)** — `base = baseColorFactor.rgb * baseTex.rgb`,
+  `alpha = baseColorFactor.a * baseTex.a`; MASK discards when `alpha < alphaCutoff`, BLEND outputs
+  alpha, OPAQUE outputs 1. `roughness = clamp(roughnessFactor * mrTex.g, 0, 1)`,
+  `metallic = clamp(metallicFactor * mrTex.b, 0, 1)`. Normal map uses a screen-derivative TBN
+  (`dpdx`/`dpdy` of world position and uv; degenerate determinant falls back to the original normal).
+  `occ = mix(1, occTex.r, occlusion_strength)`, `em = emissiveFactor * emTex.rgb`,
+  `k = ambient*occ + (1-ambient)*max(dot(n,L),0)*intensity*vis`,
+  `diffuse = base*(1-metallic)*light.rgb*k`,
+  `spec = light.rgb*mix(0.04, base, metallic) * (1-ambient) * max(dot(n,H),0)^shin * (1-roughness) * intensity * vis`
+  with `shin = 128 + (4-128)*roughness`, and `rgb = diffuse + spec + em`. This is not a full
+  metallic-roughness BRDF/IBL (single directional light + ambient only).
+- **Self-check** — PBR primitives count as sampled for coverage. The centre ray stays on the camera
+  forward axis; the (0,0) corner ray is built from the camera basis and checks clear when it hits no
+  draw, coverage when it hits a sampled/PBR, shadowed, or edge pixel, and the analytic colour on an
+  untextured interior. If a frame contains PBR alpha (MASK/BLEND), both the centre and strict corner
+  checks relax and `PBR_ALPHA_WAIVER` is logged once per canvas (pixel assertions live in
+  `smoke_gltf7.sh`).
+- **Fixtures (8 authored positives)** — `gltf_jpeg.glb` (16x16 embedded JPEG baseColor, legacy path),
+  `gltf_camera.glb` (textured quad + `cameras[]`), `gltf_alpha_mask.glb` (MASK cutoff 0.5),
+  `gltf_alpha_blend.glb` (BLEND alpha 128/255, doubleSided), `gltf_pbr_mr.glb` (metallicRoughness map),
+  `gltf_pbr_occlusion.glb` (occlusion map + strength 0.5), `gltf_pbr_emissive.glb` (emissive map +
+  emissiveFactor), `gltf_pbr_normal.glb` (flat vs tilted normal map).
+- **Smoke** — `bash smoke_gltf7.sh` (in `stage3`): 8 frames in one job, rendered twice for
+  determinism (8/8 PNG md5 equal, ffprobe frames=8), 8 `TEXTURE` uploads, PBR formula/pixel checks,
+  `GLTF_PBR` lines for the six PBR fixtures, and one `PBR_ALPHA_WAIVER`; expected output
+  `GLTF7 SMOKE OK`. `smoke_gltfext.sh` reports 9/9 negatives (WebP mime, image uri, invalid alphaMode,
+  texCoord 1, missing TEXCOORD_0, animation weights, unknown interpolation, non-uniform animated
+  scale, texture budget over cap).
+- **Logs** — `GLTF_PBR path=<path> prims=<n> pbr_prims=<n> jpeg_images=<n> textures=<n>` is emitted
+  when a load has PBR primitives; `PBR_ALPHA_WAIVER analytic centre+corner self-check relaxed on PBR alpha
+  (MASK/BLEND) frames; smoke_gltf7 asserts the masked/blended pixels` is
+  emitted once per canvas.
+- **Probe status (2026-12-14)** — final Khronos 10-sample re-probe passed **8/10** (target met):
+  Duck, Avocado, BoomBox, DamagedHelmet, WaterBottle, Lantern, CesiumMilkTruck, AlphaBlendModeTest
+  pass; failures are Fox (skins) and AnimatedMorphCube (morph/weights). The probe harness now draws
+  every `model.nodes` entry with a bbox-derived auto-fit scale/center (`fit_scale = 1.6/max_extent`,
+  camera `lookAt=center*S`, `pos=center*S+[0,0,3.2]`, fov 50) and logs `fit_scale=... center=...
+  nodes_drawn=...` in `PROBE_MODEL`; this fixes BoomBox's subpixel footprint (~0.02 units) under the
+  earlier fixed camera. Prior state: 64 MiB -> 128 MiB texture cap, 4-byte padding of glTF index
+  buffers, and generalized corner pixel self-check; the earlier intermediate runs (initial 2/10 and
+  7 passing) are recorded in `docs/research/gltf-coverage.md`. GLBs stay in ignored `run/gltf_probe/samples/` and are not
+  committed.

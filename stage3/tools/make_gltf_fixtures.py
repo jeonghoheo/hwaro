@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Deterministic fixture generator for Stage 6 glTF tests.
+"""Deterministic fixture generator for Stage 6/7 glTF tests.
 
 Writes the checked-in positive fixtures under stage3/assets/ and, with --negatives DIR,
 the rejection fixtures the smoke submits as jobs. Only the Python standard library is used;
-the bytes depend only on this file, so rerunning it reproduces the same md5.
+the one embedded JPEG is a fixed base64 constant produced once (16x16, two colour halves),
+so the bytes depend only on this file and rerunning it reproduces the same md5.
 
 Positive fixture structure (what smoke_gltfext.sh derives its expectations from)
 --------------------------------------------------------------------------------
@@ -30,17 +31,37 @@ gltf_anim.glb: parent "rig" (children [1]) -> child "mesh_node" (mesh 0), a 1.2x
 gltf_anim_tex.glb: parent "mover" (-0.6,0,0) -> child "quad" (mesh 0), the same 1.7x1.7
   textured quad and shared image; animation "Move" moves the parent -0.6 -> +0.6 over 1 s.
 
+Stage 7 authored positives (single central quad each, small embedded images):
+gltf_jpeg.glb: 1.7x1.7 quad, embedded 16x16 JPEG baseColor (left half (220,40,40), right
+  half (40,160,220)), baseColorFactor white. Base-colour only => legacy (non-PBR) path.
+gltf_camera.glb: 1.7x1.7 textured quad (shared quadrant PNG, baseColorFactor 0.8) plus one
+  perspective entry in the "cameras" array (glTF cameras are accepted and ignored).
+gltf_alpha_mask.glb: 8x8 RGBA baseColor PNG, RGB (255,100,0), left half alpha 255 / right
+  half alpha 0; alphaMode MASK, alphaCutoff 0.5, metallicFactor 0 => PBR path.
+gltf_alpha_blend.glb: 8x8 RGBA baseColor PNG, RGB (255,100,0), alpha 128 everywhere;
+  alphaMode BLEND, doubleSided true, metallicFactor 0 => PBR blend path.
+gltf_pbr_mr.glb: 0.4x0.4 quad, 8x8 metallicRoughness PNG: left (metallic 0, roughness 1),
+  right (metallic 1, roughness 64/255 ~= 0.25); metallicFactor 1, roughnessFactor 1,
+  baseColorFactor white, no other texture slots.
+gltf_pbr_occlusion.glb: 1.7x1.7 quad, 8x8 occlusion PNG solid grey 128; occlusionTexture
+  strength 0.5, baseColorFactor white, metallicFactor 0, roughnessFactor 1.
+gltf_pbr_emissive.glb: 1.7x1.7 quad, 8x8 emissive PNG solid (255,128,0); emissiveFactor
+  [0.5,0.5,0.5], baseColorFactor [0,0,0,1], metallicFactor 0, roughnessFactor 1.
+gltf_pbr_normal.glb: 1.7x1.7 quad, 8x8 normal PNG: left flat (128,128,255), right tilted
+  (200,100,255); baseColorFactor grey [0.5,0.5,0.5,1], metallicFactor 0, roughnessFactor 1.
+
 Negative fixtures (--negatives DIR; each must make the job fail with the named message):
-  neg_jpeg_mime.glb            mimeType image/jpeg          -> "image/jpeg"
+  neg_webp_mime.glb            mimeType image/webp          -> "image/webp"
   neg_image_uri.glb            image.uri (external/data)    -> "uri"
-  neg_alpha_blend.glb          alphaMode BLEND               -> "BLEND"
-  neg_normal_texture.glb       material.normalTexture       -> "normalTexture"
+  neg_alpha_invalid.glb        alphaMode INVALID             -> "alphaMode"
+  neg_texcoord1.glb            normalTexture texCoord 1      -> "TEXCOORD_0"
   neg_missing_texcoord.glb     baseColorTexture w/o uv      -> "TEXCOORD_0"
   neg_anim_weights.glb         animation path weights       -> "weights"
   neg_anim_interpolation.glb   interpolation BEZIER         -> "interpolation"
   neg_anim_scale_nonuniform.glb scale keys [1,2,1]          -> "uniform world scale"
-  neg_texture_budget.glb       4096x4096 solid PNG (~64 MiB) -> "texture_budget_exceeded"
+  neg_texture_budget.glb       2x 4096x4096 solid PNG (128 MiB decoded) -> "texture_budget_exceeded"
 """
+import base64
 import hashlib
 import json
 import os
@@ -437,6 +458,246 @@ def make_anim_tex():
 
 
 # ---------------------------------------------------------------------------------------------
+# Stage 7 authored positives (single central quad + small embedded image, base64 JPEG constant)
+# ---------------------------------------------------------------------------------------------
+# 16x16 JPEG, quality 95, 4:4:4: left half (220,40,40), right half (40,160,220). Generated once
+# outside this script and embedded so the generator stays standard-library only.
+JPEG_B64 = (
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoK"
+    "CgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoK"
+    "CgoKCgoKCgr/wAARCAAQABADAREAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUF"
+    "BAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVW"
+    "V1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi"
+    "4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAEC"
+    "AxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm"
+    "Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq"
+    "8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD53r8HP9aD6Ur/AFAP+ZM+a6/y/P8ApsPpSv8AUA/5kz//2Q=="
+)
+
+
+def make_png_rgba(w, h, pixel_fn):
+    """8-bit RGBA PNG (filter None) built from pixel_fn(x, y) -> (r,g,b[,a])."""
+    rows = bytearray()
+    for y in range(h):
+        rows.append(0)
+        for x in range(w):
+            p = pixel_fn(x, y)
+            rows.extend((p[0], p[1], p[2], p[3] if len(p) > 3 else 255))
+    raw = bytes(rows)
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw, 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def quad_accessors(bb, half):
+    """UV-mapped quad [-half,half]^2 at z=0 (u right, v down; glTF top-left origin)."""
+    positions = [-half, -half, 0.0, half, -half, 0.0, half, half, 0.0, -half, half, 0.0]
+    normals = [0.0, 0.0, 1.0] * 4
+    uv = [0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]
+    idx = [0, 1, 2, 0, 2, 3]
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    nrm_bv = bb.add_view(f32s(normals), 34962)
+    uv_bv = bb.add_view(f32s(uv), 34962)
+    idx_bv = bb.add_view(struct.pack("<6H", *idx), 34963)
+    return [
+        {
+            "bufferView": pos_bv,
+            "componentType": 5126,
+            "count": 4,
+            "type": "VEC3",
+            "min": [-half, -half, 0.0],
+            "max": [half, half, 0.0],
+        },
+        {"bufferView": nrm_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+        {"bufferView": uv_bv, "componentType": 5126, "count": 4, "type": "VEC2"},
+        {"bufferView": idx_bv, "componentType": 5123, "count": 6, "type": "SCALAR"},
+    ]
+
+
+def make_single_quad(image_bytes, mime, material, name, half=0.85, img_name="tex", extra=None):
+    bb = BinBuilder()
+    acc = quad_accessors(bb, half)
+    img_bv = bb.add_view(image_bytes)
+    doc = {
+        "asset": {"version": "2.0", "generator": "hwaro-stage7 make_gltf_fixtures.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "quad", "mesh": 0}],
+        "meshes": [
+            {
+                "name": name,
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
+                        "indices": 3,
+                        "material": 0,
+                    }
+                ],
+            }
+        ],
+        "materials": [material],
+        "textures": [{"source": 0, "sampler": 0}],
+        "images": [{"name": img_name, "bufferView": img_bv, "mimeType": mime}],
+        "samplers": [
+            {"name": "nearest_clamp", "magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071}
+        ],
+        "accessors": acc,
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    if extra:
+        doc.update(extra)
+    return build_glb(doc, bb.data)
+
+
+def make_jpeg():
+    jpeg = base64.b64decode(JPEG_B64)
+    mat = {
+        "name": "jpeg_mat",
+        "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": 0},
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+        },
+    }
+    return make_single_quad(jpeg, "image/jpeg", mat, "jpeg_quad", img_name="jpeg_blocks")
+
+
+def make_camera():
+    mat = {
+        "name": "cam_mat",
+        "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": 0},
+            "baseColorFactor": [0.8, 0.8, 0.8, 1.0],
+        },
+    }
+    extra = {
+        "cameras": [
+            {
+                "name": "ignored_cam",
+                "type": "perspective",
+                "perspective": {"yfov": 0.8, "aspectRatio": 1.3333, "znear": 0.1, "zfar": 100.0},
+            }
+        ]
+    }
+    return make_single_quad(make_png(), "image/png", mat, "cam_quad", img_name="quadrants", extra=extra)
+
+
+def make_alpha_mask():
+    def px(x, y):
+        return (255, 100, 0, 255 if x < 4 else 0)
+
+    mat = {
+        "name": "mask_mat",
+        "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": 0},
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        },
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.5,
+    }
+    return make_single_quad(make_png_rgba(8, 8, px), "image/png", mat, "mask_quad", img_name="mask")
+
+
+def make_alpha_blend():
+    def px(x, y):
+        return (255, 100, 0, 128)
+
+    mat = {
+        "name": "blend_mat",
+        "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": 0},
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        },
+        "alphaMode": "BLEND",
+        "doubleSided": True,
+    }
+    return make_single_quad(make_png_rgba(8, 8, px), "image/png", mat, "blend_quad", img_name="blend")
+
+
+def make_pbr_mr():
+    def px(x, y):
+        if x < 4:
+            return (0, 255, 0, 255)  # roughness = 1.0, metallic = 0.0
+        return (0, 64, 255, 255)  # roughness = 64/255 ~= 0.25, metallic = 1.0
+
+    mat = {
+        "name": "mr_mat",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 1.0,
+            "roughnessFactor": 1.0,
+            "metallicRoughnessTexture": {"index": 0},
+        },
+    }
+    return make_single_quad(
+        make_png_rgba(8, 8, px), "image/png", mat, "mr_quad", half=0.2, img_name="metallic_roughness"
+    )
+
+
+def make_pbr_occlusion():
+    def px(x, y):
+        return (128, 128, 128, 255)
+
+    mat = {
+        "name": "occ_mat",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        },
+        "occlusionTexture": {"index": 0, "strength": 0.5},
+    }
+    return make_single_quad(make_png_rgba(8, 8, px), "image/png", mat, "occ_quad", img_name="occlusion")
+
+
+def make_pbr_emissive():
+    def px(x, y):
+        return (255, 128, 0, 255)
+
+    mat = {
+        "name": "em_mat",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [0.0, 0.0, 0.0, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        },
+        "emissiveFactor": [0.5, 0.5, 0.5],
+        "emissiveTexture": {"index": 0},
+    }
+    return make_single_quad(make_png_rgba(8, 8, px), "image/png", mat, "em_quad", img_name="emissive")
+
+
+def make_pbr_normal():
+    def px(x, y):
+        if x < 4:
+            return (128, 128, 255, 255)
+        return (200, 100, 255, 255)
+
+    mat = {
+        "name": "nrm_mat",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [0.5, 0.5, 0.5, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        },
+        "normalTexture": {"index": 0, "scale": 1.0},
+    }
+    return make_single_quad(make_png_rgba(8, 8, px), "image/png", mat, "nrm_quad", img_name="normal")
+
+
+# ---------------------------------------------------------------------------------------------
 # negative fixtures: minimal mutations of the positive subset, each tripping one loader check
 # ---------------------------------------------------------------------------------------------
 def _neg_textured_base():
@@ -480,9 +741,9 @@ def _neg_textured_base():
     return bb, doc
 
 
-def make_neg_jpeg_mime():
+def make_neg_webp_mime():
     bb, doc = _neg_textured_base()
-    doc["images"][0]["mimeType"] = "image/jpeg"
+    doc["images"][0]["mimeType"] = "image/webp"
     return build_glb(doc, bb.data)
 
 
@@ -492,15 +753,15 @@ def make_neg_image_uri():
     return build_glb(doc, bb.data)
 
 
-def make_neg_alpha_blend():
+def make_neg_alpha_invalid():
     bb, doc = _neg_textured_base()
-    doc["materials"][0]["alphaMode"] = "BLEND"
+    doc["materials"][0]["alphaMode"] = "INVALID"
     return build_glb(doc, bb.data)
 
 
-def make_neg_normal_texture():
+def make_neg_texcoord1():
     bb, doc = _neg_textured_base()
-    doc["materials"][0]["normalTexture"] = {"index": 0}
+    doc["materials"][0]["normalTexture"] = {"index": 0, "texCoord": 1}
     return build_glb(doc, bb.data)
 
 
@@ -560,12 +821,12 @@ def make_neg_anim_scale_nonuniform():
     return _neg_anim_base("scale", "LINEAR", [1.0, 2.0, 1.0, 1.0, 2.0, 1.0])
 
 
-def _solid_png_4096():
+def _solid_png_4096(rgba=(32, 64, 128, 255)):
     """4096x4096 8-bit RGBA solid PNG, streamed through zlib so generation stays fast/small.
-    Decoded size is 4096*4096*4 = 67,108,864 bytes, at the 64 MiB cap by itself; the probe job
-    also holds a 64x64 canvas, so the glTF upload exceeds TEXTURE_CAP_BYTES."""
+    Decoded size is 4096*4096*4 = 67,108,864 bytes. Two embedded images (134,217,728 bytes)
+    already fill the 128 MiB cap; the job's canvas pushes the glTF upload over TEXTURE_CAP_BYTES."""
     w = h = 4096
-    row = b"\x00" + bytes((32, 64, 128, 255)) * w  # filter None, solid RGBA
+    row = b"\x00" + bytes(rgba) * w  # filter None, solid RGBA
     comp = zlib.compressobj(9)
     idat = bytearray()
     for _ in range(h):
@@ -586,17 +847,25 @@ def _solid_png_4096():
 
 def make_neg_texture_budget():
     bb, doc = _neg_textured_base()
-    img_bv = bb.add_view(_solid_png_4096())
-    doc["images"][0]["bufferView"] = img_bv
+    # Two distinct 4096x4096 images (baseColor sRGB + emissive sRGB) so the loader resolves two
+    # textures: 2 * 67,108,864 = 134,217,728 bytes = the 128 MiB cap before the canvas is added.
+    img0_bv = bb.add_view(_solid_png_4096((32, 64, 128, 255)))
+    img1_bv = bb.add_view(_solid_png_4096((64, 128, 32, 255)))
+    doc["images"] = [
+        {"name": "budget0", "bufferView": img0_bv, "mimeType": "image/png"},
+        {"name": "budget1", "bufferView": img1_bv, "mimeType": "image/png"},
+    ]
+    doc["textures"] = [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}]
+    doc["materials"][0]["emissiveTexture"] = {"index": 1}
     doc["buffers"][0]["byteLength"] = len(bb.data)
     return build_glb(doc, bb.data)
 
 
 NEGATIVES = {
-    "neg_jpeg_mime.glb": make_neg_jpeg_mime,
+    "neg_webp_mime.glb": make_neg_webp_mime,
     "neg_image_uri.glb": make_neg_image_uri,
-    "neg_alpha_blend.glb": make_neg_alpha_blend,
-    "neg_normal_texture.glb": make_neg_normal_texture,
+    "neg_alpha_invalid.glb": make_neg_alpha_invalid,
+    "neg_texcoord1.glb": make_neg_texcoord1,
     "neg_missing_texcoord.glb": make_neg_missing_texcoord,
     "neg_anim_weights.glb": make_neg_anim_weights,
     "neg_anim_interpolation.glb": make_neg_anim_interpolation,
@@ -617,7 +886,7 @@ def main():
             neg_dir = argv[i]
         elif argv[i] in ("-h", "--help"):
             print("usage: make_gltf_fixtures.py [--negatives DIR]")
-            print("writes the four positive fixtures to assets/ and, with --negatives, the 9 negative ones to DIR")
+            print("writes the twelve positive fixtures to assets/ and, with --negatives, the 9 negative ones to DIR")
             return 0
         else:
             print("unknown argument: %s" % argv[i])
@@ -632,6 +901,14 @@ def main():
         ("gltf_wrap.glb", make_wrap()),
         ("gltf_anim.glb", make_anim()),
         ("gltf_anim_tex.glb", make_anim_tex()),
+        ("gltf_jpeg.glb", make_jpeg()),
+        ("gltf_camera.glb", make_camera()),
+        ("gltf_alpha_mask.glb", make_alpha_mask()),
+        ("gltf_alpha_blend.glb", make_alpha_blend()),
+        ("gltf_pbr_mr.glb", make_pbr_mr()),
+        ("gltf_pbr_occlusion.glb", make_pbr_occlusion()),
+        ("gltf_pbr_emissive.glb", make_pbr_emissive()),
+        ("gltf_pbr_normal.glb", make_pbr_normal()),
     )
     for name, data in fixtures:
         path = os.path.join(assets, name)

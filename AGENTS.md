@@ -4,7 +4,7 @@
 
 ## 현재 상태 (2026-12-14)
 
-Stage 0~6 + 증분 완료(검수 합격) — 설계 §5, Stage 4 `docs/design/stage4-plan.md`, Stage 5 `docs/design/stage5-plan.md`, Stage 6 `docs/design/stage6-plan.md`, 검수 `docs/review/stage{0..6}.md`. 빌드·검증 명령은 `README.md`·`stage3/README.md`.
+Stage 0~7 + 증분 완료(2026-12-14, 전 단계 검수 합격; Stage 7 Khronos glTF 10종 중 8/10 렌더, MCP E2E `smoke_mcp.sh`) — 설계 §5, Stage 4 `docs/design/stage4-plan.md`, Stage 5 `docs/design/stage5-plan.md`, Stage 6 `docs/design/stage6-plan.md`, Stage 7 `docs/design/stage7-plan.md`, 검수 `docs/review/stage{0..7}.md`. 빌드·검증 명령은 `README.md`·`stage3/README.md`.
 
 ## 작업 규칙
 

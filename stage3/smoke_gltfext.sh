@@ -20,7 +20,13 @@
 #         by scale^2 (printed).
 #     (7) gltf_anim_tex.glb: quadrant colours are unchanged while the parent moves.
 #
-#   negatives: 9 generated fixtures (run/gltfext_neg) each fail the job with its named loader error
+#   negatives: 9 generated fixtures (run/gltfext_neg) each fail the job with its named loader error:
+#     neg_webp_mime (image/webp), neg_image_uri (uri), neg_alpha_invalid (alphaMode),
+#     neg_texcoord1 (TEXCOORD_0), neg_missing_texcoord (TEXCOORD_0), neg_anim_weights (weights),
+#     neg_anim_interpolation (interpolation), neg_anim_scale_nonuniform (uniform world scale),
+#     neg_texture_budget (2x 4096x4096 embedded PNG = 128 MiB + canvas > 128 MiB cap,
+#     texture_budget_exceeded). JPEG/BLEND/normalTexture are now supported
+#     and are covered by smoke_gltf7.sh instead of being rejected here.
 #   determinism: the same 17-frame scene renders twice, every PNG md5 equal (ffprobe frames, result).
 #
 # Scope: writes only run/gltfext* and artifacts/gltfext. Other artifacts are never touched; the
@@ -585,15 +591,15 @@ JS
   fi
 }
 
-probe_reject neg_jpeg_mime.glb "S6-A JPEG mime" "image/jpeg"
+probe_reject neg_webp_mime.glb "S7 unsupported webp mime" "image/webp"
 probe_reject neg_image_uri.glb "S6-A image uri" "uri"
-probe_reject neg_alpha_blend.glb "S6-A alphaMode BLEND" "BLEND"
-probe_reject neg_normal_texture.glb "S6-A normalTexture" "normalTexture"
+probe_reject neg_alpha_invalid.glb "S7 invalid alphaMode" "alphaMode"
+probe_reject neg_texcoord1.glb "S7 texCoord 1 rejected" "TEXCOORD_0"
 probe_reject neg_missing_texcoord.glb "S6-A missing TEXCOORD_0" "TEXCOORD_0"
 probe_reject neg_anim_weights.glb "S6-B weights path" "weights"
 probe_reject neg_anim_interpolation.glb "S6-B unknown interpolation" "interpolation"
 probe_reject neg_anim_scale_nonuniform.glb "S6-B non-uniform world scale" "uniform world scale"
-probe_reject neg_texture_budget.glb "S6-A embedded texture budget" "texture_budget_exceeded"
+probe_reject neg_texture_budget.glb "S6-A embedded texture budget" "texture_budget_exceeded: glb run/gltfext_neg/neg_texture_budget.glb needs 134217728 bytes for 2 texture(s).*cap is 134217728 bytes"
 
 # --- 8. verdict -------------------------------------------------------------
 echo

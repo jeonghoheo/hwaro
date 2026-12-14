@@ -1,5 +1,5 @@
 // hwarod — warm WebGPU render daemon (Stage 2).
-// Scope: /Users/heojeongho/Desktop/My/hwaro/stage2 only.
+// Scope: stage2 only.
 //
 // Shape: one device/adapter/pipeline for the daemon's lifetime (Stage 1 init path), one warm render
 // worker thread (concurrent renders = 1), JSON-lines protocol on a unix socket, sessions and jobs

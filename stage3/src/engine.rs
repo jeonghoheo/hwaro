@@ -54,6 +54,9 @@ struct U {
     spec: vec4<f32>,    // x = specular strength (0 = opt-out), y = shininess, zw unused
     lightVP: mat4x4<f32>, // S5-C: world -> light clip (orthographic, WebGPU depth 0..1)
     shadow: vec4<f32>,  // x = shadow enabled (0/1), y = strength, z = bias, w unused
+    pbr0: vec4<f32>,    // S7-C: x metallic, y roughness, z occlusion_strength, w alpha_cutoff
+    pbr1: vec4<f32>,    // S7-C: rgb emissiveFactor, w normal_scale
+    pbr2: vec4<f32>,    // S7-C: x alpha_mode_code (0/1/2), y base alpha factor, zw unused
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -251,6 +254,134 @@ fn fs3td_shadow(in: VOutT) -> @location(0) vec4<f32> {
     return vec4<f32>(rgb, 1.0);
 }
 
+// ---- S7-C PBR path: base colour + metallicRoughness + normal + occlusion + emissive.
+// group 1 bindings 0..9 = [base sampler/tex, mr sampler/tex, normal sampler/tex, occlusion
+// sampler/tex, emissive sampler/tex]; the shadow variant reads the shared group 2 shadow map.
+// None of the legacy entries above sample these addresses, so their arithmetic is untouched. ----
+@group(1) @binding(0) var pbr_base_sampler: sampler;
+@group(1) @binding(1) var pbr_base_img: texture_2d<f32>;
+@group(1) @binding(2) var pbr_mr_sampler: sampler;
+@group(1) @binding(3) var pbr_mr_img: texture_2d<f32>;
+@group(1) @binding(4) var pbr_nrm_sampler: sampler;
+@group(1) @binding(5) var pbr_nrm_img: texture_2d<f32>;
+@group(1) @binding(6) var pbr_occ_sampler: sampler;
+@group(1) @binding(7) var pbr_occ_img: texture_2d<f32>;
+@group(1) @binding(8) var pbr_em_sampler: sampler;
+@group(1) @binding(9) var pbr_em_img: texture_2d<f32>;
+
+@vertex
+fn vs3p(
+    @location(0) pos: vec3<f32>,
+    @location(1) nrm: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+) -> VOutT {
+    var out: VOutT;
+    out.clip = u.mvp * vec4<f32>(pos, 1.0);
+    out.nrm = nrm;
+    out.uv = uv;
+    out.wpos = (u.model * vec4<f32>(pos, 1.0)).xyz;
+    return out;
+}
+
+fn hw_pbr_norm(v: vec3<f32>) -> vec3<f32> {
+    let l2 = dot(v, v);
+    if (l2 > 1e-12) {
+        return v * (1.0 / sqrt(l2));
+    }
+    return vec3<f32>(0.0, 0.0, 1.0);
+}
+
+// All texture samples and screen-space derivatives stay at the top level of this helper (uniform
+// control flow); every branch below only does arithmetic and never samples or differentiates.
+// Returns vec4(rgb, raw alpha); the fragment entries handle MASK discard and OPAQUE alpha = 1.
+fn hw_pbr_shade(in: VOutT, vis: f32) -> vec4<f32> {
+    let base_s = textureSample(pbr_base_img, pbr_base_sampler, in.uv);
+    let mr_s = textureSample(pbr_mr_img, pbr_mr_sampler, in.uv);
+    let nrm_s = textureSample(pbr_nrm_img, pbr_nrm_sampler, in.uv);
+    let occ_s = textureSample(pbr_occ_img, pbr_occ_sampler, in.uv).r;
+    let em_s = textureSample(pbr_em_img, pbr_em_sampler, in.uv).rgb;
+
+    let base = u.color.rgb * base_s.rgb;
+    let alpha = u.pbr2.y * base_s.a;
+    let roughness = clamp(u.pbr0.y * mr_s.g, 0.0, 1.0);
+    let metallic = clamp(u.pbr0.x * mr_s.b, 0.0, 1.0);
+
+    let n0 = hw_pbr_norm((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    var n = n0;
+    let dp1 = dpdx(in.wpos);
+    let dp2 = dpdy(in.wpos);
+    let du1 = dpdx(in.uv);
+    let du2 = dpdy(in.uv);
+    let det = du1.x * du2.y - du1.y * du2.x;
+    if (abs(det) >= 1e-12) {
+        let inv = 1.0 / det;
+        let T = (dp1 * du2.y - dp2 * du1.y) * inv;
+        let B = (dp2 * du1.x - dp1 * du2.x) * inv;
+        let t2 = dot(T, T);
+        let b2 = dot(B, B);
+        if (t2 > 1e-12 && b2 > 1e-12) {
+            let Tn = T * (1.0 / sqrt(t2));
+            let Bn = B * (1.0 / sqrt(b2));
+            let nm = vec3<f32>(nrm_s.x * 2.0 - 1.0, nrm_s.y * 2.0 - 1.0, nrm_s.z * 2.0 - 1.0);
+            let nms = vec3<f32>(nm.x * u.pbr1.w, nm.y * u.pbr1.w, nm.z);
+            let nl = dot(nms, nms);
+            if (nl > 1e-12) {
+                let nmn = nms * (1.0 / sqrt(nl));
+                let pert = Tn * nmn.x + Bn * nmn.y + n0 * nmn.z;
+                let pl2 = dot(pert, pert);
+                if (pl2 > 1e-12) {
+                    n = pert * (1.0 / sqrt(pl2));
+                }
+            }
+        }
+    }
+
+    let occ = mix(1.0, occ_s, u.pbr0.z);
+    let em = u.pbr1.xyz * em_s;
+    let L = hw_pbr_norm(u.light.xyz);
+    let d = max(dot(n, L), 0.0);
+    let k = u.light.w * occ + (1.0 - u.light.w) * d * u.lcol.w * vis;
+    let diffuse = base * (1.0 - metallic) * u.lcol.rgb * k;
+    let V = hw_pbr_norm(u.eye.xyz - in.wpos);
+    let hv = L + V;
+    var H = L;
+    let hv2 = dot(hv, hv);
+    if (hv2 > 1e-12) {
+        H = hv * (1.0 / sqrt(hv2));
+    }
+    let shin = 128.0 + (4.0 - 128.0) * roughness;
+    let spec_amt =
+        (1.0 - u.light.w) * pow(max(dot(n, H), 0.0), shin) * (1.0 - roughness) * u.lcol.w * vis;
+    let F0 = mix(vec3<f32>(0.04), base, vec3<f32>(metallic));
+    let spec = u.lcol.rgb * F0 * spec_amt;
+    return vec4<f32>(diffuse + spec + em, alpha);
+}
+
+@fragment
+fn fs3p(in: VOutT) -> @location(0) vec4<f32> {
+    let c = hw_pbr_shade(in, 1.0);
+    if (abs(u.pbr2.x - 1.0) < 0.5 && c.a < u.pbr0.w) {
+        discard;
+    }
+    if (u.pbr2.x > 1.5) {
+        return c;
+    }
+    return vec4<f32>(c.rgb, 1.0);
+}
+
+@fragment
+fn fs3p_shadow(in: VOutT) -> @location(0) vec4<f32> {
+    let vis = hw_shadow(shadow_map_tex, shadow_samp_tex, in.wpos);
+    let c = hw_pbr_shade(in, vis);
+    if (abs(u.pbr2.x - 1.0) < 0.5 && c.a < u.pbr0.w) {
+        discard;
+    }
+    if (u.pbr2.x > 1.5) {
+        return c;
+    }
+    return vec4<f32>(c.rgb, 1.0);
+}
+
 // depth-only light pass: position in, light clip out (the per-draw uniform's mvp is lightVP*model)
 @vertex
 fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
@@ -409,8 +540,9 @@ fn fspost_hdr(in: POut) -> @location(0) vec4<f32> {
 const LIGHT: [f32; 3] = [-0.35, 0.80, 0.50];
 const AMBIENT: f32 = 0.25;
 /// mvp(64) + model(64) + light(16) + lcol(16) + color(16) + eye(16) + spec(16) + lightVP(64) +
-/// shadow(16) = 288. The S5-C tail is appended, so every offset the older entries read is stable.
-const UNIFORM_BYTES: u64 = 288;
+/// shadow(16) + pbr0/1/2(48) = 336. The S5-C and S7-C tails are appended, so every offset the
+/// older entries read is stable; existing draws write zeros into the PBR tail.
+const UNIFORM_BYTES: u64 = 336;
 /// S5-C: one 1024x1024 Depth32Float shadow map per job, charged to the texture budget once.
 const SHADOW_SIZE: u32 = 1024;
 const SHADOW_BYTES: u64 = (SHADOW_SIZE as u64) * (SHADOW_SIZE as u64) * 4;
@@ -532,6 +664,22 @@ struct Tri3 {
     n: [[f32; 3]; 3],
 }
 
+/// S7-C PBR material state attached to a glb mesh. The shader reads the factors through the
+/// uniform tail (pbr0/pbr1/pbr2) and the five texture pairs through the group 1 bind group.
+struct PbrState {
+    bind: wgpu::BindGroup,
+    metallic: f32,
+    roughness: f32,
+    normal_scale: f32,
+    occlusion_strength: f32,
+    emissive: [f32; 3],
+    /// 0 = OPAQUE, 1 = MASK, 2 = BLEND (the code carried in u.pbr2.x)
+    alpha_mode: f32,
+    /// baseColorFactor.a (carried in u.pbr2.y)
+    base_alpha: f32,
+    alpha_cutoff: f32,
+}
+
 struct Mesh {
     shape: Shape,
     size: f32,
@@ -544,12 +692,14 @@ struct Mesh {
     tris: Vec<Tri3>,
     /// one vec2 per vertex; None means the mesh cannot be textured (glb primitives carry no uv)
     uvbuf: Option<wgpu::Buffer>,
-    /// texture id from hw.kit.texture, set by hw.kit.material
+    /// texture id from hw.kit.texture, set by hw.kit.material (or the glb baseColor slot)
     tex: Option<u32>,
     /// detail texture id (hw.kit.material's detail field). The bind group below is the base +
     /// detail pair a detail pipeline draw binds at group 1; None keeps the plain textured path.
     detail: Option<u32>,
     detail_bind: Option<wgpu::BindGroup>,
+    /// S7-C: Some only for glb primitives whose material takes the PBR pipeline
+    pbr: Option<PbrState>,
 }
 
 /// One uploaded PNG (or the built-in checker) and the bind group every draw of it reuses.
@@ -612,6 +762,10 @@ struct Camera {
     vp: M4,
     eye: V3,
     fwd: V3,
+    right: V3,
+    up: V3,
+    tan_half_fov: f32,
+    aspect: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -670,6 +824,20 @@ struct Canvas {
     hdr_waived: bool,
     padded: usize,
     bytes: u64,
+    /// S7-C: PBR_ALPHA_WAIVER is logged once per canvas, not per frame
+    pbr_alpha_waived: bool,
+}
+
+/// S7-C global 1x1 fallback textures + default linear sampler for missing PBR slots. Kept on Gpu so
+/// they live for the device lifetime; 16 bytes total (not charged to the job texture budget).
+struct PbrFallback {
+    _white_srgb_tex: wgpu::Texture,
+    white_srgb_view: wgpu::TextureView,
+    _white_lin_tex: wgpu::Texture,
+    white_lin_view: wgpu::TextureView,
+    _normal_lin_tex: wgpu::Texture,
+    normal_lin_view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
 }
 
 pub struct Gpu {
@@ -697,6 +865,15 @@ pub struct Gpu {
     pub pipeline3d_shadow_hdr: wgpu::RenderPipeline,
     pub pipeline3d_tex_shadow_hdr: wgpu::RenderPipeline,
     pub pipeline3d_detail_shadow_hdr: wgpu::RenderPipeline,
+    /// S7-C: PBR variants = (Rgba8Unorm / Rgba16Float) x (no shadow / shadow) x (opaque+mask / blend)
+    pub pipeline3d_pbr: wgpu::RenderPipeline,
+    pub pipeline3d_pbr_shadow: wgpu::RenderPipeline,
+    pub pipeline3d_pbr_hdr: wgpu::RenderPipeline,
+    pub pipeline3d_pbr_shadow_hdr: wgpu::RenderPipeline,
+    pub pipeline3d_pbr_blend: wgpu::RenderPipeline,
+    pub pipeline3d_pbr_shadow_blend: wgpu::RenderPipeline,
+    pub pipeline3d_pbr_hdr_blend: wgpu::RenderPipeline,
+    pub pipeline3d_pbr_shadow_hdr_blend: wgpu::RenderPipeline,
     /// mip-chain blit, one pipeline per texture format so the target format always matches
     pub pipeline_blit_unorm: wgpu::RenderPipeline,
     pub pipeline_blit_srgb: wgpu::RenderPipeline,
@@ -708,8 +885,12 @@ pub struct Gpu {
     pub bgl_hdr: wgpu::BindGroupLayout,
     /// S5-C: comparison sampler (0) + depth texture (1), bound at group 1 or 2 by the shadow entries
     pub bgl_shadow: wgpu::BindGroupLayout,
+    /// S7-C: group 1 PBR texture pairs, bindings 0..9 = base, mr, normal, occlusion, emissive
+    pub bgl_pbr: wgpu::BindGroupLayout,
     /// min_uniform_buffer_offset_alignment: per-draw uniform slot stride
     pub slot_align: u32,
+    /// S7-C: 1x1 white/flat-normal fallbacks + default linear sampler for missing PBR slots
+    pbr_fallback: PbrFallback,
     pub adapter: String,
     pub backend: String,
 }
@@ -1189,6 +1370,128 @@ impl Gpu {
             "fs3td_shadow",
             HDR_FORMAT,
         );
+        // ---- S7-C PBR: group 1 bindings 0..9 are five sampler/texture pairs (base, mr, normal,
+        // occlusion, emissive); all fragment-visible and filterable. Shadow variants append
+        // bgl_shadow at group 2. Eight variants from one helper factory. ----
+        let mut pbr_bgl_entries: Vec<wgpu::BindGroupLayoutEntry> = Vec::with_capacity(10);
+        for pair in 0..5u32 {
+            pbr_bgl_entries.push(wgpu::BindGroupLayoutEntry {
+                binding: pair * 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            });
+            pbr_bgl_entries.push(wgpu::BindGroupLayoutEntry {
+                binding: pair * 2 + 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            });
+        }
+        let bgl_pbr = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("kit pbr texture"),
+            entries: &pbr_bgl_entries,
+        });
+        let layout_pbr = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d pbr"),
+            bind_group_layouts: &[Some(&bgl3), Some(&bgl_pbr)],
+            immediate_size: 0,
+        });
+        let layout_pbr_shadow = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kit3d pbr shadow"),
+            bind_group_layouts: &[Some(&bgl3), Some(&bgl_pbr), Some(&bgl_shadow)],
+            immediate_size: 0,
+        });
+        let pbr_pipeline = |label: &str,
+                            layout: &wgpu::PipelineLayout,
+                            fmt: wgpu::TextureFormat,
+                            blend: bool,
+                            shadow: bool| {
+            let fentry = if shadow { "fs3p_shadow" } else { "fs3p" };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs3p"),
+                    compilation_options: Default::default(),
+                    buffers: &sh_vbt,
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(!blend),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fentry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: fmt,
+                        blend: if blend { Some(wgpu::BlendState::ALPHA_BLENDING) } else { None },
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline3d_pbr =
+            pbr_pipeline("kit3d pbr", &layout_pbr, wgpu::TextureFormat::Rgba8Unorm, false, false);
+        let pipeline3d_pbr_shadow =
+            pbr_pipeline("kit3d pbr shadow", &layout_pbr_shadow, wgpu::TextureFormat::Rgba8Unorm, false, true);
+        let pipeline3d_pbr_hdr = pbr_pipeline("kit3d pbr hdr", &layout_pbr, HDR_FORMAT, false, false);
+        let pipeline3d_pbr_shadow_hdr =
+            pbr_pipeline("kit3d pbr shadow hdr", &layout_pbr_shadow, HDR_FORMAT, false, true);
+        let pipeline3d_pbr_blend =
+            pbr_pipeline("kit3d pbr blend", &layout_pbr, wgpu::TextureFormat::Rgba8Unorm, true, false);
+        let pipeline3d_pbr_shadow_blend =
+            pbr_pipeline("kit3d pbr shadow blend", &layout_pbr_shadow, wgpu::TextureFormat::Rgba8Unorm, true, true);
+        let pipeline3d_pbr_hdr_blend = pbr_pipeline("kit3d pbr hdr blend", &layout_pbr, HDR_FORMAT, true, false);
+        let pipeline3d_pbr_shadow_hdr_blend =
+            pbr_pipeline("kit3d pbr shadow hdr blend", &layout_pbr_shadow, HDR_FORMAT, true, true);
+
+        // global 1x1 replacements for missing PBR slots: white sRGB (base/emissive), white linear
+        // (mr/occlusion), flat normal (128,128,255) linear; 16 bytes each, not charged to the budget.
+        let (white_srgb_tex, white_srgb_view) =
+            tiny_texture(&device, &queue, "pbr white srgb", [255, 255, 255, 255], true);
+        let (white_lin_tex, white_lin_view) =
+            tiny_texture(&device, &queue, "pbr white linear", [255, 255, 255, 255], false);
+        let (normal_lin_tex, normal_lin_view) =
+            tiny_texture(&device, &queue, "pbr flat normal", [128, 128, 255, 255], false);
+        let pbr_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("pbr fallback sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let pbr_fallback = PbrFallback {
+            _white_srgb_tex: white_srgb_tex,
+            white_srgb_view,
+            _white_lin_tex: white_lin_tex,
+            white_lin_view,
+            _normal_lin_tex: normal_lin_tex,
+            normal_lin_view,
+            sampler: pbr_sampler,
+        };
+
         // mip blit: one sampler + one texture at group 0, no vertex buffer, no depth
         let bgl_blit = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mip blit"),
@@ -1514,6 +1817,14 @@ impl Gpu {
             pipeline3d_shadow_hdr,
             pipeline3d_tex_shadow_hdr,
             pipeline3d_detail_shadow_hdr,
+            pipeline3d_pbr,
+            pipeline3d_pbr_shadow,
+            pipeline3d_pbr_hdr,
+            pipeline3d_pbr_shadow_hdr,
+            pipeline3d_pbr_blend,
+            pipeline3d_pbr_shadow_blend,
+            pipeline3d_pbr_hdr_blend,
+            pipeline3d_pbr_shadow_hdr_blend,
             pipeline_blit_unorm,
             pipeline_blit_srgb,
             bgl3,
@@ -1523,7 +1834,9 @@ impl Gpu {
             bgl_post,
             bgl_hdr,
             bgl_shadow,
+            bgl_pbr,
             slot_align,
+            pbr_fallback,
             adapter: info.name,
             backend: format!("{:?}", info.backend),
         })
@@ -1899,15 +2212,14 @@ const hw = {
     // return one entry per drawable node. Static files keep the old baked-scale flattening and
     // pose(t) returns the same nodes array with no host call. Files with animations preserve the
     // node hierarchy and pose(t, animation?) samples animation TRS channels via __hw.gltfPose.
-    // Material comes from the file's material (baseColorFactor + baseColorTexture) and is applied
-    // once per mesh with the existing material op.
+    // Material comes from the file's material (baseColorFactor + baseColorTexture + Stage 7 PBR
+    // state): loadGlb sets the mesh's material/tex/pbr directly, so no material op is called here.
     gltf: function (path) {
       const o = typeof path === "string" ? { path: path } : (path || {});
       const model = __hw.loadGlb(o.path || "");
       const nodes = [];
       for (let i = 0; i < model.nodes.length; i++) {
         const n = model.nodes[i];
-        __hw.material({ mesh: n.mesh, color: n.color, emissive: 0, texture: n.texture || undefined });
         nodes.push({
           name: n.name,
           mesh: n.mesh,
@@ -2370,7 +2682,7 @@ fn canvas<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Res
     };
     let (w, h) = (w as u32, h as u32);
 
-    // per-canvas texture budget, same 64MB cap the submit-time admission check uses
+    // per-canvas texture budget, same 128MB cap the submit-time admission check uses
     let unpadded = (w * 4) as usize;
     let padded = (unpadded + 255) & !255;
     let bytes = (w as u64 * h as u64 * 4) + (padded as u64 * h as u64);
@@ -2450,6 +2762,7 @@ fn canvas<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Res
             bloom_bind: None,
             hdr_logged: None,
             hdr_waived: false,
+            pbr_alpha_waived: false,
             vbuf: None,
             vbuf_size: 0,
             ubuf: None,
@@ -2555,7 +2868,12 @@ fn camera_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> 
     let proj = m4_perspective(fov, aspect, near, far);
     let view = m4_look_at(pos, look_at, v3(0.0, 1.0, 0.0));
     let vp = m4_mul(&proj, &view);
-    let cam = Camera { vp, eye: pos, fwd: v_norm(v_sub(look_at, pos)) };
+    let fwd = v_norm(v_sub(look_at, pos));
+    let up_w = v3(0.0, 1.0, 0.0);
+    let right = v_norm(v_cross(fwd, up_w));
+    let up = v_cross(right, fwd);
+    let tan_half_fov = (fov.to_radians() * 0.5).tan();
+    let cam = Camera { vp, eye: pos, fwd, right, up, tan_half_fov, aspect };
     let mut st = engine.state.lock().unwrap();
     st.next_camera += 1;
     let id = st.next_camera;
@@ -2701,6 +3019,7 @@ fn mesh_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Re
             tex: None,
             detail: None,
             detail_bind: None,
+            pbr: None,
         },
     );
     Ok(Val::num(id as f64))
@@ -2805,6 +3124,8 @@ fn material_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     mesh.tex = tex;
     mesh.detail = detail;
     mesh.detail_bind = detail_bind;
+    // S7-C: a direct hw.kit.material call drops any glb PBR state and returns to the legacy path
+    mesh.pbr = None;
     let out = cx.object();
     let _ = cx.set(out, "mesh", Val::num(mesh_id));
     let _ = cx.set(out, "material", Val::num(mat.color[0] as f64));
@@ -2958,6 +3279,11 @@ fn geometry_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     for i in &indices {
         idata.extend_from_slice(&(*i as u16).to_le_bytes());
     }
+    // wgpu requires queue.write_buffer copies to be a multiple of COPY_BUFFER_ALIGNMENT (4):
+    // an odd triangle count is 6 bytes, so zero-pad the buffer (index_count is unchanged).
+    while idata.len() % 4 != 0 {
+        idata.push(0);
+    }
     let tris: Vec<Tri3> = indices
         .chunks_exact(3)
         .map(|c| {
@@ -3007,6 +3333,7 @@ fn geometry_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
             tex: None,
             detail: None,
             detail_bind: None,
+            pbr: None,
         },
     );
     Ok(Val::num(id as f64))
@@ -3089,6 +3416,60 @@ fn decode_png(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((w, h, rgba))
 }
 
+/// S7-A: decode one embedded JPEG (jpeg-decoder 0.3) into RGBA8. Only the crate's 8-bit RGB
+/// (RGB24) and luminance (L8) formats are supported; anything else is an explicit error.
+fn decode_jpeg(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut dec = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
+    let pixels = dec.decode().map_err(|e| format!("texture {name}: {e}"))?;
+    let info = dec.info().ok_or_else(|| format!("texture {name}: no image info"))?;
+    let (w, h) = (info.width as u32, info.height as u32);
+    if w == 0 || h == 0 {
+        return Err(format!("texture {name}: empty image"));
+    }
+    if w > TEX_MAX_PX || h > TEX_MAX_PX {
+        return Err(format!("texture {name}: {w}x{h} is larger than the {TEX_MAX_PX}px limit"));
+    }
+    let rgba: Vec<u8> = match info.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => {
+            let need = (w as usize) * (h as usize) * 3;
+            if pixels.len() < need {
+                return Err(format!(
+                    "texture {name}: decoded {} bytes, expected {need} for {w}x{h} RGB24",
+                    pixels.len()
+                ));
+            }
+            pixels[..need].chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+        }
+        jpeg_decoder::PixelFormat::L8 => {
+            let need = (w as usize) * (h as usize);
+            if pixels.len() < need {
+                return Err(format!(
+                    "texture {name}: decoded {} bytes, expected {need} for {w}x{h} L8",
+                    pixels.len()
+                ));
+            }
+            pixels[..need].iter().flat_map(|v| [*v, *v, *v, 255]).collect()
+        }
+        other => {
+            return Err(format!(
+                "texture {name}: unsupported JPEG pixel format {other:?} (only RGB24 and L8 are supported)"
+            ))
+        }
+    };
+    Ok((w, h, rgba))
+}
+
+/// S7-A: dispatch an embedded image by its glTF mime type.
+fn decode_image(mime: &str, bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    match mime {
+        "image/png" => decode_png(bytes, name),
+        "image/jpeg" => decode_jpeg(bytes, name),
+        other => Err(format!(
+            "texture {name}: unsupported image mime type {other:?} (expected image/png or image/jpeg)"
+        )),
+    }
+}
+
 /// Full mip chain length for a w x h texture: 512x512 -> 10 levels (512 .. 1).
 fn mip_levels_for(w: u32, h: u32) -> u32 {
     let mut level = 1u32;
@@ -3100,7 +3481,7 @@ fn mip_levels_for(w: u32, h: u32) -> u32 {
     level
 }
 
-/// Bytes the whole chain occupies (level 0 plus every reduced level). This is what the 64MiB
+/// Bytes the whole chain occupies (level 0 plus every reduced level). This is what the 128MiB
 /// texture budget charges for a mipmapped texture, not just level 0.
 fn mip_chain_bytes(w: u32, h: u32, levels: u32) -> u64 {
     let (mut cw, mut ch) = (w as u64, h as u64);
@@ -3169,6 +3550,44 @@ fn generate_mips(gpu: &Gpu, tex: &wgpu::Texture, levels: u32, srgb: bool) {
         }
     }
     gpu.queue.submit(Some(encoder.finish()));
+}
+
+/// S7-C: create a 1x1 RGBA8 texture (used for the global PBR fallback slots). The single row is
+/// padded to the 256-byte copy alignment like upload_texture does.
+fn tiny_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    px: [u8; 4],
+    srgb: bool,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let mut row = vec![0u8; 256];
+    row[..4].copy_from_slice(&px);
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &row,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(1) },
+        wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+    );
+    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    (tex, view)
 }
 
 /// Upload one RGBA8 image. Defaults are the historic ones (one level, Rgba8Unorm, no render usage),
@@ -3835,16 +4254,19 @@ fn ray_mesh(tris: &[Tri3], o: V3, d: V3) -> Option<Hit> {
     best.map(|(t, n_local, margin)| Hit { t, n_local, interior: margin > 0.02 })
 }
 
-/// The colour the pixel at the centre of the frame must have, computed analytically from the same
-/// draws the GPU is about to run: nearest surface along the camera's forward axis, lambert shading
-/// identical to fs3. Returns (colour, interior).
+/// The colour a pixel must have, computed analytically from the same draws the GPU is about to
+/// run: nearest surface along a camera ray, lambert shading identical to fs3.
+/// `pixel` is Some((ndc_x, ndc_y)) for a general pixel ray built from the camera basis, or None
+/// for the centre ray along the camera forward axis (keeps the historical centre expectations).
+/// Returns (colour, interior, sampled, hit) where hit says whether any draw was intersected.
 fn expected_center(
     draws: &[Draw3],
     meshes: &BTreeMap<u32, Mesh>,
     cameras: &BTreeMap<u32, Camera>,
     clear: [f32; 4],
     light: &Light,
-) -> ([f32; 4], bool, bool) {
+    pixel: Option<(f32, f32)>,
+) -> ([f32; 4], bool, bool, bool) {
     let l = v_norm(light.dir);
     // (distance along the ray, colour, face interior, texture sampled)
     let mut best: Option<(f32, [f32; 4], bool, bool)> = None;
@@ -3857,8 +4279,18 @@ fn expected_center(
             continue;
         }
         let r = rot_basis(d.rot);
+        let dir = match pixel {
+            None => cam.fwd,
+            Some((nx, ny)) => v_norm(v_add(
+                v_add(
+                    v_scale(cam.right, nx * cam.aspect * cam.tan_half_fov),
+                    v_scale(cam.up, ny * cam.tan_half_fov),
+                ),
+                cam.fwd,
+            )),
+        };
         let o_l = v_scale(rot_apply_t(&r, v_sub(cam.eye, d.pos)), 1.0 / s);
-        let d_l = v_scale(rot_apply_t(&r, cam.fwd), 1.0 / s);
+        let d_l = v_scale(rot_apply_t(&r, dir), 1.0 / s);
         let hit = match mesh.shape {
             Shape::Cube => ray_cube(o_l, d_l),
             Shape::Plane => ray_plane(o_l, d_l),
@@ -3867,7 +4299,7 @@ fn expected_center(
         let Some(hit) = hit else { continue };
         let hit_local = v_add(o_l, v_scale(d_l, hit.t));
         let hit_world = v_add(d.pos, v_scale(rot_apply(&r, hit_local), s));
-        let along = v_dot(v_sub(hit_world, cam.eye), cam.fwd);
+        let along = v_dot(v_sub(hit_world, cam.eye), dir);
         if along <= 0.0 {
             continue;
         }
@@ -3885,7 +4317,7 @@ fn expected_center(
         let k = light.ambient + (1.0 - light.ambient) * lambert * light.intensity + emissive;
         // a textured draw samples a filter PNG, which this analytic trace cannot reproduce, so the
         // self-check falls back to coverage for that surface instead of an exact colour
-        let sampled = mesh.tex.is_some();
+        let sampled = mesh.tex.is_some() || mesh.pbr.is_some();
         // the same Blinn-Phong term fs3 adds when specular > 0: H = normalize(L + V), V from the
         // surface to the camera eye. Skipped entirely at specular 0 so the old colour is untouched.
         let (specular, shininess) = mesh.material.map(|m| (m.specular, m.shininess)).unwrap_or((0.0, 32.0));
@@ -3914,8 +4346,8 @@ fn expected_center(
         ));
     }
     match best {
-        Some((_, c, interior, sampled)) => (c, interior, sampled),
-        None => (clear, true, false),
+        Some((_, c, interior, sampled)) => (c, interior, sampled, true),
+        None => (clear, true, false, false),
     }
 }
 
@@ -4004,6 +4436,22 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
 
     // ---- 3D kit draws: one uniform slot per draw, dynamic offset selects it ----
     let draws: Vec<Draw3> = cv.draws.clone();
+    // S7-C: any PBR MASK/BLEND draw in this frame waives the analytic centre check (still logs
+    // corner); the waiver is recorded once per canvas, the exact pixels are checked by smoke_gltf7.
+    let pbr_alpha = draws.iter().any(|d| {
+        meshes
+            .get(&d.mesh)
+            .and_then(|m| m.pbr.as_ref())
+            .map(|p| p.alpha_mode > 0.5)
+            .unwrap_or(false)
+    });
+    if pbr_alpha && !cv.pbr_alpha_waived {
+        engine.op_log.lock().unwrap().push(
+            "PBR_ALPHA_WAIVER analytic centre+corner self-check relaxed on PBR alpha (MASK/BLEND) frames; smoke_gltf7 asserts the masked/blended pixels"
+                .to_string(),
+        );
+        cv.pbr_alpha_waived = true;
+    }
     let slot = engine.gpu.slot_align as u64;
     // ---- S5-C: shadow on/off for this frame and the light's orthographic view-projection, sized
     // from every kit draw's world AABB. Computed before the uniform write so each draw's U carries it.
@@ -4083,6 +4531,23 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             let enabled = if shadow_on { 1.0f32 } else { 0.0 };
             for f in [enabled, light.shadow.strength, light.shadow.bias, 0.0].iter() {
                 bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            // S7-C tail: pbr0/pbr1/pbr2 (48 bytes). Legacy meshes write zeros; only the PBR entry
+            // points read this tail, so the legacy pipeline arithmetic is untouched.
+            if let Some(pbr) = mesh.pbr.as_ref() {
+                for f in [pbr.metallic, pbr.roughness, pbr.occlusion_strength, pbr.alpha_cutoff].iter() {
+                    bytes.extend_from_slice(&f.to_le_bytes());
+                }
+                for f in [pbr.emissive[0], pbr.emissive[1], pbr.emissive[2], pbr.normal_scale].iter() {
+                    bytes.extend_from_slice(&f.to_le_bytes());
+                }
+                for f in [pbr.alpha_mode, pbr.base_alpha, 0.0, 0.0].iter() {
+                    bytes.extend_from_slice(&f.to_le_bytes());
+                }
+            } else {
+                for _ in 0..12 {
+                    bytes.extend_from_slice(&0.0f32.to_le_bytes());
+                }
             }
             engine.gpu.queue.write_buffer(ubuf, i as u64 * slot, &bytes);
         }
@@ -4210,6 +4675,12 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             pass.set_pipeline(&engine.gpu.pipeline_shadow);
             for (i, d) in draws.iter().enumerate() {
                 let Some(mesh) = meshes.get(&d.mesh) else { continue };
+                // S7-C: non-OPAQUE PBR meshes (MASK/BLEND) do not write the shadow depth map
+                if let Some(pbr) = mesh.pbr.as_ref() {
+                    if pbr.alpha_mode > 0.5 {
+                        continue;
+                    }
+                }
                 pass.set_bind_group(0, bind, &[(i as u32) * engine.gpu.slot_align]);
                 pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
                 pass.set_index_buffer(mesh.ibuf.slice(..), mesh.index_format);
@@ -4272,6 +4743,15 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
         } else {
             (&engine.gpu.pipeline2d, &engine.gpu.pipeline3d, &engine.gpu.pipeline3d_tex, &engine.gpu.pipeline3d_detail)
         };
+        let (p_pbr, p_pbr_blend) = match (shadow_on, hdr_on) {
+            (true, true) => (
+                &engine.gpu.pipeline3d_pbr_shadow_hdr,
+                &engine.gpu.pipeline3d_pbr_shadow_hdr_blend,
+            ),
+            (true, false) => (&engine.gpu.pipeline3d_pbr_shadow, &engine.gpu.pipeline3d_pbr_shadow_blend),
+            (false, true) => (&engine.gpu.pipeline3d_pbr_hdr, &engine.gpu.pipeline3d_pbr_hdr_blend),
+            (false, false) => (&engine.gpu.pipeline3d_pbr, &engine.gpu.pipeline3d_pbr_blend),
+        };
         let shadow_bind = if shadow_on { shadow.as_ref().map(|s| &s.bind) } else { None };
         if vertex_count > 0 {
             pass.set_pipeline(p_2d);
@@ -4281,12 +4761,31 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
         if !draws.is_empty() {
             if let Some(ubind) = cv.ubind.as_ref() {
                 // a draw whose material names a texture takes the textured pipeline (uv buffer +
-                // sampler in group 1); every other draw keeps the original pipeline untouched
+                // sampler in group 1); every other draw keeps the original pipeline untouched.
+                // S7-C PBR opaque/mask draws take the PBR pipeline here; PBR BLEND draws are
+                // skipped here and issued in the second loop below.
                 let mut cur = 0u8;
                 for (i, d) in draws.iter().enumerate() {
                     let Some(mesh) = meshes.get(&d.mesh) else { continue };
+                    if let Some(pbr) = mesh.pbr.as_ref() {
+                        if pbr.alpha_mode > 1.5 {
+                            continue;
+                        }
+                    }
                     let texed = mesh.tex.and_then(|t| textures.get(&t)).zip(mesh.uvbuf.as_ref());
-                    if let Some((tex, uvbuf)) = texed {
+                    if let (Some(pbr), Some(uvbuf)) = (mesh.pbr.as_ref(), mesh.uvbuf.as_ref()) {
+                        let want = if shadow_on { 8 } else { 7 };
+                        if cur != want {
+                            pass.set_pipeline(p_pbr);
+                            cur = want;
+                        }
+                        pass.set_bind_group(1, &pbr.bind, &[]);
+                        if let Some(sb) = shadow_bind {
+                            pass.set_bind_group(2, sb, &[]);
+                        }
+                        pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                        pass.set_vertex_buffer(1, uvbuf.slice(..));
+                    } else if let Some((tex, uvbuf)) = texed {
                         // detail is a third pipeline variant (base sampler/texture + detail pair);
                         // everything else still runs the plain textured or the untextured pipeline.
                         // The shadow variant binds the shadow map one group further out, so the
@@ -4328,6 +4827,30 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
                         }
                         pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
                     }
+                    pass.set_bind_group(0, ubind, &[(i as u32) * engine.gpu.slot_align]);
+                    pass.set_index_buffer(mesh.ibuf.slice(..), mesh.index_format);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                }
+                // S7-C second loop: PBR BLEND draws, same render pass, alpha blend state with
+                // depth write disabled, after every opaque/mask draw; no sorting (glTF prim order)
+                let mut cur_blend = false;
+                for (i, d) in draws.iter().enumerate() {
+                    let Some(mesh) = meshes.get(&d.mesh) else { continue };
+                    let Some(pbr) = mesh.pbr.as_ref() else { continue };
+                    if pbr.alpha_mode <= 1.5 {
+                        continue;
+                    }
+                    let Some(uvbuf) = mesh.uvbuf.as_ref() else { continue };
+                    if !cur_blend {
+                        pass.set_pipeline(p_pbr_blend);
+                        cur_blend = true;
+                    }
+                    pass.set_bind_group(1, &pbr.bind, &[]);
+                    if let Some(sb) = shadow_bind {
+                        pass.set_bind_group(2, sb, &[]);
+                    }
+                    pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                    pass.set_vertex_buffer(1, uvbuf.slice(..));
                     pass.set_bind_group(0, ubind, &[(i as u32) * engine.gpu.slot_align]);
                     pass.set_index_buffer(mesh.ibuf.slice(..), mesh.index_format);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
@@ -4463,11 +4986,18 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
     let clear = cv.clear;
     let corner = pixel(&rgba, w, 0, 0);
     let center = pixel(&rgba, w, w / 2, h / 2);
-    let (expected_f, interior, sampled) = if draws.is_empty() {
+    let (expected_f, interior, sampled, _center_hit) = if draws.is_empty() {
         // stage2 path: the last triangle's flat colour covers the centre
-        (cv.tris.last().map(|t| t.color).unwrap_or(clear), true, false)
+        (cv.tris.last().map(|t| t.color).unwrap_or(clear), true, false, !cv.tris.is_empty())
     } else {
-        expected_center(&draws, meshes, cameras, clear, &light)
+        expected_center(&draws, meshes, cameras, clear, &light, None)
+    };
+    let (corner_expected_f, corner_interior, corner_sampled, corner_hit) = if draws.is_empty() {
+        (clear, true, false, false)
+    } else {
+        let ndc_x = 2.0 * (0.0 + 0.5) / w as f32 - 1.0;
+        let ndc_y = 1.0 - 2.0 * (0.0 + 0.5) / h as f32;
+        expected_center(&draws, meshes, cameras, clear, &light, Some((ndc_x, ndc_y)))
     };
     let on_clear = expected_f == clear;
     // with a grading (or the HDR finish) active the same chain is applied analytically before
@@ -4478,7 +5008,12 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
     let tol = if use_fx || hdr_on { 8.0 } else { 2.0 };
     let clear_want = mirror(clear, w / 2, h / 2);
     let corner_want = mirror(clear, 0, 0);
-    let center_ok = if shadow_on && !on_clear {
+    let center_ok = if pbr_alpha {
+        // S7-C: a PBR MASK/BLEND frame may cut out or blend the centre pixel; the analytic trace
+        // cannot mirror that, so the centre check is waived (PBR_ALPHA_WAIVER logged once per
+        // canvas); the corner check below is waived on the same frames.
+        true
+    } else if shadow_on && !on_clear {
         // an S5-C shadow frame cannot be mirrored analytically (the map's PCF decides), so the
         // centre is checked for coverage and the smoke checks the shadowed/lit pixel values
         !matches(center, clear_want, tol)
@@ -4496,9 +5031,26 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
         // require surface coverage instead of an exact colour
         !matches(center, clear_want, tol)
     };
+    let corner_ok = if pbr_alpha {
+        // S7-C: PBR MASK/BLEND frames waive the strict corner check as well as the centre check;
+        // the corner stays a reference value and smoke_gltf7 asserts the actual pixels.
+        true
+    } else if !corner_hit {
+        // the corner ray misses every draw: the corner must be pure background, as before
+        matches(corner, corner_want, tol)
+    } else if corner_sampled || shadow_on {
+        // textured/PBR or shadowed: the analytic trace cannot reproduce the pixel, require coverage
+        !matches(corner, corner_want, tol)
+    } else if corner_interior {
+        // unambiguous face interior: the corner must carry the analytic surface colour
+        matches(corner, mirror(corner_expected_f, 0, 0), if use_fx || hdr_on { 8.0 } else { 4.0 })
+    } else {
+        // ray lands within a few pixels of a face edge: require surface coverage
+        !matches(corner, corner_want, tol)
+    };
     // bloom has no analytic mirror (each pixel sums neighbouring texels), so those frames are an
     // explicit waiver: ok=true with centre/corner left as reference values for the smoke to check.
-    let ok = bloom_on || (matches(corner, corner_want, tol) && center_ok);
+    let ok = bloom_on || (corner_ok && center_ok);
 
     let path = engine.out_dir.join(frame_name(pattern, t));
     let path_str = path.to_string_lossy().into_owned();
@@ -4591,6 +5143,19 @@ pub struct ScriptReport {
 /// and hand the VM the node list (mesh id + translation + Euler rotation + baseColorFactor). The
 /// host knows nothing else about glTF: hw.kit.gltf builds the drawable nodes out of these entries
 /// with the existing material/draw ops.
+/// S7-C: pick the uploaded texture's sampler/view or the global fallback pair for a missing slot.
+fn pbr_tex_pair<'a>(
+    id: Option<u32>,
+    textures: &'a BTreeMap<u32, TexEntry>,
+    fb_sampler: &'a wgpu::Sampler,
+    fb_view: &'a wgpu::TextureView,
+) -> (&'a wgpu::Sampler, &'a wgpu::TextureView) {
+    match id.and_then(|t| textures.get(&t)) {
+        Some(e) => (&e.sampler, &e.view),
+        None => (fb_sampler, fb_view),
+    }
+}
+
 fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
     let path = match cx.text(args.get(0)) {
         Some(t) => t.trim().to_string(),
@@ -4619,11 +5184,13 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         }
     }
 
-    // Resolve each distinct (image index, sampler) once: decode the embedded PNGs up front (no
-    // state is mutated if decoding fails) and remember which slot every primitive maps to.
+    // Resolve every distinct (image index, sampler, srgb) use once across all five slots: decode
+    // the embedded images (PNG or JPEG) up front, before any state is mutated, and remember which
+    // slot every primitive maps to. Same image used as sRGB and linear is uploaded twice.
     struct PendingTex {
         label: String,
         sampler: crate::glb::SamplerSpec,
+        srgb: bool,
         w: u32,
         h: u32,
         rgba: Vec<u8>,
@@ -4631,35 +5198,48 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         needs: u64,
     }
     let mut pending: Vec<PendingTex> = Vec::new();
-    let mut uniq: Vec<(usize, crate::glb::SamplerSpec, usize)> = Vec::new();
-    let mut prim_tex_slot: Vec<Option<usize>> = Vec::with_capacity(scene.prims.len());
+    let mut uniq: Vec<(usize, crate::glb::SamplerSpec, bool, usize)> = Vec::new();
+    let mut prim_slots: Vec<[Option<usize>; 5]> = Vec::with_capacity(scene.prims.len());
     for prim in scene.prims.iter() {
-        let Some(tu) = prim.texture.as_ref() else {
-            prim_tex_slot.push(None);
-            continue;
-        };
-        if let Some((_, _, slot)) = uniq.iter().find(|(im, sp, _)| *im == tu.image && *sp == tu.sampler) {
-            prim_tex_slot.push(Some(*slot));
-            continue;
+        let uses: [Option<&crate::glb::TexUse>; 5] = [
+            prim.texture.as_ref(),
+            prim.metallic_roughness.as_ref(),
+            prim.normal.as_ref(),
+            prim.occlusion.as_ref(),
+            prim.emissive_tex.as_ref(),
+        ];
+        let srgb_flags = [true, false, false, false, true];
+        let mut slots: [Option<usize>; 5] = [None; 5];
+        for si in 0..5 {
+            let Some(tu) = uses[si] else { continue };
+            let srgb = srgb_flags[si];
+            if let Some((_, _, _, slot)) = uniq
+                .iter()
+                .find(|(im, sp, s, _)| *im == tu.image && *sp == tu.sampler && *s == srgb)
+            {
+                slots[si] = Some(*slot);
+                continue;
+            }
+            let Some(img) = scene.images.get(tu.image) else {
+                return Err(cx.error(&format!(
+                    "hw: glb {} texture refers to missing image {}",
+                    scene.file, tu.image
+                )));
+            };
+            let label = format!("{}#image{}", scene.file, tu.image);
+            let (w, h, rgba) = match decode_image(&img.mime, &img.bytes, &label) {
+                Ok(t) => t,
+                Err(m) => return Err(cx.error(&format!("hw: {m}"))),
+            };
+            let mip = tu.sampler.min.mipmap_filter().is_some();
+            let levels = if mip { mip_levels_for(w, h) } else { 1 };
+            let needs = mip_chain_bytes(w, h, levels);
+            let slot = pending.len();
+            pending.push(PendingTex { label, sampler: tu.sampler, srgb, w, h, rgba, levels, needs });
+            uniq.push((tu.image, tu.sampler, srgb, slot));
+            slots[si] = Some(slot);
         }
-        let Some(img) = scene.images.get(tu.image) else {
-            return Err(cx.error(&format!(
-                "hw: glb {} texture refers to missing image {}",
-                scene.file, tu.image
-            )));
-        };
-        let label = format!("{}#image{}", scene.file, tu.image);
-        let (w, h, rgba) = match decode_png(&img.bytes, &label) {
-            Ok(t) => t,
-            Err(m) => return Err(cx.error(&format!("hw: {m}"))),
-        };
-        let mip = tu.sampler.min.mipmap_filter().is_some();
-        let levels = if mip { mip_levels_for(w, h) } else { 1 };
-        let needs = mip_chain_bytes(w, h, levels);
-        let slot = pending.len();
-        pending.push(PendingTex { label, sampler: tu.sampler, w, h, rgba, levels, needs });
-        uniq.push((tu.image, tu.sampler, slot));
-        prim_tex_slot.push(Some(slot));
+        prim_slots.push(slots);
     }
     let total_needs: u64 = pending.iter().map(|p| p.needs).sum();
 
@@ -4682,7 +5262,7 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
             &p.rgba,
             &format!("kit texture {}", p.label),
             p.levels > 1,
-            true,
+            p.srgb,
         );
         let sampler = engine.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("gltf sampler"),
@@ -4720,10 +5300,12 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
             ],
         });
+        let format_name = if p.srgb { "Rgba8UnormSrgb" } else { "Rgba8Unorm" };
         engine.op_log.lock().unwrap().push(format!(
-            "TEXTURE label={} mip_levels={} format=Rgba8UnormSrgb bytes={} level0={}",
+            "TEXTURE label={} mip_levels={} format={} bytes={} level0={}",
             p.label,
             p.levels,
+            format_name,
             p.needs,
             p.w as u64 * p.h as u64 * 4
         ));
@@ -4753,11 +5335,17 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         }
         // index width follows the data: a u32 index buffer read as u16 would be garbage
         let wide = prim.indices.iter().any(|i| *i > 0xFFFF);
-        let raw_idx: Vec<u8> = if wide {
+        let mut raw_idx: Vec<u8> = if wide {
             prim.indices.iter().flat_map(|i| i.to_le_bytes()).collect()
         } else {
             prim.indices.iter().flat_map(|i| (*i as u16).to_le_bytes()).collect()
         };
+        // wgpu requires queue.write_buffer copies to be a multiple of COPY_BUFFER_ALIGNMENT (4):
+        // u16 indices for an odd triangle count are 6/18 bytes, so zero-pad the buffer to a
+        // multiple of 4 (index_count keeps the original index count).
+        while raw_idx.len() % 4 != 0 {
+            raw_idx.push(0);
+        }
         let vbuf = engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glb vertices"),
             size: verts.len() as u64 * 4,
@@ -4786,6 +5374,60 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
             tris.push(Tri3 { p: [p(c[0]), p(c[1]), p(c[2])], n: [n(c[0]), n(c[1]), n(c[2])] });
         }
 
+        let base_tex = prim_slots[pi][0].map(|s| tex_ids[s]);
+        let pbr = if prim.needs_pbr {
+            let fb = &engine.gpu.pbr_fallback;
+            let bind = {
+                let (b_s, b_v) = pbr_tex_pair(base_tex, &st.textures, &fb.sampler, &fb.white_srgb_view);
+                let (m_s, m_v) =
+                    pbr_tex_pair(prim_slots[pi][1].map(|s| tex_ids[s]), &st.textures, &fb.sampler, &fb.white_lin_view);
+                let (n_s, n_v) = pbr_tex_pair(
+                    prim_slots[pi][2].map(|s| tex_ids[s]),
+                    &st.textures,
+                    &fb.sampler,
+                    &fb.normal_lin_view,
+                );
+                let (o_s, o_v) =
+                    pbr_tex_pair(prim_slots[pi][3].map(|s| tex_ids[s]), &st.textures, &fb.sampler, &fb.white_lin_view);
+                let (e_s, e_v) =
+                    pbr_tex_pair(prim_slots[pi][4].map(|s| tex_ids[s]), &st.textures, &fb.sampler, &fb.white_srgb_view);
+                engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("gltf pbr texture"),
+                    layout: &engine.gpu.bgl_pbr,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(b_s) },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(b_v) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(m_s) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(m_v) },
+                        wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(n_s) },
+                        wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(n_v) },
+                        wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(o_s) },
+                        wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(o_v) },
+                        wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(e_s) },
+                        wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(e_v) },
+                    ],
+                })
+            };
+            let alpha_mode = match prim.alpha_mode {
+                crate::glb::AlphaMode::Opaque => 0.0f32,
+                crate::glb::AlphaMode::Mask => 1.0,
+                crate::glb::AlphaMode::Blend => 2.0,
+            };
+            Some(PbrState {
+                bind,
+                metallic: prim.metallic,
+                roughness: prim.roughness,
+                normal_scale: prim.normal_scale,
+                occlusion_strength: prim.occlusion_strength,
+                emissive: prim.emissive,
+                alpha_mode,
+                base_alpha: prim.color[3],
+                alpha_cutoff: prim.alpha_cutoff,
+            })
+        } else {
+            None
+        };
+
         st.next_mesh += 1;
         let id = st.next_mesh;
         st.meshes.insert(
@@ -4793,16 +5435,17 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
             Mesh {
                 shape: Shape::Gltf,
                 size: 1.0,
-                material: None,
+                material: Some(Mat { color: prim.color, emissive: 0.0, specular: 0.0, shininess: 32.0 }),
                 vbuf,
                 ibuf,
                 index_count: idx_len as u32,
                 index_format: if wide { wgpu::IndexFormat::Uint32 } else { wgpu::IndexFormat::Uint16 },
                 tris,
                 uvbuf: prim.uv.as_deref().and_then(|uv| upload_uv(&engine.gpu, uv)),
-                tex: None,
+                tex: base_tex,
                 detail: None,
                 detail_bind: None,
+                pbr,
             },
         );
         mesh_ids.push(id);
@@ -4817,7 +5460,7 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     }
 
     let prim_tex_ids: Vec<u32> = (0..scene.prims.len())
-        .map(|pi| prim_tex_slot[pi].map(|s| tex_ids[s]).unwrap_or(0))
+        .map(|pi| prim_slots[pi][0].map(|s| tex_ids[s]).unwrap_or(0))
         .collect();
     let is_animated = scene.is_animated();
     let anim_meta: Vec<(String, f32)> =
@@ -4830,6 +5473,9 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     let image_count = scene.images.len();
     let texture_count = scene.texture_count;
     let scene_nodes = scene.nodes.len();
+    let pbr_prims = scene.prims.iter().filter(|p| p.needs_pbr).count();
+    let jpeg_images = scene.images.iter().filter(|im| im.mime == "image/jpeg").count();
+    let uploaded_textures = pending.len();
 
     let mut nodes: Vec<Val<'a>> = Vec::with_capacity(scene.nodes.len());
     for inst in scene.nodes.iter() {
@@ -4864,6 +5510,12 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         anim_meta.len(),
         anim_duration
     ));
+    if pbr_prims > 0 {
+        engine.op_log.lock().unwrap().push(format!(
+            "GLTF_PBR path={} prims={} pbr_prims={} jpeg_images={} textures={}",
+            path_str, prim_count, pbr_prims, jpeg_images, uploaded_textures
+        ));
+    }
     drop(st);
 
     let out = cx.object();

@@ -1,5 +1,5 @@
 // Stage 2 smoke client. Drives the hwarod unix socket with JSON lines.
-// Scope: /Users/heojeongho/Desktop/My/hwaro/stage2 only.
+// Scope: stage2 only.
 //
 //   HWARO_SOCK=<path> smoke_client send '<json>'
 //   HWARO_SOCK=<path> smoke_client roundtrip <script> <w> <h> <frames> <label>

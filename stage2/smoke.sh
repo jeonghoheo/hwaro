@@ -5,10 +5,10 @@
 #   ③ crash recovery (kill -9 during a job, restart, session + job recovered)
 #   ④ texture budget rejection (sum cap 64MB)
 #   ⑥ cancel: queued job dies immediately, running job stops at a frame boundary, no partial artifacts
-# Scope: /Users/heojeongho/Desktop/My/hwaro/stage2 only.
+# Scope: stage2 only.
 set -uo pipefail
 
-ROOT="${HWARO_ROOT:-/Users/heojeongho/Desktop/My/hwaro/stage2}"
+ROOT="${HWARO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 SOCK="$ROOT/run/hwaro.sock"
 export HWARO_SOCK="$SOCK"
 BIN="$ROOT/target/release/hwarod"

@@ -1,6 +1,6 @@
 # stage3/assets
 
-Files kept in-tree because the smokes render them (Stage 6 fixtures are listed separately below):
+Files kept in-tree because the smokes render them (Stage 6/7 authored fixtures are listed separately below):
 
 | file | source | licence |
 | --- | --- | --- |
@@ -49,9 +49,29 @@ node placement and animation keys the smoke derives its expectations from.
 | `gltf_anim.glb` (2060 bytes) | `3a6c2b6d2cbd3c779f395ac4ea8f1248` | parent/child hierarchy with 1 s Move (translation), Spin (rotation slerp) and Pulse (CUBICSPLINE scale) |
 | `gltf_anim_tex.glb` (2016 bytes) | `ae16b124a0fe601dfb0c5f5c4eef9fb6` | textured quad under an animated parent (texture survives animation) |
 
-The nine negative fixtures (JPEG mime, image uri, BLEND, normalTexture, missing TEXCOORD_0,
-weights path, unknown interpolation, non-uniform animated scale, embedded-texture budget overflow via
-a 4096x4096 solid PNG at the 64 MiB cap + canvas) are generated on demand into `run/gltfext_neg/` by
-`python3 tools/make_gltf_fixtures.py --negatives run/gltfext_neg`; they are not committed. Each one
-fails its job with the loader error named in that script's docstring
+### Stage 7 glTF fixtures (`gltf_*.glb`)
+
+All eight are authored here by `tools/make_gltf_fixtures.py` (python3 standard library only,
+deterministic; rerunning reproduces the md5 below). They are the checked-in inputs of
+`smoke_gltf7.sh`; the generator docstring documents their texel layouts.
+
+| file | md5 | content |
+| --- | --- | --- |
+| `gltf_jpeg.glb` (2084 bytes) | `4ea7bc58c26ade5f75020cf3168b86a5` | 1.7x1.7 quad, embedded 16x16 JPEG baseColor (left red, right blue-ish), baseColorFactor white; legacy non-PBR path |
+| `gltf_camera.glb` (1648 bytes) | `3ebdbf71681194ab05211e5f401cfe03` | textured quad with quadrant PNG + `cameras[]` perspective entry (accepted and ignored) |
+| `gltf_alpha_mask.glb` (1576 bytes) | `939ff9f1bd37c62a7a75e1e614736872` | 8x8 RGBA baseColor PNG, left alpha 255 / right alpha 0, alphaMode MASK cutoff 0.5, PBR path |
+| `gltf_alpha_blend.glb` (1576 bytes) | `d7463e9923dce9a1d8412dd0ffc2d39f` | 8x8 RGBA baseColor PNG, alpha 128, alphaMode BLEND, doubleSided true, PBR blend path |
+| `gltf_pbr_mr.glb` (1548 bytes) | `606f3ecdff8da12d8e1980922c5a0074` | metallicRoughness PNG: left metal 0/rough 1, right metal 1/rough 64/255 |
+| `gltf_pbr_occlusion.glb` (1552 bytes) | `69b2563cb1163d9242a271f994e49a63` | occlusion PNG grey 128 with occlusion strength 0.5 |
+| `gltf_pbr_emissive.glb` (1564 bytes) | `38460f8ee478d8f48d4115272776922c` | emissive PNG (255,128,0) with emissiveFactor [0.5,0.5,0.5] and black baseColor |
+| `gltf_pbr_normal.glb` (1548 bytes) | `f30a9fed2678d61584e93bfcac43d668` | normal PNG: left flat (128,128,255), right tilted (200,100,255) |
+
+The nine negative fixtures (3 Stage 6 rejections replaced by Stage 7 ones — JPEG mime, BLEND and
+normalTexture are now supported — so the set is `neg_webp_mime.glb` image/webp,
+`neg_image_uri.glb` image.uri, `neg_alpha_invalid.glb` alphaMode INVALID, `neg_texcoord1.glb`
+normalTexture texCoord 1, `neg_missing_texcoord.glb`, `neg_anim_weights.glb`,
+`neg_anim_interpolation.glb`, `neg_anim_scale_nonuniform.glb`, and `neg_texture_budget.glb`
+embedded-texture budget overflow via two 4096x4096 solid PNGs (134,217,728 B = 128 MiB) at the 128 MiB cap + canvas) are generated
+on demand into `run/gltfext_neg/` by `python3 tools/make_gltf_fixtures.py --negatives run/gltfext_neg`;
+they are not committed. Each one fails its job with the loader error named in that script's docstring
 (`neg_texture_budget.glb` → `texture_budget_exceeded`).
