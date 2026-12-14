@@ -3,7 +3,7 @@
 설계: `docs/design/stage6-plan.md`. 이전: `docs/review/stage5.md`.
 판정: **합격** — 1차 검수 수정필요 2(낮음 2) → 전건 수정 → 재검수 2/2 닫힘, 신규 지적 0.
 
-작업 트리: 워크트리 `/Users/heojeongho/Desktop/My/hwaro-stage6`, 브랜치 `feat/stage6-gltfext`(기준 `origin/main` = `588a4b3`). **커밋·푸시 안 함(사용자 몫).**
+작업 트리: 워크트리 `/Users/heojeongho/Desktop/My/hwaro-stage6`, 브랜치 `feat/stage6-gltfext`(기준 `origin/main` = `588a4b3`). **커밋·푸시 완료(`main` `3c984d1`, 2026-12-14).** 하드닝은 별도 워크트리 `hwaro-stage6h`, 브랜치 `feat/stage6-hardening`에서 진행.
 
 ## 단위와 증거
 
@@ -37,12 +37,26 @@
 
 2차(reviewer): 2건 코드·문서 정적 확인, 신규 지적 0.
 
-## 미검증·한계 (숨기지 않고 남김)
+## 미검증·한계 (하드닝 후 갱신, 2026-12-14)
 
-- 외부 실사용 glTF 파일로는 미검증 — authored fixture 4종으로만 실측했다. JPEG/WebP/KTX2·Draco/meshopt·skins·morph/cameras·alpha blend·KHR extensions는 명시적으로 거부한다.
+- 외부 실사용 glTF 파일은 Khronos `BoxTextured.glb`·`BoxAnimated.glb` 2종을 실제 로드·렌더·포즈 검증했다. 다만 외부 파일 커버리지는 이 2종 샘플에 한정되며 다른 외부 파일은 미검증이다. JPEG/WebP/KTX2·Draco/meshopt·skins·morph/cameras·alpha blend·KHR extensions는 명시적으로 거부한다.
 - 비균일 월드 스케일 애니메이션은 엔진 draw가 균일 스케일만 지원하므로 명시적 에러(정적 파일은 기존처럼 스케일을 버텍스에 굽는다).
-- sampler의 `*Mipmap*` 글리프→밉 체인 생성·예산 경로는 단위 테스트(enum 매핑)와 공용 `generate_mips` 코드 경로 검증만 하고, glTF 밉 텍스처를 실제 렌더한 프레임은 없다(기존 `smoke_multitex.sh`의 kit 밉 경로는 실측 통과).
-- `texture_budget_exceeded`는 glTF 임베드 텍스처에서 런타임 실측하지 않았다(코드 검증만; 기존 캔버스 예산 검사 경로 공용).
+- sampler의 `*Mipmap*` 중 minFilter 9986(NearestMipmapLinear)은 `BoxTextured.glb` 256×256 팔레트 PNG로 9레벨 밉 체인 업로드·실제 렌더 프레임을 검증했다(`mip_levels=9 bytes=349524 level0=262144`, 전경 9216px·709색). 다른 밉 필터(9984/9985/9987)는 enum 단위 테스트만 있다.
+- `texture_budget_exceeded`는 glTF 임베드 텍스처에서 런타임 실측했다 — `neg_texture_budget.glb`(4096×4096 PNG, 74152B)이 잡을 `texture_budget_exceeded`로 실패(`smoke_gltfext.sh` 음성 9/9).
 - 부모 이동+자식 회전의 단일 프레임 동시 채널은 단위 테스트로 증명했고, 장면 프레임은 Move(부모 이동→자식 월드 pos 승계)와 Spin(자식 회전)으로 분리 실측했다.
-- `tear/run.sh` MBT `RUNS=5`는 Stage 6에서 재실행하지 않았다(Stage 5에서 통과; Stage 6은 store/소켓/동시성 코드를 건드리지 않음). plain node 드라이버 계약 7종은 통과.
+- `tear/run.sh` MBT `RUNS=5`는 Stage 6 본편에서는 미실행이었고, 하드닝에서 메인 트리(하드닝 바이너리, tear node_modules)로 실행해 5/5 test files·7 contracts·runs=5·5179ms·`TEAR CONTRACT OK (7)`를 실측했다(출력 보존: `stage3/run/tear_runs5.log`, ignored; main 트리 `stage3/tear/run/tear.log`). plain node 드라이버 계약 7종도 통과.
 - Apple M1/Metal(wgpu 31)에서만 실측.
+
+## 후속 하드닝 (2026-12-14) — Stage 6 미검증 4건 해소
+
+작업 트리: 워크트리 `/Users/heojeongho/Desktop/My/hwaro-stage6h`, 브랜치 `feat/stage6-hardening`(기준 `3c984d1`). 코드 변경(engine.rs/glb.rs) 0 — 외부 2종은 기존 로더·렌더러로 동작했다. 검수 기록은 `docs/review/stage6-hardening.md`.
+
+| 항목 | 산출물 | 실측 증거 |
+|---|---|---|
+| 외부 Khronos glTF 2종 | `assets/BoxTextured.glb`(5956B, md5 `81b635f8…`), `assets/BoxAnimated.glb`(11944B, md5 `98dc0ea4…`), `assets/README.md` 라이선스(CC BY 4.0 © 2017 Cesium) | `smoke_gltfhard.sh` 5프레임 2회 렌더 5/5 md5 동일. BoxTextured: 팔레트 PNG 256×256·minFilter 9986 → TEXTURE `label=assets/BoxTextured.glb#image0 format=Rgba8UnormSrgb mip_levels=9 bytes=349524 level0=262144`, 전경 9216px·709색·473유채색, `texture_bytes=963924`(canvas 614400+349524). 스모크 Python 검사 출력 전체는 `run/gltfhard_checks.log`에 tee로 보존(실측 수치 원문). BoxAnimated: 무명 애니메이션 1개·duration 3.70833s(node2 rotation LINEAR 1.25..2.5s, node0 translation LINEAR 0..3.70833s), 포즈 4프레임 t=0/1.25/1.875/end — 포즈 수식 오차 ≤1.6e-7, 투영 bbox 오차 ≤1px, 면 픽셀 `(64,113,169)`·`(169,88,168)` 공식 일치, 변화 픽셀 12636/2564/946/2176 |
+| glTF `*Mipmap*` sampler 렌더 프레임 | `scenes/gltfhard_scene.js`, `smoke_gltfhard.sh`(5프레임) | BoxTextured 9레벨 밉 체인을 실제 렌더한 프레임(위 TEXTURE 로그·픽셀 검사·2회 렌더 md5) |
+| 임베드 텍스처 예산 초과 런타임 | `tools/make_gltf_fixtures.py`의 `neg_texture_budget.glb`(4096×4096 PNG, 74152B, md5 `a3a78414…`), `smoke_gltfext.sh` 음성 목록 | 잡이 `hw: texture_budget_exceeded: glb run/gltfext_neg/neg_texture_budget.glb needs 67108864 bytes for 1 texture(s), ... cap is 67108864 bytes`로 실패. `GLTFEXT SMOKE OK` 음성 9/9, 17프레임 유지 |
+| 문서 정합 | `README.md`, `stage3/README.md`, `stage3/assets/README.md`, 본 문서 | 위 실측 수치로 갱신 |
+| 전체 게이트(하드닝 워크트리 재실측) | — | `cargo test --release` 15/15 · `GLTFHARD SMOKE OK`(5프레임) · `GLTFEXT SMOKE OK`(17프레임, 음성 9/9) · `GLTF SMOKE OK` · `KIT SMOKE OK` · `POSTFX SMOKE OK` · `TEXLIGHT SMOKE OK` · `MULTITEX SMOKE OK` · `SCENEFINISH SMOKE OK` · `BASELINE OK (4)` · `TEAR CONTRACT OK (7)`(`--node`) · tear MBT `RUNS=5`(main 트리 node_modules, 하드닝 바이너리): 5/5 files·7 contracts·5179ms·`TEAR CONTRACT OK (7)` |
+
+남은 미검증: 위 "미검증·한계" 목록과 같다(외부 파일 2종 한정, 9984/9985/9987 밉 필터 enum 단위테스트만, 비균일 애니메이션 스케일 거부, Metal 실측만).

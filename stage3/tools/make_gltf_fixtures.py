@@ -39,6 +39,7 @@ Negative fixtures (--negatives DIR; each must make the job fail with the named m
   neg_anim_weights.glb         animation path weights       -> "weights"
   neg_anim_interpolation.glb   interpolation BEZIER         -> "interpolation"
   neg_anim_scale_nonuniform.glb scale keys [1,2,1]          -> "uniform world scale"
+  neg_texture_budget.glb       4096x4096 solid PNG (~64 MiB) -> "texture_budget_exceeded"
 """
 import hashlib
 import json
@@ -559,6 +560,38 @@ def make_neg_anim_scale_nonuniform():
     return _neg_anim_base("scale", "LINEAR", [1.0, 2.0, 1.0, 1.0, 2.0, 1.0])
 
 
+def _solid_png_4096():
+    """4096x4096 8-bit RGBA solid PNG, streamed through zlib so generation stays fast/small.
+    Decoded size is 4096*4096*4 = 67,108,864 bytes, at the 64 MiB cap by itself; the probe job
+    also holds a 64x64 canvas, so the glTF upload exceeds TEXTURE_CAP_BYTES."""
+    w = h = 4096
+    row = b"\x00" + bytes((32, 64, 128, 255)) * w  # filter None, solid RGBA
+    comp = zlib.compressobj(9)
+    idat = bytearray()
+    for _ in range(h):
+        idat.extend(comp.compress(row))
+    idat.extend(comp.flush())
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", bytes(idat))
+        + chunk(b"IEND", b"")
+    )
+
+
+def make_neg_texture_budget():
+    bb, doc = _neg_textured_base()
+    img_bv = bb.add_view(_solid_png_4096())
+    doc["images"][0]["bufferView"] = img_bv
+    doc["buffers"][0]["byteLength"] = len(bb.data)
+    return build_glb(doc, bb.data)
+
+
 NEGATIVES = {
     "neg_jpeg_mime.glb": make_neg_jpeg_mime,
     "neg_image_uri.glb": make_neg_image_uri,
@@ -568,6 +601,7 @@ NEGATIVES = {
     "neg_anim_weights.glb": make_neg_anim_weights,
     "neg_anim_interpolation.glb": make_neg_anim_interpolation,
     "neg_anim_scale_nonuniform.glb": make_neg_anim_scale_nonuniform,
+    "neg_texture_budget.glb": make_neg_texture_budget,
 }
 
 def main():
@@ -583,7 +617,7 @@ def main():
             neg_dir = argv[i]
         elif argv[i] in ("-h", "--help"):
             print("usage: make_gltf_fixtures.py [--negatives DIR]")
-            print("writes the four positive fixtures to assets/ and, with --negatives, the 8 negative ones to DIR")
+            print("writes the four positive fixtures to assets/ and, with --negatives, the 9 negative ones to DIR")
             return 0
         else:
             print("unknown argument: %s" % argv[i])

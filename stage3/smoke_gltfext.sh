@@ -20,7 +20,7 @@
 #         by scale^2 (printed).
 #     (7) gltf_anim_tex.glb: quadrant colours are unchanged while the parent moves.
 #
-#   negatives: 8 generated fixtures (run/gltfext_neg) each fail the job with its named loader error
+#   negatives: 9 generated fixtures (run/gltfext_neg) each fail the job with its named loader error
 #   determinism: the same 17-frame scene renders twice, every PNG md5 equal (ffprobe frames, result).
 #
 # Scope: writes only run/gltfext* and artifacts/gltfext. Other artifacts are never touched; the
@@ -67,7 +67,7 @@ ok "clean: $OUT, $DRUN, $NEG rebuilt (other artifacts untouched)"
 
 # --- 2. fixtures: positives must already be in-tree; write the negatives ----
 if python3 tools/make_gltf_fixtures.py --negatives "$NEG" >run/gltfext_fixtures.log 2>&1; then
-  ok "fixtures: positives regenerated (same md5) + 8 negatives in $NEG"
+  ok "fixtures: positives regenerated (same md5) + 9 negatives in $NEG"
 else
   bad "fixture generator failed (see run/gltfext_fixtures.log)"
   echo "== GLTFEXT SMOKE FAILED: fixtures"
@@ -593,6 +593,7 @@ probe_reject neg_missing_texcoord.glb "S6-A missing TEXCOORD_0" "TEXCOORD_0"
 probe_reject neg_anim_weights.glb "S6-B weights path" "weights"
 probe_reject neg_anim_interpolation.glb "S6-B unknown interpolation" "interpolation"
 probe_reject neg_anim_scale_nonuniform.glb "S6-B non-uniform world scale" "uniform world scale"
+probe_reject neg_texture_budget.glb "S6-A embedded texture budget" "texture_budget_exceeded"
 
 # --- 8. verdict -------------------------------------------------------------
 echo

@@ -10,6 +10,7 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
     bash stage3/smoke_gltf.sh # the same, for the glb scene: model load -> coverage -> 2-render md5
     bash stage3/smoke_scenefinish.sh # Stage 5: specular / HDR finish / shadows (20 frames) -> SCENEFINISH SMOKE OK
     bash stage3/smoke_gltfext.sh # Stage 6: glTF embedded textures / samplers / node animation (17 frames) -> GLTFEXT SMOKE OK
+    bash stage3/smoke_gltfhard.sh # Stage 6 hardening: external Khronos glTF / mipmap render (5 frames) -> GLTFHARD SMOKE OK
     bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
 
 ## Daemon concurrency (unit ②/S4-C)
@@ -52,7 +53,7 @@ engine consumes them when a frame is rendered.
 flat normals are synthesised when absent) + `TEXCOORD_0`, `indices` as u8/u16/u32 (absent =
 sequential), primitive mode `TRIANGLES`, node `translation`/`rotation` quaternion/`scale` or a 4x4
 `matrix`, scene 0 traversal, material `baseColorFactor` + `baseColorTexture` (embedded PNG only,
-`bufferView` + `image/png`; sRGB upload), glTF sampler enum mapping (wrap Clamp/Mirror/Repeat,
+`bufferView` + `image/png`, including indexed palette PNGs; sRGB upload), glTF sampler enum mapping (wrap Clamp/Mirror/Repeat,
 mag/min Nearest/Linear, `*Mipmap*` builds the full mip chain), and node animations (`translation`,
 `rotation`, `scale`; `LINEAR`/`STEP`/`CUBICSPLINE`; quaternion slerp shortest path).
 
@@ -69,8 +70,10 @@ alphaMode, non-triangle modes, mirrored transforms. `metallicFactor`/`roughnessF
 
 `assets/Box.glb` — Khronos glTF-Sample-Assets `Box`, © 2017 Cesium, CC BY 4.0; the Stage 6
 authored fixtures `assets/gltf_{tex,wrap,anim,anim_tex}.glb` come from
-`tools/make_gltf_fixtures.py` (see `assets/README.md`). `scenes/gltf_scene.js` draws Box.glb;
-`scenes/gltfext_scene.js` drives the Stage 6 smoke.
+`tools/make_gltf_fixtures.py` (see `assets/README.md`). The hardening adds the unchanged Khronos
+samples `assets/BoxTextured.glb` and `assets/BoxAnimated.glb` (same source/licence) for
+`smoke_gltfhard.sh`; `scenes/gltf_scene.js` draws Box.glb, `scenes/gltfext_scene.js` drives the
+Stage 6 smoke, and `scenes/gltfhard_scene.js` drives the hardening smoke.
 
 ## Engine choices
 
@@ -218,6 +221,22 @@ textured pipeline. No new dependency; fixtures are authored by `tools/make_gltf_
   = 1 TEXTURE line; `texture_bytes = canvas 614400 + 4*256 = 615424`; 8 negative fixtures fail with
   their named errors; 17/17 PNG md5 equal across two renders. Gates: `cargo test --release` 15/15,
   `GLTFEXT SMOKE OK`, `GLTF SMOKE OK`, `BASELINE OK (4)`, all earlier smokes OK, tear 7 contracts OK.
+- **Hardening (2026-12-14)** — `smoke_gltfhard.sh` (5 frames, 2 renders identical 5/5) renders two
+  unchanged Khronos samples: `BoxTextured.glb` (5956 B, md5 `81b635f8…`) with its 256×256
+  indexed-palette PNG and minFilter 9986 sampler — TEXTURE `mip_levels=9 format=Rgba8UnormSrgb
+  bytes=349524 level0=262144`, 9216 foreground px / 709 colours / 473 chromatic, `texture_bytes =
+  canvas 614400 + 349524 = 963924`, GLTF summary `images=1 textures=1 animations=0`; and
+  `BoxAnimated.glb` (11944 B, md5 `98dc0ea4…`) — one unnamed animation, duration 3.70833 s, node 2
+  rotation LINEAR 1.25..2.5 s + node 0 translation LINEAR 0..3.70833 s; 4 pose frames t=0/1.25/1.875/end
+  match the channel formulas (pos/rot err ≤1.6e-7), rendered bbox matches pose-projected bounds within
+  1 px, outer/inner face pixels match logged light × baseColorFactor, changed pixels 12636/2564/946/2176.
+  The smoke tees its Python check output (all measured numbers) to `run/gltfhard_checks.log`.
+  Tear MBT `RUNS=5` (run in the main tree with its node_modules and the hardening binary): 5/5 test
+  files, 7 contracts, 5179 ms, `TEAR CONTRACT OK (7)`.
+  The 9th negative fixture `neg_texture_budget.glb` (4096×4096 PNG, 74152 B) fails the job at runtime
+  with `texture_budget_exceeded`; `smoke_gltfext.sh` now reports 9/9 negatives. Code changes 0.
 - **Limits** — no skins/skeletal, morph targets, camera, animation weights/blending, PBR
   metallic/roughness shading, normal/occlusion/emissive textures, alpha blend/mask, JPEG/WebP/KTX2,
   Draco/meshopt/KHR extensions, texture transforms, external URIs, non-uniform animated scale.
+  External-file coverage is limited to those two Khronos samples; only the 9986 mipmap filter has a
+  rendered-frame proof (9984/9985/9987 stay enum unit tests).
