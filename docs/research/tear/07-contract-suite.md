@@ -1,0 +1,42 @@
+# 07 — hwarod 결정론 계약 스위트 (단위 B, 설계 §9)
+
+스위트: `stage3/tear/`. 자식 프로세스 `hwarod daemon --root <mktemp> --sock <mktemp>/hwaro.sock`를 격리 구동하고
+유닉스 소켓 JSON-lines(mcp.rs와 같은 op 집합: ping/create_session/submit/status/result/cancel/load_session/list/shutdown)로 검증한다.
+가상 클록·StepScheduler는 쓰지 않는다(설계 §9 선택 사항, baku도 미사용).
+
+seam: 기존 `--root`/`--sock`(main.rs)이 그대로 seam이다. 미지정 시 기본값 불변(root=CARGO_MANIFEST_DIR,
+sock=root/run/hwaro.sock) — 코드 수정 0줄. 개발 데몬(stage3/run/hwaro.sock)과 충돌 없음.
+
+| # | 계약 | 결과 | 실측 |
+| --- | --- | --- | --- |
+| a | 잡 순서·동시성 1 | 통과 | 2잡 순차, maxRunning=1, j2.started(…051) == j1.finished(…051), 8프레임×2 |
+| b | 결정론(같은 script+seed 2회) | 통과 | 96x72/3f md5 2c6d66…, aad33e…, 8b8b09… (2회 일치) |
+| c | 웜/콜드 동등 | 통과 | 웜 deec95…, cold 별 프로세스 deec95… (3/3 일치) |
+| d | 파라미터 계약 | 통과(거부) | frames=3601 → bad_params, fps=121 → bad_params, frames=3600/fps=120 허용 |
+| e | cancel | 통과 | 대기 잡 즉시 canceled, 렌더 중 canceled(frames_done=3/160), 잔여 부분 프레임 0 |
+| f | snapshot save→load→재렌더 | 통과 | 스냅샷 1173B, 다른 프로세스 s1 로드 후 md5 3f8cd1…/f6ce76…/936a23… 동일 |
+
+## 실행
+
+```sh
+bash stage3/tear/run.sh          # tear 기본(RUNS=1), 6계약 전량 (≈1.0s)
+bash stage3/tear/run.sh --node    # node 드라이버 폴백
+```
+
+## 미검증 / 한계
+
+- tear 래퍼는 처음 1파일(`contract/determinism.tear.ts`, b+c+f 결합)만 작성·통과했음: `PASS … 2/2 passed, 0 failed (10 steps)`.
+  a/d/e 계약 래퍼 — **해소(2026-12-13)**: `ordering·params·cancel.tear.ts` 승격, run.sh 기본 경로가 tear 6/6(node는 `--node` 폴백 보존). runs≥2 **해소(2026-12-13)**: `RUNS=n bash stage3/tear/run.sh` 경로 추가(기본 1 유지, 회귀 비용 불변) — `RUNS=2` 6배치 연속 4/4파일·6계약 PASS(tear ≈1.98–2.04s, 스텝 cancel 2/determinism 10/ordering 2/params 2), `RUNS=3` 스텝 15/3/3/3, 2회 중 1회 PASS·1회 FAIL(아래 E단위 플래키 참조).
+- `lib/daemon.mjs` 기본 바이너리 경로는 모듈 상대(`../../target/release/hwarod`). tear 호스트는 cwd가 달라
+  상대경로(`process.cwd()`)로 풀면 ENOENT였다 — 모듈 기준으로 고친 뒤 env 없이 통과.
+- mp4 바이트 결정론 — **해소(2026-12-13)**: glTF 2패스 md5 2d87139aee8f0bfbba1a4b878e2eb9e7 일치(smoke_gltf.sh에 검사 상존).
+- `@anomaly/tear` 0.3.0은 이 머신에 이미 설치된 사본(/tmp/tear-smoke/node_modules)을 `stage3/tear/node_modules`로
+  복사해 씀(네트워크 설치 미실행). 버전 0.3.0 확인.
+
+
+- 2026-12-13 C단위: 잔여 미검증 = tear `--runs 1 --fixed`만 실행(runs≥2 반복 스케줄 미확인) + 2데몬 동시성(기존). → runs≥2 부분은 아래 2026-12-13 E단위로 측정됨(2데몬 동시성은 그대로 미검증).
+
+- 2026-12-13 E단위: 반복 실행 플래키 1건 보고 — `RUNS=3` 2회 중 1회 FAIL(`hwarod-cancel` 1/2, 1 failed), `tear test contract/cancel.tear.ts --fixed --runs 10 --keep-going` = 8/10 passed, 2 failed, identity `error:act`: `ENOENT … /artifacts/j1/frame_0001.png`. 원인은 계약 위반이 아니라 래퍼측 TOCTOU(`lib/daemon.mjs` `frameMd5s`: readdirSync → md5File/statSync 사이에 cancel이 부분 프레임 삭제)에 데몬 상태 공개 순서가 겹침(`main.rs:402` status=canceled 설정 → `:412` remove_dir_all — `cancel.tear.ts:62-65`가 terminal 즉시 스캔). 데몬 수정은 이 단위 범위 밖(미수정, 아래 해소 참조). replay 토큰(`tpbt1_VFBCVAED1vbgYTnIFL8BAAABAAAAAFuh-CM`)은 PASS — 타이밍 의존, 재현 토큰으로 재현 불가. `RUNS=2`는 6/6 배치 PASS, 기본 runs=1 회귀 PASS(1032ms).
+- 2026-12-13 F단위(플래키 해소): **데몬 순서 조정** — `finish_canceled`가 이제 `remove_dir_all`을 canceled 공개 **앞**에서 수행(불변식 "terminal 관측 ⇒ 정리 완료"), `frameMd5s`는 ENOENT 관용 belt(프레임 1회 읽기로 md5+bytes 동시 산출). 재측정: `--runs 10` = **10/10 passed, 0 failed**, `RUNS=3` 2회 연속 4/4파일·6계약 PASS(2918ms·2905ms, `partial_frames_left` 0), 기본 경로·smoke 3종 OK.
+
+- 2026-12-13 D단위: postFX 도입 후 기존 씬 바이트 불변은 사전 baseline 부재로 절대비교 불가 — use_fx=false 원본 단일패스 경로 보존(구조) + 회귀 4종 통과로 근거. README 문구는 완화 처리.

@@ -1,0 +1,238 @@
+// Stage 2 state: sessions are data-only snapshots (design §4 — no live VM tokens),
+// jobs are journaled so a kill -9 restart can recover both.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Total GPU texture budget for live (queued + running) jobs. Design §5 "8GB: 동시 렌더 1·텍스처 상한".
+pub const TEXTURE_CAP_BYTES: u64 = 64 * 1024 * 1024;
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn d_w() -> u32 {
+    640
+}
+fn d_h() -> u32 {
+    480
+}
+fn d_f() -> u32 {
+    120
+}
+fn d_fps() -> u32 {
+    24
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Params {
+    #[serde(default = "d_w")]
+    pub width: u32,
+    #[serde(default = "d_h")]
+    pub height: u32,
+    #[serde(default = "d_f")]
+    pub frames: u32,
+    #[serde(default = "d_fps")]
+    pub fps: u32,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Params { width: d_w(), height: d_h(), frames: d_f(), fps: d_fps() }
+    }
+}
+
+impl Params {
+    /// color texture (RGBA8) + 256-byte-aligned readback buffer for one canvas
+    pub fn texture_bytes(&self) -> u64 {
+        let w = self.width as u64;
+        let h = self.height as u64;
+        let padded = ((w * 4 + 255) & !255) * h;
+        w * h * 4 + padded
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.width < 1 || self.height < 1 {
+            return Err("width/height must be >= 1".to_string());
+        }
+        if self.width > 4096 || self.height > 4096 {
+            return Err("width/height must be <= 4096".to_string());
+        }
+        if self.frames < 1 || self.frames > 3600 {
+            return Err("frames must be within 1..=3600".to_string());
+        }
+        if self.fps < 1 || self.fps > 120 {
+            return Err("fps must be within 1..=120".to_string());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct ParamsOverride {
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub frames: Option<u32>,
+    #[serde(default)]
+    pub fps: Option<u32>,
+}
+
+impl ParamsOverride {
+    pub fn merged(&self, base: &Params) -> Params {
+        let mut p = base.clone();
+        if let Some(v) = self.width {
+            p.width = v;
+        }
+        if let Some(v) = self.height {
+            p.height = v;
+        }
+        if let Some(v) = self.frames {
+            p.frames = v;
+        }
+        if let Some(v) = self.fps {
+            p.fps = v;
+        }
+        p
+    }
+}
+
+/// A session snapshot is code + data + seed only (design §4: no live tokens may be saved).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Session {
+    pub id: String,
+    pub script: String,
+    pub seed: u64,
+    pub params: Params,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Job {
+    pub id: String,
+    pub session_id: String,
+    pub params: Params,
+    pub status: String, // queued | running | done | failed
+    pub frames_done: u32,
+    pub texture_bytes: u64,
+    pub created_ms: u64,
+    pub started_ms: Option<u64>,
+    pub finished_ms: Option<u64>,
+    pub elapsed_ms: Option<u64>,
+    pub mp4: Option<String>,
+    pub mp4_bytes: Option<u64>,
+    pub result_json: Option<String>,
+    pub error: Option<String>,
+    pub recovered: bool,
+    /// Set by the `cancel` op while the job is running: the render loop checks it between frames.
+    #[serde(default)]
+    pub cancel_requested: bool,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct JobsFile {
+    jobs: BTreeMap<String, Job>,
+}
+
+pub struct Store {
+    pub root: PathBuf,
+    pub sessions: BTreeMap<String, Session>,
+    pub jobs: BTreeMap<String, Job>,
+    next_session: u64,
+    next_job: u64,
+}
+
+fn max_suffix<'a>(ids: impl Iterator<Item = &'a str>, prefix: char) -> u64 {
+    let mut max = 0u64;
+    for id in ids {
+        let rest = id.strip_prefix(prefix).unwrap_or("");
+        if let Ok(n) = rest.parse::<u64>() {
+            max = max.max(n);
+        }
+    }
+    max
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))
+}
+
+impl Store {
+    pub fn open(root: &Path) -> Result<Store, String> {
+        for d in ["run", "sessions", "state", "artifacts"] {
+            std::fs::create_dir_all(root.join(d)).map_err(|e| format!("create {d}: {e}"))?;
+        }
+
+        let mut sessions: BTreeMap<String, Session> = BTreeMap::new();
+        if let Ok(rd) = std::fs::read_dir(root.join("sessions")) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()) != Some("json") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
+                if let Ok(s) = serde_json::from_str::<Session>(&text) {
+                    sessions.insert(s.id.clone(), s);
+                }
+            }
+        }
+
+        let mut jobs: BTreeMap<String, Job> = BTreeMap::new();
+        let jpath = root.join("state/jobs.json");
+        if let Ok(text) = std::fs::read_to_string(&jpath) {
+            if let Ok(file) = serde_json::from_str::<JobsFile>(&text) {
+                jobs = file.jobs;
+            }
+        }
+
+        let next_session = max_suffix(sessions.keys().map(|s| s.as_str()), 's') + 1;
+        let next_job = max_suffix(jobs.keys().map(|s| s.as_str()), 'j') + 1;
+        Ok(Store { root: root.to_path_buf(), sessions, jobs, next_session, next_job })
+    }
+
+    pub fn session_path(&self, id: &str) -> PathBuf {
+        self.root.join("sessions").join(format!("{id}.json"))
+    }
+
+    pub fn alloc_session_id(&mut self) -> String {
+        let id = format!("s{}", self.next_session);
+        self.next_session += 1;
+        id
+    }
+
+    pub fn alloc_job_id(&mut self) -> String {
+        let id = format!("j{}", self.next_job);
+        self.next_job += 1;
+        id
+    }
+
+    pub fn save_session(&self, s: &Session) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+        write_atomic(&self.session_path(&s.id), text.as_bytes())
+    }
+
+    pub fn insert_job(&mut self, job: Job) -> Result<(), String> {
+        self.jobs.insert(job.id.clone(), job);
+        self.save_jobs()
+    }
+
+    pub fn save_jobs(&self) -> Result<(), String> {
+        let file = JobsFile { jobs: self.jobs.clone() };
+        let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+        write_atomic(&self.root.join("state/jobs.json"), text.as_bytes())
+    }
+
+    pub fn live_texture_bytes(&self) -> u64 {
+        self.jobs
+            .values()
+            .filter(|j| j.status == "queued" || j.status == "running")
+            .map(|j| j.texture_bytes)
+            .sum()
+    }
+}

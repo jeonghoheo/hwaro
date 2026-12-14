@@ -1,0 +1,2870 @@
+// Stage 3 renderer: stage2 engine (persistent device, 2D path, readback, ffmpeg encode) plus the
+// minimum 3D surface the kit layer needs: a depth buffer, MVP + model uniforms, one directional
+// light with lambert shading, and the kit host ops (camera / mesh / material / draw).
+// Tweening is pure JS: it lives in PRELUDE below and never touches a host op.
+//
+// Host globals are prefixed (__hw, seed, params, jobId) so the prelude can build the scene-facing
+// `hw` object itself: hw.kit.* is a plain JS object the prelude owns, which is the only way a
+// pure-JS tween can sit next to host-function ops on the same path.
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+
+use psychoscript::{Args, Extension, HostCtx, HostFunction, HostValue, ProgramOptions, Run, Runtime, Val};
+
+use crate::store::{Params, TEXTURE_CAP_BYTES};
+
+pub type Progress = Arc<dyn Fn(u32) + Send + Sync>;
+
+const WGSL: &str = r#"
+// ---- 2D path (stage2, unchanged behaviour) ----
+struct VOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+struct FIn {
+    @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs(@location(0) pos: vec2<f32>, @location(1) color: vec4<f32>) -> VOut {
+    var out: VOut;
+    out.clip = vec4<f32>(pos, 0.0, 1.0);
+    out.color = color;
+    return out;
+}
+
+@fragment
+fn fs(in: FIn) -> @location(0) vec4<f32> {
+    return in.color;
+}
+
+// ---- 3D kit path: MVP + model + directional light (lambert) ----
+struct U {
+    mvp: mat4x4<f32>,
+    model: mat4x4<f32>,
+    light: vec4<f32>,   // xyz = direction toward the light, w = ambient
+    lcol: vec4<f32>,    // rgb = light colour, w = intensity; (1,1,1,1) until hw.kit.light runs
+    color: vec4<f32>,   // rgb = base colour, a = emissive
+};
+
+@group(0) @binding(0) var<uniform> u: U;
+
+struct VOut3 {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) nrm: vec3<f32>,
+};
+
+@vertex
+fn vs3(@location(0) pos: vec3<f32>, @location(1) nrm: vec3<f32>) -> VOut3 {
+    var out: VOut3;
+    out.clip = u.mvp * vec4<f32>(pos, 1.0);
+    out.nrm = nrm;
+    return out;
+}
+
+@fragment
+fn fs3(in: VOut3) -> @location(0) vec4<f32> {
+    let L = normalize(u.light.xyz);
+    let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    let d = max(dot(n, L), 0.0);
+    let base = u.color.rgb;
+    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
+    let rgb = base * u.lcol.rgb * k + base * u.color.a;
+    return vec4<f32>(rgb, 1.0);
+}
+
+// ---- textured path: identical lambert term, base colour multiplied by a sampled PNG. A separate
+// pipeline keeps the plain path (no sampler, no uv attribute) byte-for-byte as it was. ----
+@group(1) @binding(0) var tex_sampler: sampler;
+@group(1) @binding(1) var tex_img: texture_2d<f32>;
+
+struct VOutT {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) nrm: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+};
+
+@vertex
+fn vs3t(
+    @location(0) pos: vec3<f32>,
+    @location(1) nrm: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+) -> VOutT {
+    var out: VOutT;
+    out.clip = u.mvp * vec4<f32>(pos, 1.0);
+    out.nrm = nrm;
+    out.uv = uv;
+    return out;
+}
+
+@fragment
+fn fs3t(in: VOutT) -> @location(0) vec4<f32> {
+    let L = normalize(u.light.xyz);
+    let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    let d = max(dot(n, L), 0.0);
+    let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb;
+    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
+    let rgb = base * u.lcol.rgb * k + base * u.color.a;
+    return vec4<f32>(rgb, 1.0);
+}
+
+// ---- postFX: second pass. One oversized triangle samples the scene texture and grades it. ----
+struct PU {
+    // x = vignette (0 = none), y = brightness, z = contrast, w = saturation (0 = greyscale)
+    fx: vec4<f32>,
+};
+
+@group(0) @binding(0) var post_sampler: sampler;
+@group(0) @binding(1) var post_tex: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> pu: PU;
+
+struct POut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vspost(@builtin(vertex_index) vi: u32) -> POut {
+    var tri: array<vec2<f32>, 3>;
+    tri[0] = vec2<f32>(-1.0, -3.0);
+    tri[1] = vec2<f32>(-1.0, 1.0);
+    tri[2] = vec2<f32>(3.0, 1.0);
+    let c = tri[vi];
+    var out: POut;
+    out.clip = vec4<f32>(c, 0.0, 1.0);
+    out.uv = vec2<f32>((c.x + 1.0) * 0.5, (1.0 - c.y) * 0.5);
+    return out;
+}
+
+@fragment
+fn fspost(in: POut) -> @location(0) vec4<f32> {
+    let src = textureSample(post_tex, post_sampler, in.uv);
+    var rgb = src.rgb * pu.fx.y;
+    rgb = (rgb - vec3<f32>(0.5)) * pu.fx.z + vec3<f32>(0.5);
+    let lum = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    rgb = mix(vec3<f32>(lum), rgb, pu.fx.w);
+    let d = length(in.uv - vec2<f32>(0.5)) * 1.41421356;
+    rgb = rgb * (1.0 - pu.fx.x * d * d);
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
+}
+"#;
+
+/// Direction the light comes from, and the ambient floor. One light, scene-wide: these stay the
+/// defaults until a scene calls hw.kit.light, which is what keeps lightless scenes unchanged.
+const LIGHT: [f32; 3] = [-0.35, 0.80, 0.50];
+const AMBIENT: f32 = 0.25;
+/// mvp(64) + model(64) + light(16) + lcol(16) + color(16)
+const UNIFORM_BYTES: u64 = 176;
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// postFX uniform: vignette, brightness, contrast, saturation
+const FX_BYTES: u64 = 16;
+/// The no-op grading. A canvas still holding exactly this renders the single-pass path, so scenes
+/// that never call hw.kit.postFX produce byte-identical output to before this feature existed.
+const FX_IDENTITY: [f32; 4] = [0.0, 1.0, 1.0, 1.0];
+
+#[derive(Clone, Debug)]
+struct Tri {
+    verts: [f64; 6],
+    color: [f32; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shape {
+    Cube,
+    Plane,
+    /// Arbitrary glb geometry: the triangles live in Mesh::tris, so the analytic self-check traces
+    /// them instead of an implicit shape.
+    Gltf,
+}
+
+impl Shape {
+    fn parse(name: &str) -> Result<Shape, String> {
+        match name {
+            "cube" => Ok(Shape::Cube),
+            "plane" => Ok(Shape::Plane),
+            other => Err(format!("hw: unknown mesh shape {other:?} (expected cube|plane)")),
+        }
+    }
+    /// Local bounds of the unit shape: cube is +-0.5 on every axis, plane is +-0.5 on x/z at y=0.
+    fn half(self) -> [f32; 3] {
+        match self {
+            Shape::Cube => [0.5, 0.5, 0.5],
+            Shape::Plane => [0.5, 0.0, 0.5],
+            Shape::Gltf => [0.0, 0.0, 0.0],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Mat {
+    color: [f32; 4],
+    emissive: f32,
+}
+
+/// One triangle of a glb mesh in mesh-local space (the node scale is already baked in) together
+/// with the per-vertex normals the shader interpolates. The analytic pixel self-check traces these,
+/// so glb scenes get the same verification the cube/plane path has.
+#[derive(Clone, Copy, Debug)]
+struct Tri3 {
+    p: [[f32; 3]; 3],
+    n: [[f32; 3]; 3],
+}
+
+struct Mesh {
+    shape: Shape,
+    size: f32,
+    material: Option<Mat>,
+    vbuf: wgpu::Buffer,
+    ibuf: wgpu::Buffer,
+    index_count: u32,
+    index_format: wgpu::IndexFormat,
+    /// empty for the implicit shapes (cube/plane), filled for shape == Shape::Gltf
+    tris: Vec<Tri3>,
+    /// one vec2 per vertex; None means the mesh cannot be textured (glb primitives carry no uv)
+    uvbuf: Option<wgpu::Buffer>,
+    /// texture id from hw.kit.texture, set by hw.kit.material
+    tex: Option<u32>,
+}
+
+/// One uploaded PNG (or the built-in checker) and the bind group every draw of it reuses.
+struct TexEntry {
+    _tex: wgpu::Texture,
+    _sampler: wgpu::Sampler,
+    bind: wgpu::BindGroup,
+    w: u32,
+    h: u32,
+    label: String,
+}
+
+/// The scene-wide light. The default reproduces the old fixed LIGHT/AMBIENT constants exactly, so a
+/// scene that never calls hw.kit.light produces identical pixels.
+#[derive(Clone, Copy, Debug)]
+struct Light {
+    /// direction toward the light; the shader normalises it
+    dir: [f32; 3],
+    /// per-channel colour; it tints both the diffuse term and the ambient floor
+    rgb: [f32; 3],
+    /// scales the diffuse term only, so intensity 0 leaves the ambient floor visible
+    intensity: f32,
+    ambient: f32,
+}
+
+impl Default for Light {
+    fn default() -> Self {
+        Light { dir: LIGHT, rgb: [1.0, 1.0, 1.0], intensity: 1.0, ambient: AMBIENT }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Camera {
+    vp: M4,
+    eye: V3,
+    fwd: V3,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Draw3 {
+    mesh: u32,
+    camera: u32,
+    pos: V3,
+    rot: V3,
+    scale: f32,
+    color: Option<[f32; 4]>,
+}
+
+struct Canvas {
+    w: u32,
+    h: u32,
+    clear: [f32; 4],
+    tris: Vec<Tri>,
+    draws: Vec<Draw3>,
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    depth: wgpu::Texture,
+    depth_view: wgpu::TextureView,
+    readback: wgpu::Buffer,
+    vbuf: Option<wgpu::Buffer>,
+    vbuf_size: u64,
+    ubuf: Option<wgpu::Buffer>,
+    ubuf_slots: u32,
+    ubind: Option<wgpu::BindGroup>,
+    /// postFX state per canvas: [vignette, brightness, contrast, saturation]
+    fx: [f32; 4],
+    fx_tex: Option<wgpu::Texture>,
+    fx_view: Option<wgpu::TextureView>,
+    fx_ubuf: Option<wgpu::Buffer>,
+    fx_bind: Option<wgpu::BindGroup>,
+    padded: usize,
+    bytes: u64,
+}
+
+pub struct Gpu {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub pipeline2d: wgpu::RenderPipeline,
+    pub pipeline3d: wgpu::RenderPipeline,
+    pub pipeline3d_tex: wgpu::RenderPipeline,
+    pub pipeline_post: wgpu::RenderPipeline,
+    pub bgl3: wgpu::BindGroupLayout,
+    pub bgl_tex: wgpu::BindGroupLayout,
+    pub bgl_post: wgpu::BindGroupLayout,
+    /// min_uniform_buffer_offset_alignment: per-draw uniform slot stride
+    pub slot_align: u32,
+    pub adapter: String,
+    pub backend: String,
+}
+
+impl Gpu {
+    /// Created exactly once for the daemon's lifetime (Stage 1 init path).
+    pub fn new() -> Result<Gpu, String> {
+        let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        instance_desc.backends = wgpu::Backends::METAL;
+        let instance = wgpu::Instance::new(instance_desc);
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }))
+        .map_err(|e| format!("no Metal adapter: {e}"))?;
+        let info = adapter.get_info();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("hwarod"),
+            required_features: wgpu::Features::empty(),
+            required_limits: adapter.limits(),
+            default_queue: wgpu::QueueDescriptor { label: Some("hwarod") },
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            memory_hints: wgpu::MemoryHints::default(),
+            trace: wgpu::Trace::Off,
+        }))
+        .map_err(|e| format!("no device: {e}"))?;
+
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("scene"),
+            source: wgpu::ShaderSource::Wgsl(WGSL.into()),
+        });
+
+        let pipeline2d = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("tri2d"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 24,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[
+                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 0 },
+                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 8, shader_location: 1 },
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let bgl3 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("kit uniform"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                },
+                count: None,
+            }],
+        });
+
+        let bgl_tex = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("kit texture"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+
+        let pipeline3d = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("kit3d"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("kit3d"),
+                bind_group_layouts: &[Some(&bgl3)],
+                immediate_size: 0,
+            })),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs3"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: 24,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[
+                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs3"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // textured kit draws: the same uniform group plus sampler(0)+texture(1) in group 1, and a
+        // second vertex buffer carrying uv. Only draws whose material names a texture use this.
+        let pipeline3d_tex = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("kit3d textured"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("kit3d textured"),
+                bind_group_layouts: &[Some(&bgl3), Some(&bgl_tex)],
+                immediate_size: 0,
+            })),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs3t"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 24,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[
+                            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+                            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
+                        ],
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 8,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 2 }],
+                    }),
+                ],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs3t"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        // postFX: sampler(0) + scene texture(1) + fx uniform(2); no depth, no vertex buffer
+        let bgl_post = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("postfx"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(FX_BYTES),
+                    },
+                    count: None,
+                },
+            ],
+        });
+
+        let pipeline_post = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("postfx"),
+            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("postfx"),
+                bind_group_layouts: &[Some(&bgl_post)],
+                immediate_size: 0,
+            })),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vspost"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fspost"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let slot_align = device.limits().min_uniform_buffer_offset_alignment.max(UNIFORM_BYTES as u32);
+        Ok(Gpu {
+            device,
+            queue,
+            pipeline2d,
+            pipeline3d,
+            pipeline3d_tex,
+            pipeline_post,
+            bgl3,
+            bgl_tex,
+            bgl_post,
+            slot_align,
+            adapter: info.name,
+            backend: format!("{:?}", info.backend),
+        })
+    }
+}
+
+#[derive(Default)]
+struct State {
+    canvases: BTreeMap<u32, Canvas>,
+    cameras: BTreeMap<u32, Camera>,
+    meshes: BTreeMap<u32, Mesh>,
+    textures: BTreeMap<u32, TexEntry>,
+    next_id: u32,
+    next_camera: u32,
+    next_mesh: u32,
+    next_texture: u32,
+    light: Light,
+    frame_no: u32,
+    fails: Vec<u32>,
+    tex_bytes: u64,
+}
+
+pub struct Engine {
+    gpu: Arc<Gpu>,
+    pub out_dir: PathBuf,
+    pub frames: u32,
+    pub seed: u64,
+    pub params: Params,
+    pub job_id: String,
+    state: Mutex<State>,
+    progress: Progress,
+    /// Set by the daemon's `cancel` op; only ever read between frames (frame boundary).
+    cancel: Arc<AtomicBool>,
+}
+
+impl Engine {
+    pub fn new(
+        gpu: Arc<Gpu>,
+        out_dir: PathBuf,
+        params: Params,
+        seed: u64,
+        job_id: String,
+        progress: Progress,
+        cancel: Arc<AtomicBool>,
+    ) -> Engine {
+        Engine { gpu, out_dir, frames: params.frames, seed, params, job_id, state: Mutex::new(State::default()), progress, cancel }
+    }
+
+    /// Frame boundary: the only place a running job is allowed to stop.
+    pub fn canceled(&self) -> bool {
+        self.cancel.load(Ordering::SeqCst)
+    }
+
+    pub fn texture_bytes(&self) -> u64 {
+        self.state.lock().unwrap().tex_bytes
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// JS prelude: builds the scene-facing `hw` object. hw.kit.* is owned here, so the tween layer is
+// pure JS (no host op) while camera/mesh/material/draw stay host calls.
+// ---------------------------------------------------------------------------------------------
+const PRELUDE: &str = r#"
+// hwaro kit prelude (stage3): pure JS on top of the __hw host ops.
+const __EASE = {
+  linear: function (p) { return p; },
+  quadIn: function (p) { return p * p; },
+  quadOut: function (p) { return 1 - (1 - p) * (1 - p); },
+  quadInOut: function (p) { return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p); },
+  cubicIn: function (p) { return p * p * p; },
+  cubicOut: function (p) { const q = 1 - p; return 1 - q * q * q; },
+  cubicInOut: function (p) { return p < 0.5 ? 4 * p * p * p : 1 - 4 * (1 - p) * (1 - p) * (1 - p); },
+  inOutSine: function (p) { return 0.5 - 0.5 * Math.cos(Math.PI * p); },
+  inSine: function (p) { return 1 - Math.cos((Math.PI * p) / 2); },
+  outSine: function (p) { return Math.sin((Math.PI * p) / 2); },
+  inOutBack: function (p) {
+    const c = 1.70158 * 1.525;
+    const q = p - 1;
+    return p < 0.5 ? (4 * p * p * ((c + 1) * 2 * p - c)) / 2 : (2 * (q * q * ((c + 1) * q + c)) + 2) / 2;
+  },
+  outBack: function (p) {
+    const c = 1.70158;
+    const q = p - 1;
+    return 1 + (c + 1) * q * q * q + c * q * q;
+  }
+};
+
+const __tweens = [];
+
+function __ease(name) {
+  return __EASE[name] || __EASE.linear;
+}
+
+// tween(target, {from, to, dur, ease, loop}) — pure JS interpolation, advanced by hw.kit.tick(t).
+// loop: false | true | "pingpong". dur is in frames.
+function __tween(target, spec) {
+  const s = spec || {};
+  const from = s.from || {};
+  const to = s.to || {};
+  const keys = [];
+  for (const k in from) { keys.push(k); }
+  const tw = {
+    target: target,
+    from: from,
+    to: to,
+    keys: keys,
+    dur: typeof s.dur === "number" && s.dur > 0 ? s.dur : 1,
+    ease: __ease(s.ease),
+    loop: s.loop === undefined ? false : s.loop
+  };
+  __tweens.push(tw);
+  __apply(tw, 0);
+  return tw;
+}
+
+function __apply(tw, u) {
+  const e = tw.ease(u);
+  for (let i = 0; i < tw.keys.length; i++) {
+    const k = tw.keys[i];
+    const a = typeof tw.from[k] === "number" ? tw.from[k] : tw.target[k];
+    const b = typeof tw.to[k] === "number" ? tw.to[k] : a;
+    tw.target[k] = a + (b - a) * e;
+  }
+}
+
+function __tick(t) {
+  for (let i = 0; i < __tweens.length; i++) {
+    const tw = __tweens[i];
+    const p = t / tw.dur;
+    let u;
+    if (tw.loop === "pingpong") {
+      const q = p % 2;
+      u = q <= 1 ? q : 2 - q;
+    } else if (tw.loop) {
+      u = p - Math.floor(p);
+    } else {
+      u = p > 1 ? 1 : p;
+    }
+    __apply(tw, u);
+  }
+  return t;
+}
+
+function __num(v, d) {
+  return typeof v === "number" && isFinite(v) ? v : d;
+}
+
+// ---- primitives: the triangle arrays are generated here, in JS, and only uploaded through the
+// mesh path (hw.kit.mesh({ geom })). No Rust knows what a box or a sphere is, the segment defaults
+// are fixed numbers, and nothing calls Math.random: same call -> same arrays -> same pixels.
+function __geom(kind, pos, nrm, idx, uv) {
+  return { kind: kind, pos: pos, nrm: nrm, idx: idx, uv: uv || [], verts: pos.length / 3, tris: idx.length / 3 };
+}
+
+// one scene-wide light as plain JS state: hw.kit.light() reads it, so a tween can drive the
+// numbers and the scene pushes the current values every frame.
+const __light = { dir: [-0.35, 0.80, 0.50], color: [1, 1, 1], intensity: 1, ambient: 0.25 };
+
+function __primBox(w, h, d) {
+  const hx = __num(w, 1) / 2, hy = __num(h, 1) / 2, hz = __num(d, 1) / 2;
+  // one entry per face: [centre, half-u, half-v, outward normal]
+  const faces = [
+    [[ hx, 0, 0], [0, 0,  hz], [0, hy, 0], [ 1, 0, 0]],
+    [[-hx, 0, 0], [0, 0, -hz], [0, hy, 0], [-1, 0, 0]],
+    [[0,  hy, 0], [hx, 0, 0], [0, 0,  hz], [0,  1, 0]],
+    [[0, -hy, 0], [hx, 0, 0], [0, 0, -hz], [0, -1, 0]],
+    [[0, 0,  hz], [-hx, 0, 0], [0, hy, 0], [0, 0,  1]],
+    [[0, 0, -hz], [ hx, 0, 0], [0, hy, 0], [0, 0, -1]]
+  ];
+  const su = [-1, -1, 1, 1], sv = [-1, 1, 1, -1];
+  const pos = [], nrm = [], uv = [], idx = [];
+  for (let f = 0; f < faces.length; f++) {
+    const c = faces[f][0], u = faces[f][1], v = faces[f][2], n = faces[f][3];
+    const base = pos.length / 3;
+    for (let k = 0; k < 4; k++) {
+      pos.push(c[0] + u[0] * su[k] + v[0] * sv[k],
+               c[1] + u[1] * su[k] + v[1] * sv[k],
+               c[2] + u[2] * su[k] + v[2] * sv[k]);
+      nrm.push(n[0], n[1], n[2]);
+      uv.push((su[k] + 1) * 0.5, (1 - sv[k]) * 0.5);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return __geom("box", pos, nrm, idx, uv);
+}
+
+function __primSphere(r, seg) {
+  const radius = __num(r, 1);
+  const rings = Math.max(3, Math.round(__num(seg, 16)));
+  const cols = rings * 2;
+  const pos = [], nrm = [], uv = [], idx = [];
+  for (let i = 0; i <= rings; i++) {
+    const theta = Math.PI * (i / rings);
+    const cy = Math.cos(theta), sr = Math.sin(theta);
+    for (let j = 0; j <= cols; j++) {
+      const phi = (Math.PI * 2) * (j / cols);
+      const nx = sr * Math.cos(phi), nz = sr * Math.sin(phi);
+      pos.push(nx * radius, cy * radius, nz * radius);
+      nrm.push(nx, cy, nz);
+      uv.push(j / cols, 1 - i / rings);
+    }
+  }
+  const stride = cols + 1;
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < cols; j++) {
+      const a = i * stride + j, b = a + 1, c = a + stride, e = c + 1;
+      idx.push(a, c, b, b, c, e);
+    }
+  }
+  return __geom("sphere", pos, nrm, idx, uv);
+}
+
+function __primPlane(w, h) {
+  const hx = __num(w, 1) / 2, hz = __num(h, 1) / 2;
+  const pos = [-hx, 0, -hz, hx, 0, -hz, hx, 0, hz, -hx, 0, hz];
+  const nrm = [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0];
+  const uv = [0, 1, 1, 1, 1, 0, 0, 0];
+  return __geom("plane", pos, nrm, [0, 1, 2, 0, 2, 3], uv);
+}
+
+const hw = {
+  canvas: __hw.canvas,
+  reset: __hw.reset,
+  tri: __hw.tri,
+  frames: __hw.frames,
+  renderFramePng: __hw.renderFramePng,
+  loadGlb: __hw.loadGlb,
+  kit: {
+    camera: function (opts) {
+      const o = opts || {};
+      return __hw.camera({
+        fov: __num(o.fov, 50),
+        near: __num(o.near, 0.1),
+        far: __num(o.far, 200),
+        pos: o.pos || [0, 0, 5],
+        lookAt: o.lookAt || [0, 0, 0]
+      });
+    },
+    // primitives are plain data: pass one in as { geom } and the mesh path uploads its triangles
+    primitives: { box: __primBox, sphere: __primSphere, plane: __primPlane },
+    mesh: function (opts) {
+      const o = opts || {};
+      if (o.geom) {
+        const g = o.geom;
+        return __hw.geometry({ pos: g.pos, nrm: g.nrm, idx: g.idx, uv: g.uv });
+      }
+      return __hw.mesh({ shape: o.shape || "cube", size: __num(o.size, 1) });
+    },
+    // postFX(canvas, cfg): per-canvas grading, read every frame, so a tween can push into it.
+    // Neutral (vignette 0, brightness 1, contrast 1, saturation 1) keeps the single-pass path.
+    postFX: function (canvas, cfg) {
+      const c = cfg || {};
+      return __hw.postFX(canvas, {
+        vignette: __num(c.vignette, 0),
+        brightness: __num(c.brightness, 1),
+        contrast: __num(c.contrast, 1),
+        saturation: __num(c.saturation, 1)
+      });
+    },
+    // texture(path): decode one PNG relative to the stage3 root (same containment rule as
+    // hw.kit.gltf) and return an id for hw.kit.material({ texture: id }). No path (or "") gives the
+    // built-in checker, so a scene can show a texture without shipping a file.
+    texture: function (spec) {
+      if (typeof spec === "string") return __hw.texture({ path: spec });
+      const o = spec || {};
+      return __hw.texture({ path: o.path || "" });
+    },
+    // light(opts): the one scene-wide directional light + ambient floor. Values live in the plain
+    // JS object hw.kit.light returns, so hw.kit.tween can drive intensity/ambient and calling
+    // hw.kit.light() with no arguments re-pushes the current values for the next frame.
+    light: function (opts) {
+      const o = opts || {};
+      if (o.dir !== undefined) {
+        __light.dir = [__num(o.dir[0], __light.dir[0]), __num(o.dir[1], __light.dir[1]), __num(o.dir[2], __light.dir[2])];
+      }
+      if (o.color !== undefined) {
+        __light.color = [__num(o.color[0], 1), __num(o.color[1], 1), __num(o.color[2], 1)];
+      }
+      if (o.intensity !== undefined) __light.intensity = __num(o.intensity, 1);
+      if (o.ambient !== undefined) __light.ambient = __num(o.ambient, 0.25);
+      __hw.light({
+        dir: __light.dir,
+        color: __light.color,
+        intensity: __light.intensity,
+        ambient: __light.ambient
+      });
+      return __light;
+    },
+    material: function (opts) {
+      const o = opts || {};
+      return __hw.material({
+        mesh: o.mesh,
+        color: o.color || [1, 1, 1],
+        emissive: __num(o.emissive, 0),
+        texture: o.texture
+      });
+    },
+    // gltf(path): read one .glb relative to the stage3 root, register its primitives as meshes and
+    // return one entry per drawable node. The host bakes the node scale into the geometry and hands
+    // back the node's translation as `pos` and its rotation as Euler angles in the engine's
+    // Ry*Rx*Rz order, so a scene can add its own spin on top. Material comes from the file's
+    // baseColorFactor and is applied with the existing material op — no new drawing surface.
+    gltf: function (path) {
+      const o = typeof path === "string" ? { path: path } : (path || {});
+      const model = __hw.loadGlb(o.path || "");
+      const nodes = [];
+      for (let i = 0; i < model.nodes.length; i++) {
+        const n = model.nodes[i];
+        __hw.material({ mesh: n.mesh, color: n.color, emissive: 0 });
+        nodes.push({
+          name: n.name,
+          mesh: n.mesh,
+          pos: n.pos,
+          rot: n.rot,
+          scale: 1,
+          color: n.color
+        });
+      }
+      return {
+        path: model.path,
+        bytes: model.bytes,
+        generator: model.generator,
+        prims: model.prims,
+        nodes: nodes
+      };
+    },
+    draw: function (canvas, opts) {
+      const o = opts || {};
+      return __hw.draw(canvas, {
+        mesh: o.mesh,
+        camera: o.camera,
+        pos: o.pos || [0, 0, 0],
+        rot: o.rot || [0, 0, 0],
+        scale: __num(o.scale, 1),
+        color: o.color
+      });
+    },
+    tween: __tween,
+    tick: __tick,
+    eases: function () {
+      const out = [];
+      for (const k in __EASE) { out.push(k); }
+      return out;
+    }
+  }
+};
+"#;
+
+struct Hw {
+    engine: Arc<Engine>,
+}
+
+impl Extension for Hw {
+    fn globals(&self, _run: &Run) -> Vec<(String, HostValue)> {
+        let c1 = self.engine.clone();
+        let c2 = self.engine.clone();
+        let c3 = self.engine.clone();
+        let c4 = self.engine.clone();
+        let c5 = self.engine.clone();
+        let k1 = self.engine.clone();
+        let k2 = self.engine.clone();
+        let k3 = self.engine.clone();
+        let k4 = self.engine.clone();
+        let g1 = self.engine.clone();
+        let geo = self.engine.clone();
+        let fxop = self.engine.clone();
+        let texop = self.engine.clone();
+        let lightcap = self.engine.clone();
+        let p = &self.engine.params;
+        vec![
+            (
+                "__hw".to_string(),
+                HostValue::Object(vec![
+                    ("canvas".into(), HostFunction::direct(move |cx, args| canvas(cx, args, &c1)).into()),
+                    ("reset".into(), HostFunction::direct(move |cx, args| reset(cx, args, &c2)).into()),
+                    ("tri".into(), HostFunction::direct(move |cx, args| tri(cx, args, &c3)).into()),
+                    ("frames".into(), HostFunction::direct(move |cx, args| frames(cx, args, &c4)).into()),
+                    ("renderFramePng".into(), HostFunction::direct(move |cx, args| render_frame_png(cx, args, &c5)).into()),
+                    ("camera".into(), HostFunction::direct(move |cx, args| camera_op(cx, args, &k1)).into()),
+                    ("mesh".into(), HostFunction::direct(move |cx, args| mesh_op(cx, args, &k2)).into()),
+                    ("material".into(), HostFunction::direct(move |cx, args| material_op(cx, args, &k3)).into()),
+                    ("draw".into(), HostFunction::direct(move |cx, args| draw_op(cx, args, &k4)).into()),
+                    ("loadGlb".into(), HostFunction::direct(move |cx, args| load_glb_op(cx, args, &g1)).into()),
+                    ("geometry".into(), HostFunction::direct(move |cx, args| geometry_op(cx, args, &geo)).into()),
+                    ("postFX".into(), HostFunction::direct(move |cx, args| post_fx_op(cx, args, &fxop)).into()),
+                    ("texture".into(), HostFunction::direct(move |cx, args| texture_op(cx, args, &texop)).into()),
+                    ("light".into(), HostFunction::direct(move |cx, args| light_op(cx, args, &lightcap)).into()),
+                ]),
+            ),
+            // session snapshot input: seed + params (design §4)
+            ("seed".to_string(), HostValue::Number(self.engine.seed as f64)),
+            (
+                "params".to_string(),
+                HostValue::Object(vec![
+                    ("width".into(), HostValue::Number(p.width as f64)),
+                    ("height".into(), HostValue::Number(p.height as f64)),
+                    ("frames".into(), HostValue::Number(p.frames as f64)),
+                    ("fps".into(), HostValue::Number(p.fps as f64)),
+                ]),
+            ),
+            ("jobId".to_string(), HostValue::String(self.engine.job_id.clone().into())),
+        ]
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// small math surface: own column-major mat4 + vec3 (no math crate on purpose)
+// ---------------------------------------------------------------------------------------------
+type V3 = [f32; 3];
+type M4 = [f32; 16];
+
+fn v3(x: f32, y: f32, z: f32) -> V3 {
+    [x, y, z]
+}
+
+fn v_sub(a: V3, b: V3) -> V3 {
+    v3(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+}
+
+fn v_add(a: V3, b: V3) -> V3 {
+    v3(a[0] + b[0], a[1] + b[1], a[2] + b[2])
+}
+
+fn v_scale(a: V3, s: f32) -> V3 {
+    v3(a[0] * s, a[1] * s, a[2] * s)
+}
+
+fn v_dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn v_cross(a: V3, b: V3) -> V3 {
+    v3(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+}
+
+fn v_norm(a: V3) -> V3 {
+    let len = v_dot(a, a).sqrt();
+    if len <= 1e-6 {
+        v3(0.0, 0.0, 0.0)
+    } else {
+        v_scale(a, 1.0 / len)
+    }
+}
+
+/// Ry * Rx * Rz, rows of the rotation matrix (row-major here; m4_model transposes it)
+fn rot_basis(rot: V3) -> [[f32; 3]; 3] {
+    let (sx, cx) = rot[0].sin_cos();
+    let (sy, cy) = rot[1].sin_cos();
+    let (sz, cz) = rot[2].sin_cos();
+    [
+        [cy * cz + sy * sx * sz, -cy * sz + sy * sx * cz, sy * cx],
+        [cx * sz, cx * cz, -sx],
+        [-sy * cz + cy * sx * sz, sy * sz + cy * sx * cz, cy * cx],
+    ]
+}
+
+fn rot_apply(r: &[[f32; 3]; 3], v: V3) -> V3 {
+    v3(
+        r[0][0] * v[0] + r[0][1] * v[1] + r[0][2] * v[2],
+        r[1][0] * v[0] + r[1][1] * v[1] + r[1][2] * v[2],
+        r[2][0] * v[0] + r[2][1] * v[1] + r[2][2] * v[2],
+    )
+}
+
+fn rot_apply_t(r: &[[f32; 3]; 3], v: V3) -> V3 {
+    v3(
+        r[0][0] * v[0] + r[1][0] * v[1] + r[2][0] * v[2],
+        r[0][1] * v[0] + r[1][1] * v[1] + r[2][1] * v[2],
+        r[0][2] * v[0] + r[1][2] * v[1] + r[2][2] * v[2],
+    )
+}
+
+fn m4_mul(a: &M4, b: &M4) -> M4 {
+    let mut o = [0.0f32; 16];
+    for c in 0..4 {
+        for r in 0..4 {
+            let mut s = 0.0f32;
+            for k in 0..4 {
+                s += a[k * 4 + r] * b[c * 4 + k];
+            }
+            o[c * 4 + r] = s;
+        }
+    }
+    o
+}
+
+/// right-handed perspective, clip z in [0, 1] (WebGPU), y flipped for screen space
+fn m4_perspective(fovy_deg: f32, aspect: f32, near: f32, far: f32) -> M4 {
+    let f = 1.0 / (fovy_deg.to_radians() * 0.5).tan();
+    let mut m = [0.0f32; 16];
+    m[0] = f / aspect;
+    m[5] = f;
+    m[10] = far / (near - far);
+    m[11] = -1.0;
+    m[14] = far * near / (near - far);
+    m
+}
+
+fn m4_look_at(eye: V3, look_at: V3, up: V3) -> M4 {
+    let f = v_norm(v_sub(look_at, eye));
+    let s = v_norm(v_cross(f, up));
+    let u = v_cross(s, f);
+    let mut m = [0.0f32; 16];
+    m[0] = s[0];
+    m[4] = s[1];
+    m[8] = s[2];
+    m[1] = u[0];
+    m[5] = u[1];
+    m[9] = u[2];
+    m[2] = -f[0];
+    m[6] = -f[1];
+    m[10] = -f[2];
+    m[12] = -v_dot(s, eye);
+    m[13] = -v_dot(u, eye);
+    m[14] = v_dot(f, eye);
+    m[15] = 1.0;
+    m
+}
+
+/// T(pos) * R(rot) * S(scale)
+fn m4_model(pos: V3, rot: V3, scale: f32) -> M4 {
+    let r = rot_basis(rot);
+    let mut m = [0.0f32; 16];
+    for c in 0..3 {
+        for row in 0..3 {
+            m[c * 4 + row] = r[row][c] * scale;
+        }
+    }
+    m[12] = pos[0];
+    m[13] = pos[1];
+    m[14] = pos[2];
+    m[15] = 1.0;
+    m
+}
+
+fn m4_cols(m: &M4) -> [f32; 16] {
+    *m
+}
+
+// ---------------------------------------------------------------------------------------------
+// host value helpers
+// ---------------------------------------------------------------------------------------------
+fn num_at<'a>(cx: &mut HostCtx<'a>, v: Val<'a>, what: &str) -> Result<f64, Val<'a>> {
+    match v.as_f64() {
+        Some(n) if n.is_finite() => Ok(n),
+        _ => Err(cx.error(&format!("hw: {what} must be a finite number"))),
+    }
+}
+
+fn nums_at<'a>(cx: &mut HostCtx<'a>, v: Val<'a>, n: usize, what: &str) -> Result<Vec<f64>, Val<'a>> {
+    if let Some(len) = cx.array_len(v) {
+        if len < n {
+            return Err(cx.error(&format!("hw: {what} needs {n} numbers, got {len}")));
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let item = match cx.get_index(v, i as u32) {
+            Ok(item) => item,
+            Err(_) => return Err(cx.error(&format!("hw: {what}[{i}] is not readable"))),
+        };
+        out.push(num_at(cx, item, what)?);
+    }
+    Ok(out)
+}
+
+fn opt_vec3<'a>(cx: &mut HostCtx<'a>, obj: Val<'a>, name: &str) -> Result<Option<V3>, Val<'a>> {
+    let v = match cx.get(obj, name) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    if cx.array_len(v).is_none() {
+        return Ok(None);
+    }
+    let n = nums_at(cx, v, 3, name)?;
+    Ok(Some(v3(n[0] as f32, n[1] as f32, n[2] as f32)))
+}
+
+fn opt_f32<'a>(cx: &mut HostCtx<'a>, obj: Val<'a>, name: &str, default: f32) -> Result<f32, Val<'a>> {
+    match cx.get(obj, name) {
+        Ok(v) => match v.as_f64() {
+            Some(n) if n.is_finite() => Ok(n as f32),
+            _ => Ok(default),
+        },
+        Err(_) => Ok(default),
+    }
+}
+
+fn color_at<'a>(cx: &mut HostCtx<'a>, v: Val<'a>, what: &str) -> Result<[f32; 4], Val<'a>> {
+    let len = cx.array_len(v).unwrap_or(0);
+    let n = nums_at(cx, v, 3, what)?;
+    let a = if len >= 4 {
+        match cx.get_index(v, 3) {
+            Ok(item) => num_at(cx, item, what)? as f32,
+            Err(_) => 1.0,
+        }
+    } else {
+        1.0
+    };
+    Ok([n[0] as f32, n[1] as f32, n[2] as f32, a])
+}
+
+// ---------------------------------------------------------------------------------------------
+// stage2 ops (canvas / reset / tri / frames / renderFramePng)
+// ---------------------------------------------------------------------------------------------
+fn canvas<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let w = num_at(cx, args.get(0), "canvas width")?;
+    let h = num_at(cx, args.get(1), "canvas height")?;
+    if w < 1.0 || h < 1.0 || w > 4096.0 || h > 4096.0 {
+        return Err(cx.error("hw: canvas size must be within 1..=4096"));
+    }
+    let clear_val = args.get(2);
+    let clear = if cx.type_of(clear_val) == "undefined" {
+        [0.0, 0.0, 0.0, 1.0]
+    } else {
+        let c = nums_at(cx, clear_val, 4, "canvas clear color")?;
+        [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32]
+    };
+    let (w, h) = (w as u32, h as u32);
+
+    // per-canvas texture budget, same 64MB cap the submit-time admission check uses
+    let unpadded = (w * 4) as usize;
+    let padded = (unpadded + 255) & !255;
+    let bytes = (w as u64 * h as u64 * 4) + (padded as u64 * h as u64);
+    {
+        let st = engine.state.lock().unwrap();
+        if st.tex_bytes + bytes > TEXTURE_CAP_BYTES {
+            return Err(cx.error(&format!(
+                "hw: texture_budget_exceeded: canvas {w}x{h} needs {bytes} bytes, job already holds {} bytes, cap is {} bytes",
+                st.tex_bytes, TEXTURE_CAP_BYTES
+            )));
+        }
+    }
+
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let texture = engine.gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("frame"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    // kit path needs a depth buffer; the 2D pipeline never writes it (compare Always)
+    let depth = engine.gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("depth"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DEPTH_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
+    let readback = engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: (padded * h as usize) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+
+    let mut st = engine.state.lock().unwrap();
+    st.next_id += 1;
+    let id = st.next_id;
+    st.tex_bytes += bytes;
+    st.canvases.insert(
+        id,
+        Canvas {
+            w,
+            h,
+            clear,
+            tris: Vec::new(),
+            draws: Vec::new(),
+            texture,
+            view,
+            depth,
+            depth_view,
+            readback,
+            fx: FX_IDENTITY,
+            fx_tex: None,
+            fx_view: None,
+            fx_ubuf: None,
+            fx_bind: None,
+            vbuf: None,
+            vbuf_size: 0,
+            ubuf: None,
+            ubuf_slots: 0,
+            ubind: None,
+            padded,
+            bytes,
+        },
+    );
+    Ok(Val::num(id as f64))
+}
+
+fn reset<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let id = num_at(cx, args.get(0), "reset canvas id")? as u32;
+    let mut st = engine.state.lock().unwrap();
+    let Some(cv) = st.canvases.get_mut(&id) else {
+        return Err(cx.error(&format!("hw: reset on unknown canvas {id}")));
+    };
+    cv.tris.clear();
+    cv.draws.clear();
+    Ok(Val::undefined())
+}
+
+fn tri<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let id = num_at(cx, args.get(0), "tri canvas id")? as u32;
+    let verts = nums_at(cx, args.get(1), 6, "tri vertices")?;
+    let color = nums_at(cx, args.get(2), 4, "tri color")?;
+    let mut v = [0.0f64; 6];
+    v.copy_from_slice(&verts);
+    let mut st = engine.state.lock().unwrap();
+    let Some(cv) = st.canvases.get_mut(&id) else {
+        return Err(cx.error(&format!("hw: tri on unknown canvas {id}")));
+    };
+    cv.tris.push(Tri { verts: v, color: [color[0] as f32, color[1] as f32, color[2] as f32, color[3] as f32] });
+    Ok(Val::undefined())
+}
+
+fn frames<'a>(cx: &mut HostCtx<'a>, _args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let _ = cx;
+    Ok(Val::num(engine.frames as f64))
+}
+
+fn render_frame_png<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    // cancel check sits exactly on the frame boundary, before any pixel of the next frame is written
+    if engine.canceled() {
+        return Err(cx.error("hw: canceled by daemon before frame boundary"));
+    }
+    let id = num_at(cx, args.get(0), "renderFramePng canvas id")? as u32;
+    let pattern = match cx.text(args.get(1)) {
+        Some(text) => text.into_owned(),
+        None => return Err(cx.error("hw: renderFramePng pattern must be a string")),
+    };
+    let report = match do_render(engine, id, &pattern) {
+        Ok(report) => report,
+        Err(message) => return Err(cx.error(&format!("hw: {message}"))),
+    };
+    // progress is reported outside the engine lock so the daemon's job journal can be updated
+    (engine.progress)(report.t + 1);
+    let out = cx.object();
+    let _ = cx.set(out, "ok", Val::bool(report.ok));
+    let _ = cx.set(out, "t", Val::num(report.t as f64));
+    let _ = cx.set(out, "bytes", Val::num(report.bytes as f64));
+    let path_val = cx.string(&report.path);
+    let _ = cx.set(out, "path", path_val);
+    let center = [Val::num(report.center[0] as f64), Val::num(report.center[1] as f64), Val::num(report.center[2] as f64)];
+    let expected = [Val::num(report.expected[0] as f64), Val::num(report.expected[1] as f64), Val::num(report.expected[2] as f64)];
+    let corner = [Val::num(report.corner[0] as f64), Val::num(report.corner[1] as f64), Val::num(report.corner[2] as f64)];
+    let corner_val = cx.array(&corner);
+    let _ = cx.set(out, "corner", corner_val);
+    let center_val = cx.array(&center);
+    let _ = cx.set(out, "center", center_val);
+    let expected_val = cx.array(&expected);
+    let _ = cx.set(out, "expected", expected_val);
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// kit ops: camera / mesh / material / draw
+// ---------------------------------------------------------------------------------------------
+fn camera_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let opts = args.get(0);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: kit.camera expects an options object"));
+    }
+    let fov = opt_f32(cx, opts, "fov", 50.0)?;
+    let near = opt_f32(cx, opts, "near", 0.1)?;
+    let far = opt_f32(cx, opts, "far", 200.0)?;
+    let pos = opt_vec3(cx, opts, "pos")?.unwrap_or(v3(0.0, 0.0, 5.0));
+    let look_at = opt_vec3(cx, opts, "lookAt")?.unwrap_or(v3(0.0, 0.0, 0.0));
+    if !(fov > 1.0 && fov < 179.0) {
+        return Err(cx.error("hw: kit.camera fov must be within 1..179 degrees"));
+    }
+    if !(near > 0.0 && far > near) {
+        return Err(cx.error("hw: kit.camera needs 0 < near < far"));
+    }
+    if v_dot(v_sub(look_at, pos), v_sub(look_at, pos)) < 1e-8 {
+        return Err(cx.error("hw: kit.camera pos and lookAt must differ"));
+    }
+    let aspect = engine.params.width as f32 / engine.params.height.max(1) as f32;
+    let proj = m4_perspective(fov, aspect, near, far);
+    let view = m4_look_at(pos, look_at, v3(0.0, 1.0, 0.0));
+    let vp = m4_mul(&proj, &view);
+    let cam = Camera { vp, eye: pos, fwd: v_norm(v_sub(look_at, pos)) };
+    let mut st = engine.state.lock().unwrap();
+    st.next_camera += 1;
+    let id = st.next_camera;
+    st.cameras.insert(id, cam);
+    Ok(Val::num(id as f64))
+}
+
+fn cube_geometry() -> (Vec<f32>, Vec<u16>) {
+    // per face: center, u (half axis), v (half axis); normal = normalize(cross(v, u))
+    let faces: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
+        ([0.5, 0.0, 0.0], [0.0, 0.0, 0.5], [0.0, 0.5, 0.0]),
+        ([-0.5, 0.0, 0.0], [0.0, 0.0, -0.5], [0.0, 0.5, 0.0]),
+        ([0.0, 0.5, 0.0], [0.5, 0.0, 0.0], [0.0, 0.0, 0.5]),
+        ([0.0, -0.5, 0.0], [0.5, 0.0, 0.0], [0.0, 0.0, -0.5]),
+        ([0.0, 0.0, 0.5], [-0.5, 0.0, 0.0], [0.0, 0.5, 0.0]),
+        ([0.0, 0.0, -0.5], [0.5, 0.0, 0.0], [0.0, 0.5, 0.0]),
+    ];
+    let mut verts: Vec<f32> = Vec::with_capacity(24 * 6);
+    let mut idx: Vec<u16> = Vec::with_capacity(36);
+    for (f, (c, u, v)) in faces.iter().enumerate() {
+        let n = v_norm(v_cross(*v, *u));
+        let corners = [
+            v_sub(v_sub(*c, *u), *v),
+            v_add(v_sub(*c, *u), *v),
+            v_add(v_add(*c, *u), *v),
+            v_sub(v_add(*c, *u), *v),
+        ];
+        for p in corners.iter() {
+            verts.extend_from_slice(&[p[0], p[1], p[2], n[0], n[1], n[2]]);
+        }
+        let b = (f * 4) as u16;
+        idx.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+    }
+    (verts, idx)
+}
+
+fn plane_geometry() -> (Vec<f32>, Vec<u16>) {
+    // y = 0, x/z in +-0.5, normal +Y
+    let n = [0.0f32, 1.0, 0.0];
+    let pts = [[-0.5f32, 0.0, -0.5], [0.5, 0.0, -0.5], [0.5, 0.0, 0.5], [-0.5, 0.0, 0.5]];
+    let mut verts: Vec<f32> = Vec::with_capacity(24);
+    for p in pts.iter() {
+        verts.extend_from_slice(&[p[0], p[1], p[2], n[0], n[1], n[2]]);
+    }
+    (verts, vec![0, 1, 2, 0, 2, 3])
+}
+
+/// Texture coordinates for the implicit cube, one vec2 per vertex in cube_geometry's order.
+fn cube_uv() -> Vec<f32> {
+    let mut uv = Vec::with_capacity(24 * 2);
+    for _ in 0..6 {
+        for (su, sv) in [(-1.0f32, -1.0f32), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0)] {
+            uv.push((su + 1.0) * 0.5);
+            uv.push((1.0 - sv) * 0.5);
+        }
+    }
+    uv
+}
+
+/// Texture coordinates for the implicit plane, in plane_geometry's vertex order.
+fn plane_uv() -> Vec<f32> {
+    vec![0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]
+}
+
+/// Upload one vec2-per-vertex texture coordinate stream, or nothing when the mesh has none.
+fn upload_uv(gpu: &Gpu, uv: &[f32]) -> Option<wgpu::Buffer> {
+    if uv.is_empty() {
+        return None;
+    }
+    let bytes: Vec<u8> = uv.iter().flat_map(|f| f.to_le_bytes()).collect();
+    let b = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("mesh uv"),
+        size: bytes.len() as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue.write_buffer(&b, 0, &bytes);
+    Some(b)
+}
+
+fn mesh_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let opts = args.get(0);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: kit.mesh expects an options object"));
+    }
+    let shape_name = match cx.get(opts, "shape") {
+        Ok(v) => cx.text(v).map(|t| t.into_owned()).unwrap_or_else(|| "cube".to_string()),
+        Err(_) => "cube".to_string(),
+    };
+    let shape = match Shape::parse(&shape_name) {
+        Ok(s) => s,
+        Err(m) => return Err(cx.error(&m)),
+    };
+    let size = opt_f32(cx, opts, "size", 1.0)?;
+    if !(size > 0.0 && size <= 1000.0) {
+        return Err(cx.error("hw: kit.mesh size must be within 0..1000"));
+    }
+    let (verts, idx) = match shape {
+        Shape::Cube => cube_geometry(),
+        Shape::Plane => plane_geometry(),
+        Shape::Gltf => return Err(cx.error("hw: kit.mesh cannot build glb geometry; use hw.kit.gltf")),
+    };
+    let uv = match shape {
+        Shape::Cube => cube_uv(),
+        Shape::Plane => plane_uv(),
+        Shape::Gltf => Vec::new(),
+    };
+    let uvbuf = upload_uv(&engine.gpu, &uv);
+    let vb_bytes = verts.len() as u64 * 4;
+    let ib_bytes = idx.len() as u64 * 2;
+    let vbuf = engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("mesh vertices"),
+        size: vb_bytes,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    engine.gpu.queue.write_buffer(&vbuf, 0, &verts.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>());
+    let ibuf = engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("mesh indices"),
+        size: ib_bytes,
+        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let raw_idx: Vec<u8> = idx.iter().flat_map(|i| i.to_le_bytes()).collect();
+    engine.gpu.queue.write_buffer(&ibuf, 0, &raw_idx);
+    let index_count = idx.len() as u32;
+
+    let mut st = engine.state.lock().unwrap();
+    st.next_mesh += 1;
+    let id = st.next_mesh;
+    st.meshes.insert(
+        id,
+        Mesh {
+            shape,
+            size,
+            material: None,
+            vbuf,
+            ibuf,
+            index_count,
+            index_format: wgpu::IndexFormat::Uint16,
+            tris: Vec::new(),
+            uvbuf,
+            tex: None,
+        },
+    );
+    Ok(Val::num(id as f64))
+}
+
+fn material_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let opts = args.get(0);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: kit.material expects an options object"));
+    }
+    let mesh_val = cx.get(opts, "mesh").unwrap_or(Val::undefined());
+    let mesh_id = num_at(cx, mesh_val, "kit.material mesh id")?;
+    if mesh_id < 1.0 {
+        return Err(cx.error("hw: kit.material needs a mesh id from hw.kit.mesh"));
+    }
+    let color_v = cx.get(opts, "color").unwrap_or(Val::undefined());
+    let color = if cx.array_len(color_v).is_none() {
+        [1.0f32, 1.0, 1.0, 1.0]
+    } else {
+        match color_at(cx, color_v, "kit.material color") {
+            Ok(c) => c,
+            Err(e) => return Err(e),
+        }
+    };
+    let emissive = opt_f32(cx, opts, "emissive", 0.0)?;
+    if emissive < 0.0 || emissive > 1.0 {
+        return Err(cx.error("hw: kit.material emissive must be within 0..1"));
+    }
+    // texture: a texture id from hw.kit.texture. Absent means "keep the flat colour path".
+    let tex_v = cx.get(opts, "texture").unwrap_or(Val::undefined());
+    let tex = if cx.type_of(tex_v) == "number" {
+        let t = match num_at(cx, tex_v, "kit.material texture id") {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        if t < 1.0 {
+            return Err(cx.error("hw: kit.material texture must be an id from hw.kit.texture"));
+        }
+        Some(t as u32)
+    } else {
+        None
+    };
+    let mat = Mat { color, emissive };
+    let mut st = engine.state.lock().unwrap();
+    if let Some(t) = tex {
+        if !st.textures.contains_key(&t) {
+            return Err(cx.error(&format!("hw: kit.material uses unknown texture {t}")));
+        }
+        if st.meshes.get(&(mesh_id as u32)).map(|m| m.uvbuf.is_none()).unwrap_or(false) {
+            return Err(cx.error("hw: kit.material texture needs vertex uv; glb primitives carry none"));
+        }
+    }
+    let Some(mesh) = st.meshes.get_mut(&(mesh_id as u32)) else {
+        return Err(cx.error(&format!("hw: kit.material on unknown mesh {mesh_id}")));
+    };
+    mesh.material = Some(mat);
+    mesh.tex = tex;
+    let out = cx.object();
+    let _ = cx.set(out, "mesh", Val::num(mesh_id));
+    let _ = cx.set(out, "material", Val::num(mat.color[0] as f64));
+    let _ = cx.set(out, "texture", Val::num(tex.map(|t| t as f64).unwrap_or(0.0)));
+    Ok(out)
+}
+
+fn draw_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let canvas_id = num_at(cx, args.get(0), "kit.draw canvas id")? as u32;
+    let opts = args.get(1);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: kit.draw expects (canvas, options)"));
+    }
+    let mesh_val = cx.get(opts, "mesh").unwrap_or(Val::undefined());
+    let mesh_id = num_at(cx, mesh_val, "kit.draw mesh id")? as u32;
+    if mesh_id == 0 {
+        return Err(cx.error("hw: kit.draw needs a mesh id from hw.kit.mesh"));
+    }
+    let pos = opt_vec3(cx, opts, "pos")?.unwrap_or(v3(0.0, 0.0, 0.0));
+    let rot = opt_vec3(cx, opts, "rot")?.unwrap_or(v3(0.0, 0.0, 0.0));
+    let scale = opt_f32(cx, opts, "scale", 1.0)?;
+    if !(scale > 0.0 && scale <= 1000.0) {
+        return Err(cx.error("hw: kit.draw scale must be within 0..1000"));
+    }
+    let color_v = cx.get(opts, "color").unwrap_or(Val::undefined());
+    let color = if cx.array_len(color_v).is_none() {
+        None
+    } else {
+        match color_at(cx, color_v, "kit.draw color") {
+            Ok(c) => Some(c),
+            Err(e) => return Err(e),
+        }
+    };
+    let camera_v = cx.get(opts, "camera").unwrap_or(Val::undefined());
+    let camera_id = match camera_v.as_f64() {
+        Some(n) if n >= 1.0 => n as u32,
+        _ => 0,
+    };
+
+    let mut st = engine.state.lock().unwrap();
+    if !st.meshes.contains_key(&mesh_id) {
+        return Err(cx.error(&format!("hw: kit.draw on unknown mesh {mesh_id}")));
+    }
+    let cam = if camera_id != 0 {
+        if !st.cameras.contains_key(&camera_id) {
+            return Err(cx.error(&format!("hw: kit.draw on unknown camera {camera_id}")));
+        }
+        camera_id
+    } else {
+        match st.cameras.keys().next_back() {
+            Some(id) => *id,
+            None => return Err(cx.error("hw: kit.draw needs a camera (call hw.kit.camera first)")),
+        }
+    };
+    let Some(cv) = st.canvases.get_mut(&canvas_id) else {
+        return Err(cx.error(&format!("hw: kit.draw on unknown canvas {canvas_id}")));
+    };
+    cv.draws.push(Draw3 { mesh: mesh_id, camera: cam, pos, rot, scale, color });
+    Ok(Val::undefined())
+}
+
+// ---------------------------------------------------------------------------------------------
+// primitives: the shape math is JS (hw.kit.primitives in the prelude); this op only uploads the
+// triangles a scene hands it, so adding a shape costs zero Rust. Geometry goes through the same
+// mesh/material/draw path glb meshes use, which also means the analytic pixel self-check traces
+// these triangles exactly like it traces a glb primitive.
+// ---------------------------------------------------------------------------------------------
+fn all_nums<'a>(cx: &mut HostCtx<'a>, obj: Val<'a>, name: &str) -> Result<Vec<f64>, Val<'a>> {
+    let v = match cx.get(obj, name) {
+        Ok(v) => v,
+        Err(_) => return Err(cx.error(&format!("hw: geometry needs a \"{name}\" array"))),
+    };
+    let len = match cx.array_len(v) {
+        Some(len) => len,
+        None => return Err(cx.error(&format!("hw: geometry \"{name}\" must be an array of numbers"))),
+    };
+    let mut out = Vec::with_capacity(len);
+    for i in 0..len {
+        let item = match cx.get_index(v, i as u32) {
+            Ok(item) => item,
+            Err(_) => return Err(cx.error(&format!("hw: geometry {name}[{i}] is not readable"))),
+        };
+        out.push(num_at(cx, item, name)?);
+    }
+    Ok(out)
+}
+
+fn geometry_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let opts = args.get(0);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: geometry expects { pos, nrm, idx }"));
+    }
+    let pos = all_nums(cx, opts, "pos")?;
+    let nrm = all_nums(cx, opts, "nrm")?;
+    let idx = all_nums(cx, opts, "idx")?;
+    if pos.is_empty() || pos.len() % 3 != 0 {
+        return Err(cx.error(&format!(
+            "hw: geometry pos needs 3 numbers per vertex, got {}",
+            pos.len()
+        )));
+    }
+    let nverts = pos.len() / 3;
+    if nverts > 65535 {
+        return Err(cx.error(&format!("hw: geometry supports at most 65535 vertices, got {nverts}")));
+    }
+    if nrm.len() != pos.len() {
+        return Err(cx.error(&format!(
+            "hw: geometry nrm needs one normal per vertex ({} numbers), got {}",
+            pos.len(),
+            nrm.len()
+        )));
+    }
+    let uv_v = cx.get(opts, "uv").unwrap_or(Val::undefined());
+    let uv: Vec<f32> = if cx.type_of(uv_v) == "undefined" {
+        Vec::new()
+    } else {
+        let raw = all_nums(cx, opts, "uv")?;
+        if raw.len() != nverts * 2 {
+            return Err(cx.error(&format!(
+                "hw: geometry uv needs 2 numbers per vertex ({} numbers), got {}",
+                nverts * 2,
+                raw.len()
+            )));
+        }
+        raw.iter().map(|f| *f as f32).collect()
+    };
+    let uvbuf = upload_uv(&engine.gpu, &uv);
+    let indices: Vec<u32> = if idx.is_empty() {
+        (0..nverts as u32).collect()
+    } else {
+        if idx.len() % 3 != 0 {
+            return Err(cx.error(&format!("hw: geometry idx must be a multiple of 3, got {}", idx.len())));
+        }
+        idx.iter().map(|f| *f as u32).collect()
+    };
+    if let Some(bad) = indices.iter().find(|i| **i as usize >= nverts) {
+        return Err(cx.error(&format!("hw: geometry idx refers to vertex {bad}, geometry has {nverts}")));
+    }
+
+    let mut vdata: Vec<u8> = Vec::with_capacity(nverts * 24);
+    for v in 0..nverts {
+        for k in 0..3 {
+            vdata.extend_from_slice(&(pos[v * 3 + k] as f32).to_le_bytes());
+        }
+        for k in 0..3 {
+            vdata.extend_from_slice(&(nrm[v * 3 + k] as f32).to_le_bytes());
+        }
+    }
+    let mut idata: Vec<u8> = Vec::with_capacity(indices.len() * 2);
+    for i in &indices {
+        idata.extend_from_slice(&(*i as u16).to_le_bytes());
+    }
+    let tris: Vec<Tri3> = indices
+        .chunks_exact(3)
+        .map(|c| {
+            let mut p = [[0.0f32; 3]; 3];
+            let mut n = [[0.0f32; 3]; 3];
+            for (slot, vi) in c.iter().enumerate() {
+                for k in 0..3 {
+                    p[slot][k] = pos[*vi as usize * 3 + k] as f32;
+                    n[slot][k] = nrm[*vi as usize * 3 + k] as f32;
+                }
+            }
+            Tri3 { p, n }
+        })
+        .collect();
+
+    let gpu = &engine.gpu;
+    let vbuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("geometry"),
+        size: vdata.len() as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue.write_buffer(&vbuf, 0, &vdata);
+    let ibuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("geometry index"),
+        size: idata.len() as u64,
+        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue.write_buffer(&ibuf, 0, &idata);
+
+    let mut st = engine.state.lock().unwrap();
+    st.next_id += 1;
+    let id = st.next_id;
+    st.meshes.insert(
+        id,
+        Mesh {
+            shape: Shape::Gltf,
+            size: 1.0,
+            material: None,
+            vbuf,
+            ibuf,
+            index_count: indices.len() as u32,
+            index_format: wgpu::IndexFormat::Uint16,
+            tris,
+            uvbuf,
+            tex: None,
+        },
+    );
+    Ok(Val::num(id as f64))
+}
+
+// ---------------------------------------------------------------------------------------------
+// kit.texture: one PNG (or the built-in checker) resolved inside the stage3 root. The containment
+// rule is the glTF loader's: relative, no . or .. components, must stay under the stage3 root.
+// ---------------------------------------------------------------------------------------------
+const TEX_MAX_PX: u32 = 4096;
+
+fn resolve_png(rel: &str) -> Result<std::path::PathBuf, String> {
+    let rel = rel.trim();
+    if rel.is_empty() {
+        return Err("texture path is empty (expected something like assets/tex.png)".to_string());
+    }
+    let p = std::path::Path::new(rel);
+    for c in p.components() {
+        match c {
+            std::path::Component::Normal(_) => {}
+            std::path::Component::CurDir => {
+                return Err(format!("texture path {rel} must not contain . components"));
+            }
+            std::path::Component::ParentDir => {
+                return Err(format!("texture path {rel} escapes the stage3 root"));
+            }
+            _ => return Err(format!("texture path {rel} must be relative to the stage3 root")),
+        }
+    }
+    if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("png")) != Some(true) {
+        return Err(format!("texture path {rel} must end in .png"));
+    }
+    let root = std::path::Path::new(crate::glb::ROOT);
+    let canon = root.join(p).canonicalize().map_err(|e| format!("cannot read texture {rel}: {e}"))?;
+    let canon_root = root.canonicalize().map_err(|e| format!("stage3 root: {e}"))?;
+    if !canon.starts_with(&canon_root) {
+        return Err(format!("texture path {rel} escapes the stage3 root"));
+    }
+    Ok(canon)
+}
+
+/// The built-in checker: 64x64, 8px cells, two greys. Keeps kit.texture usable with no file.
+fn checker_rgba() -> (u32, u32, Vec<u8>) {
+    let (size, cell) = (64u32, 8u32);
+    let mut data = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let v: u8 = if ((x / cell) + (y / cell)) % 2 == 0 { 235 } else { 58 };
+            data.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    (size, size, data)
+}
+
+fn decode_png(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    dec.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = dec.read_info().map_err(|e| format!("texture {name}: {e}"))?;
+    let need = reader.output_buffer_size().ok_or_else(|| format!("texture {name}: no output buffer"))?;
+    let mut buf = vec![0u8; need];
+    let info = reader.next_frame(&mut buf).map_err(|e| format!("texture {name}: {e}"))?;
+    if info.bit_depth != png::BitDepth::Eight {
+        return Err(format!("texture {name}: only 8-bit PNGs are supported"));
+    }
+    let (w, h) = (info.width, info.height);
+    if w == 0 || h == 0 {
+        return Err(format!("texture {name}: empty image"));
+    }
+    if w > TEX_MAX_PX || h > TEX_MAX_PX {
+        return Err(format!("texture {name}: {w}x{h} is larger than the {TEX_MAX_PX}px limit"));
+    }
+    let px = &buf[..info.line_size * h as usize];
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => px.to_vec(),
+        png::ColorType::Rgb => px.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        png::ColorType::Grayscale => px.iter().flat_map(|v| [*v, *v, *v, 255]).collect(),
+        png::ColorType::GrayscaleAlpha => px.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        png::ColorType::Indexed => return Err(format!("texture {name}: palette PNGs are not supported")),
+    };
+    Ok((w, h, rgba))
+}
+
+fn upload_texture(gpu: &Gpu, w: u32, h: u32, data: &[u8], label: &str) -> (wgpu::Texture, wgpu::TextureView) {
+    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let row = w * 4;
+    let padded = row.div_ceil(256) * 256;
+    let mut rows: Vec<u8> = Vec::with_capacity((padded * h) as usize);
+    for y in 0..h {
+        let s = (y * row) as usize;
+        rows.extend_from_slice(&data[s..s + row as usize]);
+        rows.resize((y as usize + 1) * padded as usize, 0);
+    }
+    gpu.queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture: &tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &rows,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    (tex, view)
+}
+
+fn texture_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let spec = args.get(0);
+    let mut path = String::new();
+    match cx.type_of(spec) {
+        "string" => path = cx.text(spec).map(|t| t.into_owned()).unwrap_or_default().trim().to_string(),
+        "object" => {
+            if let Ok(v) = cx.get(spec, "path") {
+                path = cx.text(v).map(|t| t.into_owned()).unwrap_or_default().trim().to_string();
+            }
+        }
+        _ => {}
+    }
+    let (w, h, rgba, label) = if path.is_empty() {
+        let (w, h, d) = checker_rgba();
+        (w, h, d, "checker".to_string())
+    } else {
+        let full = match resolve_png(&path) {
+            Ok(p) => p,
+            Err(m) => return Err(cx.error(&format!("hw: {m}"))),
+        };
+        let bytes = match std::fs::read(&full) {
+            Ok(b) => b,
+            Err(e) => return Err(cx.error(&format!("hw: cannot read texture {path}: {e}"))),
+        };
+        let (w, h, d) = match decode_png(&bytes, &path) {
+            Ok(t) => t,
+            Err(m) => return Err(cx.error(&format!("hw: {m}"))),
+        };
+        (w, h, d, path.clone())
+    };
+    let needs = w as u64 * h as u64 * 4;
+    {
+        let st = engine.state.lock().unwrap();
+        if st.tex_bytes + needs > TEXTURE_CAP_BYTES {
+            return Err(cx.error(&format!(
+                "hw: texture_budget_exceeded: texture {label} needs {needs} bytes, job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+                st.tex_bytes
+            )));
+        }
+    }
+    let (tex, view) = upload_texture(&engine.gpu, w, h, &rgba, &format!("kit texture {label}"));
+    let sampler = engine.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("kit sampler"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+        ..Default::default()
+    });
+    let bind = engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("kit texture"),
+        layout: &engine.gpu.bgl_tex,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(&sampler) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+        ],
+    });
+    let mut st = engine.state.lock().unwrap();
+    st.tex_bytes += needs;
+    st.next_texture += 1;
+    let id = st.next_texture;
+    st.textures.insert(id, TexEntry { _tex: tex, _sampler: sampler, bind, w, h, label });
+    Ok(Val::num(id as f64))
+}
+
+// ---------------------------------------------------------------------------------------------
+// kit.light: one directional light plus an ambient floor, scene-wide. Plain state: the scene pushes
+// it once and may push an updated snapshot every frame (hw.kit.light(light) after a tween).
+// ---------------------------------------------------------------------------------------------
+fn light_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let opts = args.get(0);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: kit.light expects { dir, color, intensity, ambient }"));
+    }
+    let dir = match opt_vec3(cx, opts, "dir") {
+        Ok(d) => d.unwrap_or(LIGHT),
+        Err(e) => return Err(e),
+    };
+    if (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt() < 1e-6 {
+        return Err(cx.error("hw: kit.light dir must not be the zero vector"));
+    }
+    let color_v = cx.get(opts, "color").unwrap_or(Val::undefined());
+    let color = if cx.array_len(color_v).is_none() {
+        [1.0f32, 1.0, 1.0, 1.0]
+    } else {
+        match color_at(cx, color_v, "kit.light color") {
+            Ok(c) => c,
+            Err(e) => return Err(e),
+        }
+    };
+    let intensity = match opt_f32(cx, opts, "intensity", 1.0) {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+    };
+    if !(0.0..=8.0).contains(&intensity) {
+        return Err(cx.error("hw: kit.light intensity must be within 0..=8"));
+    }
+    let ambient = match opt_f32(cx, opts, "ambient", AMBIENT) {
+        Ok(v) => v,
+        Err(e) => return Err(e),
+    };
+    if !(0.0..=1.0).contains(&ambient) {
+        return Err(cx.error("hw: kit.light ambient must be within 0..=1"));
+    }
+    let light = Light { dir, rgb: [color[0], color[1], color[2]], intensity, ambient };
+    engine.state.lock().unwrap().light = light;
+    let out = cx.object();
+    let _ = cx.set(out, "dir", Val::num(dir[0] as f64));
+    let _ = cx.set(out, "intensity", Val::num(intensity as f64));
+    let _ = cx.set(out, "ambient", Val::num(ambient as f64));
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// postFX: per-canvas grading state. Setting it to FX_IDENTITY restores the single-pass path, which
+// is why scenes that never call it keep byte-identical output.
+// ---------------------------------------------------------------------------------------------
+fn post_fx_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let id = num_at(cx, args.get(0), "postFX canvas id")? as u32;
+    let opts = args.get(1);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: postFX expects (canvas, { vignette, brightness, contrast, saturation })"));
+    }
+    let fx = [
+        opt_f32(cx, opts, "vignette", 0.0)?,
+        opt_f32(cx, opts, "brightness", 1.0)?,
+        opt_f32(cx, opts, "contrast", 1.0)?,
+        opt_f32(cx, opts, "saturation", 1.0)?,
+    ];
+    if !(0.0..=1.0).contains(&fx[0]) {
+        return Err(cx.error("hw: postFX vignette must be within 0..=1"));
+    }
+    if !(0.0..=4.0).contains(&fx[1]) || !(0.0..=4.0).contains(&fx[2]) || !(0.0..=4.0).contains(&fx[3]) {
+        return Err(cx.error("hw: postFX brightness/contrast/saturation must be within 0..=4"));
+    }
+    {
+        let mut st = engine.state.lock().unwrap();
+        let Some(cv) = st.canvases.get_mut(&id) else {
+            return Err(cx.error(&format!("hw: postFX on unknown canvas {id}")));
+        };
+        cv.fx = fx;
+    }
+    let out = cx.object();
+    for (k, v) in [("vignette", fx[0]), ("brightness", fx[1]), ("contrast", fx[2]), ("saturation", fx[3])] {
+        let _ = cx.set(out, k, Val::num(v as f64));
+    }
+    Ok(out)
+}
+
+/// Allocate the offscreen scene texture + fx uniform + bind group the first time a canvas needs
+/// them. Canvases that never leave FX_IDENTITY never pay for these.
+fn ensure_fx(gpu: &Gpu, cv: &mut Canvas) {
+    if cv.fx_bind.is_some() {
+        return;
+    }
+    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("fx scene"),
+        size: wgpu::Extent3d { width: cv.w, height: cv.h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("fx"),
+        mag_filter: wgpu::FilterMode::Nearest,
+        min_filter: wgpu::FilterMode::Nearest,
+        ..Default::default()
+    });
+    let ubuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("fx uniform"),
+        size: FX_BYTES,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("fx"),
+        layout: &gpu.bgl_post,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(&sampler) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &ubuf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(FX_BYTES),
+                }),
+            },
+        ],
+    });
+    cv.fx_tex = Some(tex);
+    cv.fx_view = Some(view);
+    cv.fx_ubuf = Some(ubuf);
+    cv.fx_bind = Some(bind);
+}
+
+/// CPU mirror of fspost, used only to keep the analytic pixel self-check meaningful when a grading
+/// is active. Same order of operations as the WGSL.
+fn apply_fx(c: [f32; 4], x: u32, y: u32, w: u32, h: u32, fx: [f32; 4]) -> [f32; 4] {
+    if fx == FX_IDENTITY {
+        return c;
+    }
+    let mut rgb = [c[0] * fx[1], c[1] * fx[1], c[2] * fx[1]];
+    for v in rgb.iter_mut() {
+        *v = (*v - 0.5) * fx[2] + 0.5;
+    }
+    let lum = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    for v in rgb.iter_mut() {
+        *v = lum + (*v - lum) * fx[3];
+    }
+    let ux = (x as f32 + 0.5) / w as f32 - 0.5;
+    let uy = (y as f32 + 0.5) / h as f32 - 0.5;
+    let d = (ux * ux + uy * uy).sqrt() * 1.41421356;
+    let k = 1.0 - fx[0] * d * d;
+    [(rgb[0] * k).clamp(0.0, 1.0), (rgb[1] * k).clamp(0.0, 1.0), (rgb[2] * k).clamp(0.0, 1.0), c[3]]
+}
+
+// ---------------------------------------------------------------------------------------------
+// rendering
+// ---------------------------------------------------------------------------------------------
+struct FrameReport {
+    t: u32,
+    path: String,
+    bytes: u64,
+    ok: bool,
+    corner: [u8; 4],
+    center: [u8; 4],
+    expected: [u8; 4],
+}
+
+struct Hit {
+    t: f32,
+    n_local: V3,
+    /// true when the hit sits far enough inside a face that the pixel is unambiguous
+    interior: bool,
+}
+
+fn ray_cube(o: V3, d: V3) -> Option<Hit> {
+    let half = 0.5f32;
+    let mut tmin = f32::NEG_INFINITY;
+    let mut tmax = f32::INFINITY;
+    let mut axis = 0usize;
+    let mut sign = 1.0f32;
+    for i in 0..3 {
+        if d[i].abs() < 1e-8 {
+            if o[i].abs() > half {
+                return None;
+            }
+            continue;
+        }
+        let inv = 1.0 / d[i];
+        let ta = (-half - o[i]) * inv;
+        let tb = (half - o[i]) * inv;
+        let (tn, tf, s) = if ta < tb { (ta, tb, -1.0) } else { (tb, ta, 1.0) };
+        if tn > tmin {
+            tmin = tn;
+            axis = i;
+            sign = s;
+        }
+        if tf < tmax {
+            tmax = tf;
+        }
+    }
+    if tmin < 0.0 || tmax < tmin {
+        return None;
+    }
+    let mut p = v_add(o, v_scale(d, tmin));
+    p[axis] = sign * half;
+    let other: Vec<usize> = (0..3).filter(|i| *i != axis).collect();
+    let interior = p[other[0]].abs() < half * 0.97 && p[other[1]].abs() < half * 0.97;
+    let mut n = [0.0f32; 3];
+    n[axis] = sign;
+    Some(Hit { t: tmin, n_local: n, interior })
+}
+
+fn ray_plane(o: V3, d: V3) -> Option<Hit> {
+    if d[1].abs() < 1e-8 {
+        return None;
+    }
+    let t = -o[1] / d[1];
+    if t < 0.0 {
+        return None;
+    }
+    let x = o[0] + t * d[0];
+    let z = o[2] + t * d[2];
+    if x.abs() > 0.5 || z.abs() > 0.5 {
+        return None;
+    }
+    let interior = x.abs() < 0.5 * 0.97 && z.abs() < 0.5 * 0.97;
+    Some(Hit { t, n_local: [0.0, 1.0, 0.0], interior })
+}
+
+/// Nearest triangle hit along [o, d) in mesh-local space. The normal is the barycentric blend of the
+/// vertex normals — what the rasteriser interpolates at that same surface point — so a triangle
+/// interior reports the same shading the shader will produce.
+fn ray_mesh(tris: &[Tri3], o: V3, d: V3) -> Option<Hit> {
+    let mut best: Option<(f32, [f32; 3], f32)> = None;
+    for tr in tris {
+        let e1 = v_sub(tr.p[1], tr.p[0]);
+        let e2 = v_sub(tr.p[2], tr.p[0]);
+        let pv = v_cross(d, e2);
+        let det = v_dot(e1, pv);
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let inv = 1.0 / det;
+        let tv = v_sub(o, tr.p[0]);
+        let u = v_dot(tv, pv) * inv;
+        if !(0.0..=1.0).contains(&u) {
+            continue;
+        }
+        let qv = v_cross(tv, e1);
+        let v = v_dot(d, qv) * inv;
+        if v < 0.0 || u + v > 1.0 {
+            continue;
+        }
+        let t = v_dot(e2, qv) * inv;
+        if t <= 0.0 {
+            continue;
+        }
+        if let Some((bt, _, _)) = best {
+            if t >= bt {
+                continue;
+            }
+        }
+        let w = 1.0 - u - v;
+        let blended = v_add(v_add(v_scale(tr.n[0], w), v_scale(tr.n[1], u)), v_scale(tr.n[2], v));
+        let n = if v_dot(blended, blended) < 1e-12 {
+            v_norm(v_cross(e1, e2))
+        } else {
+            v_norm(blended)
+        };
+        best = Some((t, n, u.min(v).min(w)));
+    }
+    best.map(|(t, n_local, margin)| Hit { t, n_local, interior: margin > 0.02 })
+}
+
+/// The colour the pixel at the centre of the frame must have, computed analytically from the same
+/// draws the GPU is about to run: nearest surface along the camera's forward axis, lambert shading
+/// identical to fs3. Returns (colour, interior).
+fn expected_center(
+    draws: &[Draw3],
+    meshes: &BTreeMap<u32, Mesh>,
+    cameras: &BTreeMap<u32, Camera>,
+    clear: [f32; 4],
+    light: &Light,
+) -> ([f32; 4], bool, bool) {
+    let l = v_norm(light.dir);
+    // (distance along the ray, colour, face interior, texture sampled)
+    let mut best: Option<(f32, [f32; 4], bool, bool)> = None;
+    for d in draws {
+        let mesh = meshes.get(&d.mesh);
+        let cam = cameras.get(&d.camera);
+        let (Some(mesh), Some(cam)) = (mesh, cam) else { continue };
+        let s = d.scale * mesh.size;
+        if s <= 0.0 {
+            continue;
+        }
+        let r = rot_basis(d.rot);
+        let o_l = v_scale(rot_apply_t(&r, v_sub(cam.eye, d.pos)), 1.0 / s);
+        let d_l = v_scale(rot_apply_t(&r, cam.fwd), 1.0 / s);
+        let hit = match mesh.shape {
+            Shape::Cube => ray_cube(o_l, d_l),
+            Shape::Plane => ray_plane(o_l, d_l),
+            Shape::Gltf => ray_mesh(&mesh.tris, o_l, d_l),
+        };
+        let Some(hit) = hit else { continue };
+        let hit_local = v_add(o_l, v_scale(d_l, hit.t));
+        let hit_world = v_add(d.pos, v_scale(rot_apply(&r, hit_local), s));
+        let along = v_dot(v_sub(hit_world, cam.eye), cam.fwd);
+        if along <= 0.0 {
+            continue;
+        }
+        let take = match best {
+            Some((t0, _, _, _)) => along < t0,
+            None => true,
+        };
+        if !take {
+            continue;
+        }
+        let n_world = v_norm(rot_apply(&r, hit.n_local));
+        let base = d.color.or_else(|| mesh.material.map(|m| m.color)).unwrap_or([1.0, 1.0, 1.0, 1.0]);
+        let emissive = d.color.and(Some(0.0)).or_else(|| mesh.material.map(|m| m.emissive)).unwrap_or(0.0);
+        let lambert = v_dot(n_world, l).max(0.0);
+        let k = light.ambient + (1.0 - light.ambient) * lambert * light.intensity + emissive;
+        // a textured draw samples a filter PNG, which this analytic trace cannot reproduce, so the
+        // self-check falls back to coverage for that surface instead of an exact colour
+        let sampled = mesh.tex.is_some();
+        best = Some((
+            along,
+            [base[0] * light.rgb[0] * k, base[1] * light.rgb[1] * k, base[2] * light.rgb[2] * k, 1.0],
+            hit.interior,
+            sampled,
+        ));
+    }
+    match best {
+        Some((_, c, interior, sampled)) => (c, interior, sampled),
+        None => (clear, true, false),
+    }
+}
+
+fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, String> {
+    let mut st = engine.state.lock().unwrap();
+    let t = st.frame_no;
+    let State { canvases, meshes, cameras, light, textures, .. } = &mut *st;
+    let light = *light;
+    let Some(cv) = canvases.get_mut(&id) else {
+        return Err(format!("renderFramePng on unknown canvas {id}"));
+    };
+    let (w, h, padded) = (cv.w, cv.h, cv.padded);
+
+    // ---- postFX gate: a canvas still at FX_IDENTITY takes the original single-pass path ----
+    let fx = cv.fx;
+    let use_fx = fx != FX_IDENTITY;
+    if use_fx {
+        ensure_fx(&engine.gpu, cv);
+    }
+    let target_view = if use_fx { cv.fx_view.clone().unwrap() } else { cv.view.clone() };
+
+    // ---- 2D vertices (stage2 path) ----
+    let mut vertices: Vec<u8> = Vec::new();
+    for tri in &cv.tris {
+        for i in 0..3 {
+            let p = ndc(tri.verts[i * 2], tri.verts[i * 2 + 1], w, h);
+            for f in [p[0], p[1], tri.color[0], tri.color[1], tri.color[2], tri.color[3]] {
+                vertices.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+    }
+    let vertex_count = (cv.tris.len() * 3) as u32;
+    let need = vertices.len().max(24) as u64;
+    if cv.vbuf.is_none() || cv.vbuf_size < need {
+        if let Some(old) = cv.vbuf.take() {
+            old.destroy();
+        }
+        cv.vbuf = Some(engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vertices"),
+            size: need,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        cv.vbuf_size = need;
+    }
+    let vbuf = cv.vbuf.as_ref().unwrap();
+    if !vertices.is_empty() {
+        engine.gpu.queue.write_buffer(vbuf, 0, &vertices);
+    }
+
+    // ---- 3D kit draws: one uniform slot per draw, dynamic offset selects it ----
+    let draws: Vec<Draw3> = cv.draws.clone();
+    let slot = engine.gpu.slot_align as u64;
+    if !draws.is_empty() {
+        let want = slot * draws.len() as u64;
+        if cv.ubuf.is_none() || (cv.ubuf_slots as u64) < want {
+            if let Some(old) = cv.ubuf.take() {
+                old.destroy();
+            }
+            cv.ubuf = Some(engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("kit uniforms"),
+                size: want,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            cv.ubuf_slots = want as u32;
+            cv.ubind = Some(engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("kit uniforms"),
+                layout: &engine.gpu.bgl3,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: cv.ubuf.as_ref().unwrap(),
+                        offset: 0,
+                        size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                    }),
+                }],
+            }));
+        }
+        let ubuf = cv.ubuf.as_ref().unwrap();
+        for (i, d) in draws.iter().enumerate() {
+            let Some(mesh) = meshes.get(&d.mesh) else { continue };
+            let Some(cam) = cameras.get(&d.camera) else { continue };
+            let s = d.scale * mesh.size;
+            let model = m4_model(d.pos, d.rot, s);
+            let mvp = m4_mul(&cam.vp, &model);
+            let base = d.color.or_else(|| mesh.material.map(|m| m.color)).unwrap_or([1.0, 1.0, 1.0, 1.0]);
+            let emissive = d.color.and(Some(0.0)).or_else(|| mesh.material.map(|m| m.emissive)).unwrap_or(0.0);
+            let mut bytes = Vec::with_capacity(UNIFORM_BYTES as usize);
+            for f in m4_cols(&mvp).iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            for f in m4_cols(&model).iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            for f in [light.dir[0], light.dir[1], light.dir[2], light.ambient].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            for f in [light.rgb[0], light.rgb[1], light.rgb[2], light.intensity].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            for f in [base[0], base[1], base[2], emissive].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            engine.gpu.queue.write_buffer(ubuf, i as u64 * slot, &bytes);
+        }
+    }
+
+    let mut encoder = engine.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("frame"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: cv.clear[0] as f64,
+                        g: cv.clear[1] as f64,
+                        b: cv.clear[2] as f64,
+                        a: cv.clear[3] as f64,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &cv.depth_view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        if vertex_count > 0 {
+            pass.set_pipeline(&engine.gpu.pipeline2d);
+            pass.set_vertex_buffer(0, vbuf.slice(..));
+            pass.draw(0..vertex_count, 0..1);
+        }
+        if !draws.is_empty() {
+            if let Some(ubind) = cv.ubind.as_ref() {
+                // a draw whose material names a texture takes the textured pipeline (uv buffer +
+                // sampler in group 1); every other draw keeps the original pipeline untouched
+                let mut cur = 0u8;
+                for (i, d) in draws.iter().enumerate() {
+                    let Some(mesh) = meshes.get(&d.mesh) else { continue };
+                    let texed = mesh.tex.and_then(|t| textures.get(&t)).zip(mesh.uvbuf.as_ref());
+                    if let Some((tex, uvbuf)) = texed {
+                        if cur != 1 {
+                            pass.set_pipeline(&engine.gpu.pipeline3d_tex);
+                            cur = 1;
+                        }
+                        pass.set_bind_group(1, &tex.bind, &[]);
+                        pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                        pass.set_vertex_buffer(1, uvbuf.slice(..));
+                    } else {
+                        if cur != 2 {
+                            pass.set_pipeline(&engine.gpu.pipeline3d);
+                            cur = 2;
+                        }
+                        pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                    }
+                    pass.set_bind_group(0, ubind, &[(i as u32) * engine.gpu.slot_align]);
+                    pass.set_index_buffer(mesh.ibuf.slice(..), mesh.index_format);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                }
+            }
+        }
+    }
+    if use_fx {
+        let mut bytes = Vec::with_capacity(FX_BYTES as usize);
+        for f in fx.iter() {
+            bytes.extend_from_slice(&f.to_le_bytes());
+        }
+        engine.gpu.queue.write_buffer(cv.fx_ubuf.as_ref().unwrap(), 0, &bytes);
+        let bind = cv.fx_bind.clone().unwrap();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("postfx"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &cv.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&engine.gpu.pipeline_post);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: &cv.texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &cv.readback,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded as u32), rows_per_image: Some(h) },
+        },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    engine.gpu.queue.submit(Some(encoder.finish()));
+
+    let (tx, rx) = mpsc::channel();
+    cv.readback.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    engine
+        .gpu
+        .device
+        .poll(wgpu::PollType::Wait { submission_index: None, timeout: None })
+        .map_err(|e| format!("poll failed: {e}"))?;
+    rx.recv().map_err(|_| "map callback dropped".to_string())?.map_err(|e| format!("map failed: {e}"))?;
+
+    let unpadded = (w * 4) as usize;
+    let mut rgba = Vec::with_capacity(unpadded * h as usize);
+    {
+        let mapped = cv.readback.slice(..).get_mapped_range().map_err(|e| format!("mapped range: {e}"))?;
+        for row in 0..h as usize {
+            let start = row * padded;
+            rgba.extend_from_slice(&mapped[start..start + unpadded]);
+        }
+    }
+    cv.readback.unmap();
+
+    // ---- pixel self-check: background corner + centre surface ----
+    let clear = cv.clear;
+    let corner = pixel(&rgba, w, 0, 0);
+    let center = pixel(&rgba, w, w / 2, h / 2);
+    let (expected_f, interior, sampled) = if draws.is_empty() {
+        // stage2 path: the last triangle's flat colour covers the centre
+        (cv.tris.last().map(|t| t.color).unwrap_or(clear), true, false)
+    } else {
+        expected_center(&draws, meshes, cameras, clear, &light)
+    };
+    let on_clear = expected_f == clear;
+    // with a grading active the same grading is applied analytically before comparing, so the
+    // self-check still pins the rendered surface instead of just "something non-background"
+    let tol = if use_fx { 8.0 } else { 2.0 };
+    let clear_want = apply_fx(clear, w / 2, h / 2, w, h, fx);
+    let corner_want = apply_fx(clear, 0, 0, w, h, fx);
+    let center_ok = if sampled {
+        // textured surface: require coverage, not an exact colour
+        !matches(center, clear_want, tol)
+    } else if on_clear {
+        // the centre ray misses every draw: the centre must be pure background
+        matches(center, clear_want, tol)
+    } else if interior {
+        // unambiguous face interior: the centre must carry exactly the analytic surface colour
+        matches(center, apply_fx(expected_f, w / 2, h / 2, w, h, fx), if use_fx { 8.0 } else { 4.0 })
+    } else {
+        // ray lands within a few pixels of a face edge, where the pixel may belong to either face:
+        // require surface coverage instead of an exact colour
+        !matches(center, clear_want, tol)
+    };
+    let ok = matches(corner, corner_want, tol) && center_ok;
+
+    let path = engine.out_dir.join(frame_name(pattern, t));
+    let path_str = path.to_string_lossy().into_owned();
+    let bytes = encode_png(&path, w, h, &rgba)?;
+
+    cv.draws.clear(); // kit draws are per-frame
+    if !ok {
+        st.fails.push(t);
+    }
+    st.frame_no += 1;
+    Ok(FrameReport { t, path: path_str, bytes, ok, corner, center, expected: quantize(expected_f) })
+}
+
+fn frame_name(pattern: &str, t: u32) -> String {
+    let mut out = String::with_capacity(pattern.len() + 8);
+    let bytes = pattern.as_bytes();
+    let mut i = 0usize;
+    let mut substituted = false;
+    while i < bytes.len() {
+        if !substituted && bytes[i] == b'%' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'd' {
+                let width = if j == i + 1 { 0 } else { pattern[i + 1..j].parse::<usize>().unwrap_or(0) };
+                out.push_str(&format!("{:0width$}", t, width = width));
+                i = j + 1;
+                substituted = true;
+                continue;
+            }
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    if !substituted {
+        out.push_str(&format!("_{t:04}.png"));
+    }
+    match Path::new(&out).file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => format!("frame_{t:04}.png"),
+    }
+}
+
+fn encode_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<u64, String> {
+    let file = std::fs::File::create(path).map_err(|e| format!("create {}: {e}", path.display()))?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
+}
+
+fn ndc(x: f64, y: f64, w: u32, h: u32) -> [f32; 2] {
+    let nx = (x / w as f64) * 2.0 - 1.0;
+    let ny = 1.0 - (y / h as f64) * 2.0;
+    [nx as f32, ny as f32]
+}
+
+fn pixel(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 4] {
+    let i = ((y * w + x) * 4) as usize;
+    [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+}
+
+fn quantize(c: [f32; 4]) -> [u8; 4] {
+    [
+        (c[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (c[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (c[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (c[3].clamp(0.0, 1.0) * 255.0).round() as u8,
+    ]
+}
+
+fn matches(got: [u8; 4], expected: [f32; 4], tol: f64) -> bool {
+    let want = quantize(expected);
+    (0..4).all(|i| (got[i] as f64 - want[i] as f64).abs() <= tol)
+}
+
+pub struct ScriptReport {
+    pub rendered: u32,
+    pub fails: Vec<u32>,
+    pub log_lines: Vec<String>,
+    pub texture_bytes: u64,
+}
+
+/// Runs one session's code against the shared device. A fresh Runtime per job keeps sessions isolated.
+/// hw.loadGlb(path) — parse one .glb under the stage3 root, upload its primitives as engine meshes
+/// and hand the VM the node list (mesh id + translation + Euler rotation + baseColorFactor). The
+/// host knows nothing else about glTF: hw.kit.gltf builds the drawable nodes out of these entries
+/// with the existing material/draw ops.
+fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let path = match cx.text(args.get(0)) {
+        Some(t) => t.trim().to_string(),
+        None => return Err(cx.error("hw: kit.gltf path must be a string")),
+    };
+    let scene = match crate::glb::load(&path) {
+        Ok(scene) => scene,
+        Err(m) => return Err(cx.error(&format!("hw: {m}"))),
+    };
+
+    let mut st = engine.state.lock().unwrap();
+    let mut mesh_ids: Vec<u32> = Vec::with_capacity(scene.prims.len());
+    let mut prims: Vec<Val<'a>> = Vec::with_capacity(scene.prims.len());
+    for (pi, prim) in scene.prims.iter().enumerate() {
+        let nverts = prim.positions.len() / 3;
+        let idx_len = prim.indices.len();
+        if nverts == 0 || idx_len < 3 {
+            drop(st);
+            return Err(cx.error(&format!("hw: glb primitive {pi} has no triangles")));
+        }
+        let mut verts: Vec<f32> = Vec::with_capacity(nverts * 6);
+        for i in 0..nverts {
+            verts.extend_from_slice(&prim.positions[i * 3..i * 3 + 3]);
+            verts.extend_from_slice(&prim.normals[i * 3..i * 3 + 3]);
+        }
+        // index width follows the data: a u32 index buffer read as u16 would be garbage
+        let wide = prim.indices.iter().any(|i| *i > 0xFFFF);
+        let raw_idx: Vec<u8> = if wide {
+            prim.indices.iter().flat_map(|i| i.to_le_bytes()).collect()
+        } else {
+            prim.indices.iter().flat_map(|i| (*i as u16).to_le_bytes()).collect()
+        };
+        let vbuf = engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("glb vertices"),
+            size: verts.len() as u64 * 4,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        engine.gpu.queue.write_buffer(&vbuf, 0, &verts.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>());
+        let ibuf = engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("glb indices"),
+            size: raw_idx.len() as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        engine.gpu.queue.write_buffer(&ibuf, 0, &raw_idx);
+
+        let mut tris: Vec<Tri3> = Vec::with_capacity(idx_len / 3);
+        for c in prim.indices.chunks_exact(3) {
+            let p = |i: u32| {
+                let o = i as usize * 3;
+                [prim.positions[o], prim.positions[o + 1], prim.positions[o + 2]]
+            };
+            let n = |i: u32| {
+                let o = i as usize * 3;
+                [prim.normals[o], prim.normals[o + 1], prim.normals[o + 2]]
+            };
+            tris.push(Tri3 { p: [p(c[0]), p(c[1]), p(c[2])], n: [n(c[0]), n(c[1]), n(c[2])] });
+        }
+
+        st.next_mesh += 1;
+        let id = st.next_mesh;
+        st.meshes.insert(
+            id,
+            Mesh {
+                shape: Shape::Gltf,
+                size: 1.0,
+                material: None,
+                vbuf,
+                ibuf,
+                index_count: idx_len as u32,
+                index_format: if wide { wgpu::IndexFormat::Uint32 } else { wgpu::IndexFormat::Uint16 },
+                tris,
+                uvbuf: None,
+                tex: None,
+            },
+        );
+        mesh_ids.push(id);
+
+        let pv = cx.object();
+        let _ = cx.set(pv, "mesh", Val::num(id as f64));
+        let name = cx.string(&prim.name);
+        let _ = cx.set(pv, "name", name);
+        let _ = cx.set(pv, "vertices", Val::num(nverts as f64));
+        let _ = cx.set(pv, "triangles", Val::num((idx_len / 3) as f64));
+        prims.push(pv);
+    }
+
+    let mut nodes: Vec<Val<'a>> = Vec::with_capacity(scene.nodes.len());
+    for inst in scene.nodes.iter() {
+        let color = scene.prims[inst.prim].color;
+        let ov = cx.object();
+        let name = cx.string(&inst.name);
+        let _ = cx.set(ov, "name", name);
+        let _ = cx.set(ov, "mesh", Val::num(mesh_ids[inst.prim] as f64));
+        let pos = cx.array(&[Val::num(inst.pos[0] as f64), Val::num(inst.pos[1] as f64), Val::num(inst.pos[2] as f64)]);
+        let _ = cx.set(ov, "pos", pos);
+        let rot = cx.array(&[Val::num(inst.rot[0] as f64), Val::num(inst.rot[1] as f64), Val::num(inst.rot[2] as f64)]);
+        let _ = cx.set(ov, "rot", rot);
+        let scl = cx.array(&[
+            Val::num(inst.scale[0] as f64),
+            Val::num(inst.scale[1] as f64),
+            Val::num(inst.scale[2] as f64),
+        ]);
+        let _ = cx.set(ov, "scale", scl);
+        let col = cx.array(&[
+            Val::num(color[0] as f64),
+            Val::num(color[1] as f64),
+            Val::num(color[2] as f64),
+            Val::num(color[3] as f64),
+        ]);
+        let _ = cx.set(ov, "color", col);
+        nodes.push(ov);
+    }
+    drop(st);
+
+    let out = cx.object();
+    let path_val = cx.string(&scene.file);
+    let _ = cx.set(out, "path", path_val);
+    let _ = cx.set(out, "bytes", Val::num(scene.bytes as f64));
+    let generator = scene.generator.clone().unwrap_or_default();
+    let gen_val = cx.string(&generator);
+    let _ = cx.set(out, "generator", gen_val);
+    let parr = cx.array(&prims);
+    let _ = cx.set(out, "prims", parr);
+    let narr = cx.array(&nodes);
+    let _ = cx.set(out, "nodes", narr);
+    Ok(out)
+}
+
+pub fn run_script(engine: &Arc<Engine>, code: &str) -> Result<ScriptReport, String> {
+    let runtime = Runtime::make().extension(Hw { engine: engine.clone() });
+    // the kit prelude goes in front of the scene so hw.kit.* exists before the scene runs
+    let program_text = format!("{PRELUDE}\n{code}");
+    let program = runtime.program(&program_text, &ProgramOptions::new());
+    let outcome = program.run().map_err(|interrupted| format!("psychoscript interrupted: {interrupted:?}"))?;
+    let log_lines: Vec<String> = outcome.log_lines().iter().map(|l| l.to_string()).collect();
+    if let Err(diagnostic) = &outcome.result {
+        return Err(format!("psychoscript failed: {diagnostic:?}"));
+    }
+    let st = engine.state.lock().unwrap();
+    Ok(ScriptReport { rendered: st.frame_no, fails: st.fails.clone(), log_lines, texture_bytes: st.tex_bytes })
+}
+
+pub fn encode_mp4(out: &Path, fps: u32) -> Result<(u64, String), String> {
+    let pattern = out.join("frame_%04d.png");
+    let mp4 = out.join("anim.mp4");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-framerate",
+            &fps.to_string(),
+            "-i",
+            &pattern.to_string_lossy(),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "18",
+            "-y",
+            &mp4.to_string_lossy(),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(|e| format!("ffmpeg spawn failed: {e}"))?;
+    if !status.status.success() {
+        let err = String::from_utf8_lossy(&status.stderr);
+        let tail: String = err.lines().rev().take(4).collect::<Vec<_>>().join(" | ");
+        return Err(format!("ffmpeg exited with {} ({tail})", status.status));
+    }
+    Ok((std::fs::metadata(&mp4).map(|m| m.len()).unwrap_or(0), mp4.to_string_lossy().into_owned()))
+}
+
+pub fn probe_mp4(mp4: &str) -> Result<(u64, String), String> {
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-count_frames",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=nb_read_frames,r_frame_rate",
+            "-of",
+            "csv=p=0",
+            mp4,
+        ])
+        .output()
+        .map_err(|e| format!("ffprobe spawn failed: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("ffprobe failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let mut fps = String::from("?");
+    let mut frames: u64 = 0;
+    for part in text.split(',').map(|p| p.trim()) {
+        if part.contains('/') {
+            fps = part.to_string();
+        } else if let Ok(n) = part.parse::<u64>() {
+            frames = n;
+        }
+    }
+    Ok((frames, fps))
+}

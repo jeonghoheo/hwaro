@@ -1,0 +1,21 @@
+# Rust build output
+target/
+
+# hwarod runtime state (unix socket, daemon log, job/session stores)
+run/
+sessions/
+state/
+
+# rendered artifacts: MP4, PNG frame sequences, result.json
+artifacts/
+
+# node deps for the tear contract suite (tear/package-lock.json is kept)
+node_modules/
+
+# scratch renders from stage0 / stage1 demos
+out/
+out*/
+
+# macOS
+.DS_Store
+*.log

@@ -1,0 +1,11 @@
+{
+  "name": "hwaro-tear-contract",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "contract": "node run.mjs"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.3.0"
+  }
+}
