@@ -43,16 +43,39 @@ export function frameMd5s(dir) {
   return out;
 }
 
+// A second hwarod process on a root/sock the caller picks, run until it exits (used by the
+// concurrency contract to observe a refusal): { code, signal, output } where output merges stdout
+// and stderr, so the "SOCKET IN USE" / "ROOT IN USE" line is in it.
+export async function runDaemonOnce({ root, sock, timeoutMs = 30000 }) {
+  const proc = spawn(HWAROD, ["daemon", "--root", root, "--sock", sock], { stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  proc.stdout.on("data", (d) => (output += d.toString()));
+  proc.stderr.on("data", (d) => (output += d.toString()));
+  const code = await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      resolve("timeout");
+    }, timeoutMs);
+    proc.once("exit", (c, s) => {
+      clearTimeout(timer);
+      resolve(s ?? c);
+    });
+  });
+  return { code, output };
+}
+
 export class Daemon {
-  constructor(label) {
+  constructor(label, opts = {}) {
     this.label = label ?? "hwaro";
-    this.root = fs.mkdtempSync(path.join(os.tmpdir(), "hwaro-tear-"));
-    this.sock = path.join(this.root, "hwaro.sock");
+    this.root = opts.root ?? fs.mkdtempSync(path.join(os.tmpdir(), "hwaro-tear-"));
+    this.sock = opts.sock ?? path.join(this.root, "hwaro.sock");
     this.proc = null;
     this.conn = null;
     this.buf = "";
     this.pending = [];
     this.stderr = "";
+    // set when the caller kills this process itself (the concurrency contract revokes a lock holder)
+    this.dead = false;
   }
 
   async start() {
@@ -160,7 +183,7 @@ export class Daemon {
 
   async stop() {
     try {
-      if (this.conn) await this.call({ op: "shutdown" });
+      if (this.conn && !this.dead) await this.call({ op: "shutdown" });
     } catch {
       /* ignore */
     }

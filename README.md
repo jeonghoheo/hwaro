@@ -38,7 +38,7 @@ Stage 0–3 통과(2026-12-13, 각 단계 검수 기록 있음). **설계 §5 �
 | 2 | 웜 데몬·잡 큐·복구·MCP | 통과 | 왕복 95–146ms, `kill -9` 복구 1.57s, smoke 17 PASS |
 | 3 | **에이전트가 kit만으로 씬 완성** | 통과 | raw op 0건, 120프레임 62,990B, 픽셀 자체검증 |
 
-Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 스위트 6종.
+Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG, **밉·sRGB·detail 옵트인**) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 7종(2데몬 동시성 포함) · **회귀 baseline**(`regress.sh`, 4씬 PNG md5 고정).
 
 ## 빠른 시작
 
@@ -50,7 +50,9 @@ bash smoke.sh           # kit 씬 → 120프레임 MP4 → 픽셀 검사      �
 bash smoke_gltf.sh      # .glb 로드 → 커버리지 → 2회 렌더 md5 일치 → GLTF SMOKE OK
 bash smoke_postfx.sh    # 2패스 FX: 비네트·채도·밝기 수치 검사     → POSTFX SMOKE OK
 bash smoke_texlight.sh  # 텍스처·조명 on/off 밝기 차, 경로 탈출 거부 → TEXLIGHT SMOKE OK
-bash tear/run.sh        # 계약 6종(순서·결정론·파라미터·취소·스냅샷) → TEAR CONTRACT OK (6)
+bash smoke_multitex.sh  # 밉·sRGB·detail 조합 픽셀 검사            → MULTITEX SMOKE OK
+bash tear/run.sh        # 계약 7종(순서·결정론·파라미터·취소·스냅샷·동시성) → TEAR CONTRACT OK (7)
+bash regress.sh         # 4씬 PNG md5 회귀 게이트(baseline 대조)  → BASELINE OK (4)
 ```
 
 산출물은 `stage3/artifacts/<job>/`(MP4·PNG·`result.json`), 스모크별로는 `artifacts/gltf|postfx|texlight/`에 보존된다. 스모크는 자기 디렉터리만 정리한다.
@@ -112,7 +114,7 @@ for (let t = 0; t < hw.frames(); t++) {
 - **스냅샷은 데이터 전용**: 살아있는 VM 토큰·GPU 핸들은 저장하지 않는다. 세션 = 코드 + 시드 + 파라미터 → 재생·롤백 가능.
 - **자원 중재**: 동시 렌더 1, 텍스처 예산 64MiB, 초과 잡은 명시적 `texture_budget_exceeded`로 거부.
 - **취소**: 대기 잡은 즉시, 실행 중 잡은 프레임 경계에서. 부분 산출물은 남기지 않는다(`artifacts_removed` 로그).
-- **검증은 tear**: `hwarod`를 자식 프로세스로 띄워 계약 6종을 반복 실행(`RUNS=n`). 반복 실행이 실제로 cancel 경합(TOCTOU)을 잡아내 수정으로 이어졌다 — `docs/research/tear/07-contract-suite.md`
+- **검증은 tear**: `hwarod`를 자식 프로세스로 띄워 계약 7종을 반복 실행(`RUNS=n`). 반복 실행이 실제로 cancel 경합(TOCTOU)을 잡아내 수정으로 이어졌다 — `docs/research/tear/07-contract-suite.md`
 
 ## 저장소 구조
 
@@ -133,9 +135,10 @@ for (let t = 0; t < hw.frames(); t++) {
 
 ## 알려진 한계 / 미검증
 
-- 텍스처는 단일 PNG·mip 미생성·sRGB 미구현. 큐브맵·다중 텍스처 미지원.
+- 텍스처: 메시당 base 1장 + 선택적 `detail` 1장(uv×2 repeat). 밉·sRGB는 **옵트인**(`{mip:true}` / `{srgb:true}`, 조합 가능). 큐브맵·텍스처 배열·압축 포맷(KTX2/Basis) 미지원.
 - glTF는 `.glb` 부분집합만: 텍스처·스킨·애니메이션·모프·카메라·extensions 거부.
-- 2데몬 동시성 미검증(단일 데몬 전제). 기존 씬의 **절대 바이트 불변**은 사전 baseline이 없어 미확인(무효과 시 원본 단일패스 경로를 타는 구조로만 보장).
+- 2데몬: 같은 root·소켓은 기동 시 명시적으로 거부(`ROOT IN USE` / `SOCKET IN USE`, exit 2)하고, 다른 root+sock 2데몬 병행은 계약으로 md5 일치까지 검증(2026-12-14). 프로세스당 동시 렌더는 1.
+- 회귀: 기존 4씬 PNG md5는 `stage3/baseline/manifest.json`에 고정, `bash stage3/regress.sh` → `BASELINE OK (4)`. MP4 md5는 같은 머신·ffmpeg 빌드에서만 게이트(다르면 경고).
 - Rune `ui outline` 결과 카드: 위젯 카탈로그에 이미지·비디오가 없어 **경로+통계 카드**로 강등 확정 — `docs/research/rune-ui-outline.md`
 
 ## 문서

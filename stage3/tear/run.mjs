@@ -1,5 +1,5 @@
 // Node driver for the same contracts the tear suite runs (contract/*.tear.ts).
-// Usage: node run.mjs [name ...]   (no args = all six)
+// Usage: node run.mjs [name ...]   (no args = all seven)
 import { CONTRACTS } from "./lib/contracts.mjs";
 
 const only = process.argv.slice(2);

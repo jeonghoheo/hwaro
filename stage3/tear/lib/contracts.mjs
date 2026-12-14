@@ -1,7 +1,9 @@
-// The six deterministic contracts of design §9, expressed as plain functions so the tear suite
+// The seven deterministic contracts of design §9, expressed as plain functions so the tear suite
 // (contract/*.tear.ts) and the node driver (run.mjs) exercise exactly the same code.
 import fs from "node:fs";
-import { Daemon, HWAROD, frameMd5s } from "./daemon.mjs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { Daemon, HWAROD, frameMd5s, runDaemonOnce } from "./daemon.mjs";
 
 const SCRIPT = fs.readFileSync(new URL("../scenes/contract.js", import.meta.url), "utf8");
 const SMALL = { width: 96, height: 72, frames: 3, fps: 24 };
@@ -229,4 +231,73 @@ export async function snapshot() {
   }
 }
 
-export const CONTRACTS = { determinism, warmCold, ordering, params, cancel, snapshot };
+/** Design §9 (g): two daemons. A live socket and an in-use root are refused (no unlink), a dead
+ *  socket/dead pid is reclaimed, and two daemons on different roots+socks render the same bytes as
+ *  a serial reference. */
+export async function concurrency() {
+  const errs = [];
+  const detail = {};
+  const line = (out, re) => (out.split("\n").find((l) => re.test(l)) ?? "").trim();
+
+  const d1 = await new Daemon("concurrency-a").start();
+  const secondSock = path.join(d1.root, "run", "second.sock");
+  let revived;
+  let d2;
+  let ref;
+  try {
+    // C1 — same live socket: refuse, and leave the first daemon reachable
+    const second = await runDaemonOnce({ root: d1.root, sock: d1.sock });
+    detail.socket_in_use = { exit: second.code, log: line(second.output, /SOCKET IN USE/) };
+    if (!(typeof second.code === "number" && second.code !== 0)) errs.push("second daemon on a live socket did not exit non-zero: " + second.code);
+    if (!/SOCKET IN USE/.test(second.output)) errs.push("no SOCKET IN USE in the second daemon's log: " + second.output.slice(0, 300));
+    const pong = await d1.call({ op: "ping" });
+    if (!pong.ok) errs.push("first daemon stopped answering ping after the refused start");
+    const after = await d1.render({ script: SCRIPT, seed: 20261214, params: SMALL });
+    detail.first_daemon = { ping_pid: pong.pid, render: after.status, frames: after.frames.length };
+    if (!after.ok) errs.push("first daemon could not render after the refused start: " + after.status);
+
+    // C2 — same root, different socket: root lock refuses the second daemon
+    const dup = await runDaemonOnce({ root: d1.root, sock: secondSock });
+    detail.root_in_use = { exit: dup.code, log: line(dup.output, /ROOT IN USE/) };
+    if (!(typeof dup.code === "number" && dup.code !== 0)) errs.push("second daemon on a used root did not exit non-zero: " + dup.code);
+    if (!/ROOT IN USE/.test(dup.output)) errs.push("no ROOT IN USE in the duplicate-root log: " + dup.output.slice(0, 300));
+
+    // mcp is a client, not a daemon: it never takes the root lock (auto-spawn path must stay open)
+    const mcp = spawnSync(HWAROD, ["mcp", "--root", d1.root, "--print-config"], { encoding: "utf8", timeout: 30000 });
+    detail.mcp_print_config = { status: mcp.status, stdout_bytes: (mcp.stdout ?? "").length };
+    if (mcp.status !== 0) errs.push("mcp --print-config failed under a locked root: status=" + mcp.status + " " + String(mcp.stderr ?? "").slice(0, 200));
+
+    // dead pid is reclaimed: kill -9 the lock holder, then the same root must boot again
+    d1.proc.kill("SIGKILL");
+    d1.dead = true;
+    await d1.sleep(200);
+    revived = await new Daemon("concurrency-revived", { root: d1.root, sock: secondSock }).start();
+    detail.root_reclaimed = { started: true, sock: revived.sock };
+
+    // C3 — different roots + different socks, rendering at the same time
+    d2 = await new Daemon("concurrency-b").start();
+    const params = { ...SMALL, frames: 4 };
+    const [ra, rb] = await Promise.all([
+      revived.render({ script: SCRIPT, seed: 31337, params }),
+      d2.render({ script: SCRIPT, seed: 31337, params }),
+    ]);
+    ref = await new Daemon("concurrency-ref").start();
+    const serial = await ref.render({ script: SCRIPT, seed: 31337, params });
+    const md5 = (r) => r.frames.map((f) => f.md5).join(",");
+    detail.parallel = { a: ra.status, b: rb.status, a_md5: ra.frames.map((f) => f.md5), b_md5: rb.frames.map((f) => f.md5), serial_md5: serial.frames.map((f) => f.md5) };
+    if (!ra.ok || !rb.ok) errs.push("parallel render failed: " + ra.status + "/" + rb.status);
+    if (!serial.ok) errs.push("serial reference render failed: " + serial.status);
+    if (ra.frames.length !== params.frames || rb.frames.length !== params.frames) errs.push("parallel frame counts " + ra.frames.length + "/" + rb.frames.length + " != " + params.frames);
+    if (md5(ra) !== md5(rb)) errs.push("two parallel daemons differ for the same script+seed");
+    if (md5(ra) !== md5(serial)) errs.push("parallel md5 differs from the serial reference");
+    if (md5(rb) !== md5(serial)) errs.push("parallel md5 (daemon b) differs from the serial reference");
+    return { name: "concurrency", ok: errs.length === 0, errs, detail };
+  } finally {
+    if (ref) await ref.cleanup();
+    if (d2) await d2.cleanup();
+    if (revived) await revived.cleanup();
+    await d1.cleanup();
+  }
+}
+
+export const CONTRACTS = { determinism, warmCold, ordering, params, cancel, snapshot, concurrency };

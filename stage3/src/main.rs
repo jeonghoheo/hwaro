@@ -12,7 +12,8 @@ mod store;
 use engine::{Engine, Gpu, Progress};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Write};
+use std::fs::OpenOptions;
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,6 +95,65 @@ fn main() {
     }
 }
 
+/// True when a process with that pid exists and we may signal it (kill -0 succeeds).
+fn pid_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn read_pid(path: &Path) -> Option<u32> {
+    std::fs::read_to_string(path).ok()?.trim().parse::<u32>().ok()
+}
+
+/// One daemon per root: pid journal at root/run/hwaro.lock. Only `hwarod daemon` takes it — `mcp`
+/// never does, so the MCP auto-spawn path still starts the daemon that owns the lock.
+/// A pid that no longer answers `kill -0` is stale and is reclaimed (same rule as a dead socket).
+fn acquire_root_lock(root: &Path) -> PathBuf {
+    let run_dir = root.join("run");
+    if let Err(e) = std::fs::create_dir_all(&run_dir) {
+        log(format!("LOCK DIR FAIL {}: {e}", run_dir.display()));
+        std::process::exit(1);
+    }
+    let lock = run_dir.join("hwaro.lock");
+    let body = format!("{}\n", std::process::id());
+    // O_EXCL create, not read-then-write: two daemons racing on the same root must not both win.
+    // The loser sees AlreadyExists, checks whether the holder is alive, and gives up.
+    for attempt in 0..2 {
+        match OpenOptions::new().write(true).create_new(true).open(&lock) {
+            Ok(mut f) => {
+                let _ = f.write_all(body.as_bytes());
+                return lock;
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                match read_pid(&lock) {
+                    Some(pid) if pid_alive(pid) => {
+                        log(format!("ROOT IN USE {} (pid={pid}) — refusing to start", root.display()));
+                        std::process::exit(2);
+                    }
+                    Some(pid) => log(format!("stale root lock removed: {} (pid={pid} gone)", lock.display())),
+                    None => log(format!("stale root lock removed: {} (unreadable pid)", lock.display())),
+                }
+                let _ = std::fs::remove_file(&lock);
+                if attempt == 1 {
+                    log(format!("LOCK CONTENDED {} — refusing to start", lock.display()));
+                    std::process::exit(2);
+                }
+            }
+            Err(e) => {
+                log(format!("LOCK WRITE FAIL {}: {e}", lock.display()));
+                std::process::exit(1);
+            }
+        }
+    }
+    log(format!("LOCK FAIL {} — refusing to start", lock.display()));
+    std::process::exit(2);
+}
+
 fn run_daemon(root: PathBuf, sock: Option<PathBuf>) -> ! {
     let _ = t0();
     let sock = sock.unwrap_or_else(|| root.join("run/hwaro.sock"));
@@ -101,10 +161,26 @@ fn run_daemon(root: PathBuf, sock: Option<PathBuf>) -> ! {
         eprintln!("cannot create socket dir: {e}");
         std::process::exit(1);
     }
+    // A socket file alone proves nothing: it is stale only if nobody answers on it. Probing first
+    // means a live daemon's socket is never unlinked out from under it (design §9 C1).
     if sock.exists() {
-        let _ = std::fs::remove_file(&sock);
-        log(format!("stale socket removed: {}", sock.display()));
+        match UnixStream::connect(&sock) {
+            Ok(_) => {
+                let pid = read_pid(&root.join("run/hwaro.lock"));
+                log(format!(
+                    "SOCKET IN USE {} (pid={}) — refusing to start",
+                    sock.display(),
+                    pid.map(|p| p.to_string()).unwrap_or_else(|| "unknown".to_string())
+                ));
+                std::process::exit(2);
+            }
+            Err(_) => {
+                let _ = std::fs::remove_file(&sock);
+                log(format!("stale socket removed: {}", sock.display()));
+            }
+        }
     }
+    let _ = acquire_root_lock(&root);
     log(format!("root={} sock={} pid={}", root.display(), sock.display(), std::process::id()));
 
     let t_gpu = Instant::now();
@@ -580,6 +656,7 @@ fn handle_conn(app: Arc<App>, stream: UnixStream) {
         reply(&mut writer, res);
         if shutdown {
             log("SHUTDOWN acknowledged — exiting");
+            let _ = std::fs::remove_file(app.root.join("run/hwaro.lock"));
             let _ = writer.flush();
             std::process::exit(0);
         }
