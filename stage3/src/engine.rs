@@ -1530,16 +1530,26 @@ impl Gpu {
     }
 }
 
+/// An animated glb registered by load_glb_op: sampled node poses map prims back to uploaded meshes
+/// and textures (the scene keeps the parsed animations and node hierarchy).
+struct GltfAsset {
+    scene: crate::glb::Scene,
+    mesh_ids: Vec<u32>,
+    tex_ids: Vec<u32>,
+}
+
 #[derive(Default)]
 struct State {
     canvases: BTreeMap<u32, Canvas>,
     cameras: BTreeMap<u32, Camera>,
     meshes: BTreeMap<u32, Mesh>,
     textures: BTreeMap<u32, TexEntry>,
+    gltf_assets: BTreeMap<u32, GltfAsset>,
     next_id: u32,
     next_camera: u32,
     next_mesh: u32,
     next_texture: u32,
+    next_gltf: u32,
     light: Light,
     frame_no: u32,
     fails: Vec<u32>,
@@ -1886,32 +1896,48 @@ const hw = {
       return __hw.material(m);
     },
     // gltf(path): read one .glb relative to the stage3 root, register its primitives as meshes and
-    // return one entry per drawable node. The host bakes the node scale into the geometry and hands
-    // back the node's translation as `pos` and its rotation as Euler angles in the engine's
-    // Ry*Rx*Rz order, so a scene can add its own spin on top. Material comes from the file's
-    // baseColorFactor and is applied with the existing material op — no new drawing surface.
+    // return one entry per drawable node. Static files keep the old baked-scale flattening and
+    // pose(t) returns the same nodes array with no host call. Files with animations preserve the
+    // node hierarchy and pose(t, animation?) samples animation TRS channels via __hw.gltfPose.
+    // Material comes from the file's material (baseColorFactor + baseColorTexture) and is applied
+    // once per mesh with the existing material op.
     gltf: function (path) {
       const o = typeof path === "string" ? { path: path } : (path || {});
       const model = __hw.loadGlb(o.path || "");
       const nodes = [];
       for (let i = 0; i < model.nodes.length; i++) {
         const n = model.nodes[i];
-        __hw.material({ mesh: n.mesh, color: n.color, emissive: 0 });
+        __hw.material({ mesh: n.mesh, color: n.color, emissive: 0, texture: n.texture || undefined });
         nodes.push({
           name: n.name,
           mesh: n.mesh,
           pos: n.pos,
           rot: n.rot,
-          scale: 1,
-          color: n.color
+          scale: typeof n.scale === "number" ? n.scale : 1,
+          color: n.color,
+          texture: n.texture || 0
         });
       }
+      const rawAnims = model.animations || [];
+      const anims = [];
+      for (let i = 0; i < rawAnims.length; i++) {
+        anims.push({ name: rawAnims[i].name, duration: rawAnims[i].duration });
+      }
+      const animated = rawAnims.length > 0;
+      const handle = animated ? model.handle : 0;
+      const pose = function (time, animation) {
+        if (!animated) { return nodes; }
+        return __hw.gltfPose(handle, time, animation);
+      };
       return {
         path: model.path,
         bytes: model.bytes,
         generator: model.generator,
         prims: model.prims,
-        nodes: nodes
+        nodes: nodes,
+        animations: anims,
+        duration: model.duration || 0,
+        pose: pose
       };
     },
     draw: function (canvas, opts) {
@@ -1952,6 +1978,7 @@ impl Extension for Hw {
         let k3 = self.engine.clone();
         let k4 = self.engine.clone();
         let g1 = self.engine.clone();
+        let gpose = self.engine.clone();
         let geo = self.engine.clone();
         let fxop = self.engine.clone();
         let texop = self.engine.clone();
@@ -1971,6 +1998,7 @@ impl Extension for Hw {
                     ("material".into(), HostFunction::direct(move |cx, args| material_op(cx, args, &k3)).into()),
                     ("draw".into(), HostFunction::direct(move |cx, args| draw_op(cx, args, &k4)).into()),
                     ("loadGlb".into(), HostFunction::direct(move |cx, args| load_glb_op(cx, args, &g1)).into()),
+                    ("gltfPose".into(), HostFunction::direct(move |cx, args| gltf_pose_op(cx, args, &gpose)).into()),
                     ("geometry".into(), HostFunction::direct(move |cx, args| geometry_op(cx, args, &geo)).into()),
                     ("postFX".into(), HostFunction::direct(move |cx, args| post_fx_op(cx, args, &fxop)).into()),
                     ("texture".into(), HostFunction::direct(move |cx, args| texture_op(cx, args, &texop)).into()),
@@ -4573,7 +4601,142 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         Err(m) => return Err(cx.error(&format!("hw: {m}"))),
     };
 
+    // validate every primitive before touching engine state, so a bad file leaves nothing behind
+    for (pi, prim) in scene.prims.iter().enumerate() {
+        let nverts = prim.positions.len() / 3;
+        let idx_len = prim.indices.len();
+        if nverts == 0 || idx_len < 3 {
+            return Err(cx.error(&format!("hw: glb primitive {pi} has no triangles")));
+        }
+        if let Some(uv) = &prim.uv {
+            if uv.len() != nverts * 2 {
+                return Err(cx.error(&format!(
+                    "hw: glb primitive {pi} has {} uv values, expected {}",
+                    uv.len(),
+                    nverts * 2
+                )));
+            }
+        }
+    }
+
+    // Resolve each distinct (image index, sampler) once: decode the embedded PNGs up front (no
+    // state is mutated if decoding fails) and remember which slot every primitive maps to.
+    struct PendingTex {
+        label: String,
+        sampler: crate::glb::SamplerSpec,
+        w: u32,
+        h: u32,
+        rgba: Vec<u8>,
+        levels: u32,
+        needs: u64,
+    }
+    let mut pending: Vec<PendingTex> = Vec::new();
+    let mut uniq: Vec<(usize, crate::glb::SamplerSpec, usize)> = Vec::new();
+    let mut prim_tex_slot: Vec<Option<usize>> = Vec::with_capacity(scene.prims.len());
+    for prim in scene.prims.iter() {
+        let Some(tu) = prim.texture.as_ref() else {
+            prim_tex_slot.push(None);
+            continue;
+        };
+        if let Some((_, _, slot)) = uniq.iter().find(|(im, sp, _)| *im == tu.image && *sp == tu.sampler) {
+            prim_tex_slot.push(Some(*slot));
+            continue;
+        }
+        let Some(img) = scene.images.get(tu.image) else {
+            return Err(cx.error(&format!(
+                "hw: glb {} texture refers to missing image {}",
+                scene.file, tu.image
+            )));
+        };
+        let label = format!("{}#image{}", scene.file, tu.image);
+        let (w, h, rgba) = match decode_png(&img.bytes, &label) {
+            Ok(t) => t,
+            Err(m) => return Err(cx.error(&format!("hw: {m}"))),
+        };
+        let mip = tu.sampler.min.mipmap_filter().is_some();
+        let levels = if mip { mip_levels_for(w, h) } else { 1 };
+        let needs = mip_chain_bytes(w, h, levels);
+        let slot = pending.len();
+        pending.push(PendingTex { label, sampler: tu.sampler, w, h, rgba, levels, needs });
+        uniq.push((tu.image, tu.sampler, slot));
+        prim_tex_slot.push(Some(slot));
+    }
+    let total_needs: u64 = pending.iter().map(|p| p.needs).sum();
+
     let mut st = engine.state.lock().unwrap();
+    if st.tex_bytes + total_needs > TEXTURE_CAP_BYTES {
+        let held = st.tex_bytes;
+        let n = pending.len();
+        drop(st);
+        return Err(cx.error(&format!(
+            "hw: texture_budget_exceeded: glb {} needs {total_needs} bytes for {n} texture(s), job already holds {held} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+            scene.file
+        )));
+    }
+    let mut tex_ids: Vec<u32> = Vec::with_capacity(pending.len());
+    for p in pending.iter() {
+        let (tex, view) = upload_texture(
+            &engine.gpu,
+            p.w,
+            p.h,
+            &p.rgba,
+            &format!("kit texture {}", p.label),
+            p.levels > 1,
+            true,
+        );
+        let sampler = engine.gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("gltf sampler"),
+            address_mode_u: match p.sampler.wrap_u {
+                crate::glb::Wrap::ClampToEdge => wgpu::AddressMode::ClampToEdge,
+                crate::glb::Wrap::MirroredRepeat => wgpu::AddressMode::MirrorRepeat,
+                crate::glb::Wrap::Repeat => wgpu::AddressMode::Repeat,
+            },
+            address_mode_v: match p.sampler.wrap_v {
+                crate::glb::Wrap::ClampToEdge => wgpu::AddressMode::ClampToEdge,
+                crate::glb::Wrap::MirroredRepeat => wgpu::AddressMode::MirrorRepeat,
+                crate::glb::Wrap::Repeat => wgpu::AddressMode::Repeat,
+            },
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: match p.sampler.mag {
+                crate::glb::Filter::Nearest => wgpu::FilterMode::Nearest,
+                crate::glb::Filter::Linear => wgpu::FilterMode::Linear,
+            },
+            min_filter: match p.sampler.min.filter() {
+                crate::glb::Filter::Nearest => wgpu::FilterMode::Nearest,
+                crate::glb::Filter::Linear => wgpu::FilterMode::Linear,
+            },
+            mipmap_filter: match p.sampler.min.mipmap_filter() {
+                Some(crate::glb::Filter::Nearest) => wgpu::MipmapFilterMode::Nearest,
+                Some(crate::glb::Filter::Linear) => wgpu::MipmapFilterMode::Linear,
+                None => wgpu::MipmapFilterMode::Nearest,
+            },
+            ..Default::default()
+        });
+        let bind = engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("gltf texture"),
+            layout: &engine.gpu.bgl_tex,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+            ],
+        });
+        engine.op_log.lock().unwrap().push(format!(
+            "TEXTURE label={} mip_levels={} format=Rgba8UnormSrgb bytes={} level0={}",
+            p.label,
+            p.levels,
+            p.needs,
+            p.w as u64 * p.h as u64 * 4
+        ));
+        st.tex_bytes += p.needs;
+        st.next_texture += 1;
+        let id = st.next_texture;
+        st.textures.insert(
+            id,
+            TexEntry { _tex: tex, sampler, view, bind, w: p.w, h: p.h, label: p.label.clone() },
+        );
+        tex_ids.push(id);
+    }
+
     let mut mesh_ids: Vec<u32> = Vec::with_capacity(scene.prims.len());
     let mut prims: Vec<Val<'a>> = Vec::with_capacity(scene.prims.len());
     for (pi, prim) in scene.prims.iter().enumerate() {
@@ -4636,7 +4799,7 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
                 index_count: idx_len as u32,
                 index_format: if wide { wgpu::IndexFormat::Uint32 } else { wgpu::IndexFormat::Uint16 },
                 tris,
-                uvbuf: None,
+                uvbuf: prim.uv.as_deref().and_then(|uv| upload_uv(&engine.gpu, uv)),
                 tex: None,
                 detail: None,
                 detail_bind: None,
@@ -4653,46 +4816,203 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         prims.push(pv);
     }
 
+    let prim_tex_ids: Vec<u32> = (0..scene.prims.len())
+        .map(|pi| prim_tex_slot[pi].map(|s| tex_ids[s]).unwrap_or(0))
+        .collect();
+    let is_animated = scene.is_animated();
+    let anim_meta: Vec<(String, f32)> =
+        scene.animations.iter().map(|a| (a.name.clone(), a.duration)).collect();
+    let anim_duration = scene.duration;
+    let path_str = scene.file.clone();
+    let scene_bytes = scene.bytes;
+    let generator = scene.generator.clone().unwrap_or_default();
+    let prim_count = scene.prims.len();
+    let image_count = scene.images.len();
+    let texture_count = scene.texture_count;
+    let scene_nodes = scene.nodes.len();
+
     let mut nodes: Vec<Val<'a>> = Vec::with_capacity(scene.nodes.len());
     for inst in scene.nodes.iter() {
         let color = scene.prims[inst.prim].color;
-        let ov = cx.object();
-        let name = cx.string(&inst.name);
-        let _ = cx.set(ov, "name", name);
-        let _ = cx.set(ov, "mesh", Val::num(mesh_ids[inst.prim] as f64));
-        let pos = cx.array(&[Val::num(inst.pos[0] as f64), Val::num(inst.pos[1] as f64), Val::num(inst.pos[2] as f64)]);
-        let _ = cx.set(ov, "pos", pos);
-        let rot = cx.array(&[Val::num(inst.rot[0] as f64), Val::num(inst.rot[1] as f64), Val::num(inst.rot[2] as f64)]);
-        let _ = cx.set(ov, "rot", rot);
-        let scl = cx.array(&[
-            Val::num(inst.scale[0] as f64),
-            Val::num(inst.scale[1] as f64),
-            Val::num(inst.scale[2] as f64),
-        ]);
-        let _ = cx.set(ov, "scale", scl);
-        let col = cx.array(&[
-            Val::num(color[0] as f64),
-            Val::num(color[1] as f64),
-            Val::num(color[2] as f64),
-            Val::num(color[3] as f64),
-        ]);
-        let _ = cx.set(ov, "color", col);
-        nodes.push(ov);
+        let mesh_id = match mesh_ids.get(inst.prim) {
+            Some(m) => *m,
+            None => return Err(cx.error(&format!("hw: glb primitive {} has no mesh", inst.prim))),
+        };
+        let tex_id = prim_tex_ids.get(inst.prim).copied().unwrap_or(0);
+        nodes.push(glb_node_val(cx, inst, mesh_id, color, tex_id, is_animated));
     }
+
+    let handle = if is_animated {
+        st.next_gltf += 1;
+        let h = st.next_gltf;
+        st.gltf_assets.insert(
+            h,
+            GltfAsset { scene, mesh_ids: mesh_ids.clone(), tex_ids: prim_tex_ids.clone() },
+        );
+        h
+    } else {
+        0
+    };
+    engine.op_log.lock().unwrap().push(format!(
+        "GLTF path={} bytes={} prims={} nodes={} images={} textures={} animations={} duration={}",
+        path_str,
+        scene_bytes,
+        prim_count,
+        scene_nodes,
+        image_count,
+        texture_count,
+        anim_meta.len(),
+        anim_duration
+    ));
     drop(st);
 
     let out = cx.object();
-    let path_val = cx.string(&scene.file);
+    let path_val = cx.string(&path_str);
     let _ = cx.set(out, "path", path_val);
-    let _ = cx.set(out, "bytes", Val::num(scene.bytes as f64));
-    let generator = scene.generator.clone().unwrap_or_default();
+    let _ = cx.set(out, "bytes", Val::num(scene_bytes as f64));
     let gen_val = cx.string(&generator);
     let _ = cx.set(out, "generator", gen_val);
     let parr = cx.array(&prims);
     let _ = cx.set(out, "prims", parr);
     let narr = cx.array(&nodes);
     let _ = cx.set(out, "nodes", narr);
+    let mut anim_vals: Vec<Val<'a>> = Vec::with_capacity(anim_meta.len());
+    for (name, dur) in anim_meta.iter() {
+        let av = cx.object();
+        let nv = cx.string(name);
+        let _ = cx.set(av, "name", nv);
+        let _ = cx.set(av, "duration", Val::num(*dur as f64));
+        anim_vals.push(av);
+    }
+    let aarr = cx.array(&anim_vals);
+    let _ = cx.set(out, "animations", aarr);
+    let _ = cx.set(out, "duration", Val::num(anim_duration as f64));
+    let _ = cx.set(out, "handle", Val::num(handle as f64));
     Ok(out)
+}
+
+fn glb_node_val<'a>(
+    cx: &mut HostCtx<'a>,
+    inst: &crate::glb::Inst,
+    mesh: u32,
+    color: [f32; 4],
+    texture: u32,
+    scale_scalar: bool,
+) -> Val<'a> {
+    let ov = cx.object();
+    let name = cx.string(&inst.name);
+    let _ = cx.set(ov, "name", name);
+    let _ = cx.set(ov, "mesh", Val::num(mesh as f64));
+    let pos = cx.array(&[
+        Val::num(inst.pos[0] as f64),
+        Val::num(inst.pos[1] as f64),
+        Val::num(inst.pos[2] as f64),
+    ]);
+    let _ = cx.set(ov, "pos", pos);
+    let rot = cx.array(&[
+        Val::num(inst.rot[0] as f64),
+        Val::num(inst.rot[1] as f64),
+        Val::num(inst.rot[2] as f64),
+    ]);
+    let _ = cx.set(ov, "rot", rot);
+    if scale_scalar {
+        let _ = cx.set(ov, "scale", Val::num(inst.scale[0] as f64));
+    } else {
+        let scl = cx.array(&[
+            Val::num(inst.scale[0] as f64),
+            Val::num(inst.scale[1] as f64),
+            Val::num(inst.scale[2] as f64),
+        ]);
+        let _ = cx.set(ov, "scale", scl);
+    }
+    let col = cx.array(&[
+        Val::num(color[0] as f64),
+        Val::num(color[1] as f64),
+        Val::num(color[2] as f64),
+        Val::num(color[3] as f64),
+    ]);
+    let _ = cx.set(ov, "color", col);
+    let _ = cx.set(ov, "texture", Val::num(texture as f64));
+    ov
+}
+
+/// __hw.gltfPose(handle, time, animation): sample one registered animated glb and return the node
+/// descriptors (name, mesh, pos, rot, uniform scalar scale, color, texture). No material call here.
+fn gltf_pose_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let handle_f = match args.get(0).as_f64() {
+        Some(n) if n.is_finite() && n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => n,
+        _ => return Err(cx.error("hw: gltfPose handle must be a positive integer from hw.kit.gltf")),
+    };
+    let handle = handle_f as u32;
+    let time = match args.get(1).as_f64() {
+        Some(n) if n.is_finite() => n as f32,
+        _ => return Err(cx.error("hw: gltfPose time must be a finite number (seconds)")),
+    };
+    let av = args.get(2);
+    let anim_kind = cx.type_of(av);
+    let anim_index_num = if anim_kind == "number" {
+        match av.as_f64() {
+            Some(n) if n.is_finite() && n >= 0.0 && n.fract() == 0.0 => Some(n as usize),
+            _ => return Err(cx.error("hw: gltfPose animation index must be a non-negative integer")),
+        }
+    } else if anim_kind == "string" {
+        None
+    } else if anim_kind == "undefined" || anim_kind == "null" {
+        Some(0)
+    } else {
+        return Err(cx.error(
+            "hw: gltfPose animation must be an animation index, a name string, or omitted",
+        ));
+    };
+    let anim_name = if anim_kind == "string" {
+        Some(cx.text(av).unwrap_or_default().to_string())
+    } else {
+        None
+    };
+
+    let st = engine.state.lock().unwrap();
+    let Some(asset) = st.gltf_assets.get(&handle) else {
+        return Err(cx.error(&format!(
+            "hw: gltfPose unknown handle {handle} (only files with animations have a pose handle)"
+        )));
+    };
+    let anim_idx = match anim_index_num {
+        Some(i) => {
+            if i >= asset.scene.animations.len() {
+                return Err(cx.error(&format!(
+                    "hw: gltfPose animation index {i} is out of range ({} animation(s))",
+                    asset.scene.animations.len()
+                )));
+            }
+            i
+        }
+        None => {
+            let name = anim_name.unwrap_or_default();
+            match asset.scene.animations.iter().position(|a| a.name == name) {
+                Some(i) => i,
+                None => {
+                    return Err(cx.error(&format!("hw: gltfPose unknown animation name {name:?}")))
+                }
+            }
+        }
+    };
+    let insts = asset
+        .scene
+        .pose(anim_idx, time)
+        .map_err(|m| cx.error(&format!("hw: {m}")))?;
+    let mut nodes: Vec<Val<'a>> = Vec::with_capacity(insts.len());
+    for inst in insts.iter() {
+        let mesh = match asset.mesh_ids.get(inst.prim) {
+            Some(m) => *m,
+            None => return Err(cx.error(&format!("hw: gltfPose primitive {} has no mesh", inst.prim))),
+        };
+        let color = asset.scene.prims[inst.prim].color;
+        let texture = asset.tex_ids.get(inst.prim).copied().unwrap_or(0);
+        nodes.push(glb_node_val(cx, inst, mesh, color, texture, true));
+    }
+    let arr = cx.array(&nodes);
+    drop(st);
+    Ok(arr)
 }
 
 pub fn run_script(engine: &Arc<Engine>, code: &str) -> Result<ScriptReport, String> {

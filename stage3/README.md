@@ -9,6 +9,7 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
     bash stage3/smoke.sh      # build -> daemon -> kit scene -> 120-frame MP4 -> pixel checks
     bash stage3/smoke_gltf.sh # the same, for the glb scene: model load -> coverage -> 2-render md5
     bash stage3/smoke_scenefinish.sh # Stage 5: specular / HDR finish / shadows (20 frames) -> SCENEFINISH SMOKE OK
+    bash stage3/smoke_gltfext.sh # Stage 6: glTF embedded textures / samplers / node animation (17 frames) -> GLTFEXT SMOKE OK
     bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
 
 ## Daemon concurrency (unit ②/S4-C)
@@ -33,7 +34,7 @@ One daemon per root, and a live socket is never stolen:
 - `hw.kit.material({mesh, color, emissive, texture, detail})` — host op. Base colour + emissive on a mesh; a later call replaces it. `texture` is a `hw.kit.texture` id, and the opt-in `detail` id is sampled at uv*2 (repeat) and multiplied into the base colour.
 - `hw.kit.texture(path | {path}, {mip, srgb})` — host op. Both options default off: `{mip: true}` builds the full mip chain (trilinear, budget charged for the whole chain) and `{srgb: true}` uploads as `Rgba8UnormSrgb` instead of `Rgba8Unorm`. They combine: `{mip, srgb}` builds the chain through the sRGB blit pipeline so every level stays `Rgba8UnormSrgb` (linear-light filtering), and an sRGB base can take a unorm `detail`.
 - `hw.kit.draw(canvas, {mesh, camera, pos, rot, scale, color})` — host op. One draw call; `color` overrides the material for that draw.
-- `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, applies each primitive's `baseColorFactor` through `hw.kit.material`, and returns `{path, bytes, generator, prims, nodes}` where every node carries `{name, mesh, pos, rot, scale, color}`.
+- `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, applies each primitive's `baseColorFactor`/`baseColorTexture` through `hw.kit.material`, and returns `{path, bytes, generator, prims, nodes, animations, duration, pose}`. Every node carries `{name, mesh, pos, rot, scale, color, texture}` (texture id 0 = none); `animations` is `[{name, duration}]`; `pose(time, animation?)` samples an animation (seconds, index or name; static files ignore time) and returns the posed node list.
 - `hw.kit.tween(target, {from, to, dur, ease, loop})` — **JS prelude**. Pure interpolation of numeric fields; `loop: false|true|"pingpong"`; `dur` in frames.
 - `hw.kit.tick(t)` — **JS prelude**. Advances every tween to frame `t`.
 - `hw.kit.eases` — **JS prelude**. The 12 easing names.
@@ -48,14 +49,28 @@ engine consumes them when a frame is rendered.
 
 `src/glb.rs` is a hand-written container reader (12-byte header + JSON chunk + BIN chunk) on top of
 `serde_json`; no new dependency. Supported: `meshes` `POSITION` (required) + `NORMAL` (optional —
-flat normals are synthesised when absent), `indices` as u8/u16/u32 (absent = sequential), primitive
-mode `TRIANGLES`, node `translation`/`rotation` quaternion/`scale` or a 4x4 `matrix`, scene 0
-traversal, material `baseColorFactor`. Node scale is baked into the geometry; node rotation is
-converted to the engine's `rot` Euler triple (order `Ry*Rx*Rz`, the order `rot_basis` applies).
-Refused with an explicit error: textures, images, samplers, skins, animations, morph targets,
-cameras, extensions, sparse accessors, external buffers, non-triangle modes, mirrored transforms.
-`assets/Box.glb` — Khronos glTF-Sample-Assets `Box`, © 2017 Cesium, CC BY 4.0 (see
-`assets/README.md`). `scenes/gltf_scene.js` draws it with a camera tween and a spin tween.
+flat normals are synthesised when absent) + `TEXCOORD_0`, `indices` as u8/u16/u32 (absent =
+sequential), primitive mode `TRIANGLES`, node `translation`/`rotation` quaternion/`scale` or a 4x4
+`matrix`, scene 0 traversal, material `baseColorFactor` + `baseColorTexture` (embedded PNG only,
+`bufferView` + `image/png`; sRGB upload), glTF sampler enum mapping (wrap Clamp/Mirror/Repeat,
+mag/min Nearest/Linear, `*Mipmap*` builds the full mip chain), and node animations (`translation`,
+`rotation`, `scale`; `LINEAR`/`STEP`/`CUBICSPLINE`; quaternion slerp shortest path).
+
+Two internal modes: files without `animations` keep the Stage 3 flatten path (node scale baked
+into the geometry, node rotation converted to the engine's `rot` Euler triple `Ry*Rx*Rz`, one mesh
+cached per primitive+transform); files with `animations` keep the node hierarchy and local TRS,
+upload each primitive once unscaled, and `pose(t, anim)` composes parent*local, decomposes to
+`(pos, rot, scale)`, and requires a uniform world scale (non-uniform/zero/mirrored animated scale is
+an explicit error). Refused with an explicit error: skins, animation `weights`/morph targets,
+cameras, extensions, sparse accessors, external buffers/images (`uri`), JPEG/WebP images,
+normal/occlusion/emissive/metallicRoughness textures, non-zero emissiveFactor, non-OPAQUE
+alphaMode, non-triangle modes, mirrored transforms. `metallicFactor`/`roughnessFactor` are ignored
+(no PBR shading).
+
+`assets/Box.glb` — Khronos glTF-Sample-Assets `Box`, © 2017 Cesium, CC BY 4.0; the Stage 6
+authored fixtures `assets/gltf_{tex,wrap,anim,anim_tex}.glb` come from
+`tools/make_gltf_fixtures.py` (see `assets/README.md`). `scenes/gltf_scene.js` draws Box.glb;
+`scenes/gltfext_scene.js` drives the Stage 6 smoke.
 
 ## Engine choices
 
@@ -171,3 +186,38 @@ renders and independent pixel assertions.
 - **Combination** — t19 runs specular + shadow + Reinhard + bloom together. Not supported/unchanged
   by design: glTF material extensions, multiple lights/shadows, CSM, IBL/SSAO/DOF, cube maps,
   compressed textures.
+
+## glTF materials, embedded textures, node animation (Stage 6)
+
+Plan: `docs/design/stage6-plan.md`. Files with `animations` absent keep the old flatten/bake path
+bit for bit (`Box.glb` and `BASELINE OK (4)` are the gate); static textured files reuse the existing
+textured pipeline. No new dependency; fixtures are authored by `tools/make_gltf_fixtures.py`
+(python3 stdlib only, deterministic).
+
+- **S6-A materials/textures** — `pbrMetallicRoughness.baseColorFactor` (RGBA) and
+  `baseColorTexture`: embedded PNG only (`bufferView` + `mimeType: image/png`; `uri`/JPEG rejected),
+  decoded by the existing `decode_png`, uploaded `Rgba8UnormSrgb` (hardware sRGB decode), full mip
+  chain when the glTF sampler uses a `*Mipmap*` minFilter. Sampler enums map 1:1 to wgpu wrap/filter;
+  `TEXCOORD_0` (FLOAT or normalized u8/u16 VEC2) goes to vertex buffer slot 1. Identical
+  `(image, sampler)` pairs upload once per load (shared across nodes/materials); budget checks and
+  charges the whole chain once (`texture_budget_exceeded` on overflow). Host log:
+  `TEXTURE label=<path>#image<i> mip_levels=... format=Rgba8UnormSrgb bytes=... level0=...` per upload
+  and one `GLTF path=... images=... textures=... animations=... duration=...` summary per load.
+- **S6-B animation** — glTF `animations` channels targeting node `translation`/`rotation`/`scale`
+  with `LINEAR`/`STEP`/`CUBICSPLINE`, quaternion shortest-path slerp, time clamped to the key
+  range. Node hierarchy is composed per pose (parent*local) and decomposed to the engine's draw
+  transform; animated world scale must be uniform. JS API: `const m = hw.kit.gltf(path)` exposes
+  `animations: [{name, duration}]`, `duration`, and `m.pose(seconds, animationIndexOrName?)` (host op
+  `__hw.gltfPose`; static files return their nodes without a host call). Materials/textures applied
+  at load survive posing. Untextured animated draws go through the analytic centre mirror.
+- **Measured (`smoke_gltfext.sh`, 17 frames)** — `gltf_tex.glb`: quadrant+factor pixels match
+  sRGB->linear * lambert k * factor (grey texel 128 renders ~55 proving sRGB decode; 4 quadrants
+  prove UV orientation); `gltf_wrap.glb`: clamp edge vs repeat tile distinct at u=1.25; Move centroid
+  74.0 -> 159.5 -> 245.0 with end/negative clamp md5 equal, Spin slerp 45 deg (bbox 108x108, name pick
+  md5 == index pick), Pulse scale^2 coverage 5304/8192/12012, anim_tex keeps quadrants; shared image
+  = 1 TEXTURE line; `texture_bytes = canvas 614400 + 4*256 = 615424`; 8 negative fixtures fail with
+  their named errors; 17/17 PNG md5 equal across two renders. Gates: `cargo test --release` 15/15,
+  `GLTFEXT SMOKE OK`, `GLTF SMOKE OK`, `BASELINE OK (4)`, all earlier smokes OK, tear 7 contracts OK.
+- **Limits** — no skins/skeletal, morph targets, camera, animation weights/blending, PBR
+  metallic/roughness shading, normal/occlusion/emissive textures, alpha blend/mask, JPEG/WebP/KTX2,
+  Draco/meshopt/KHR extensions, texture transforms, external URIs, non-uniform animated scale.
