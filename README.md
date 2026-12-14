@@ -15,6 +15,10 @@ hwarod ── warm process, one wgpu device for its whole life
   └─ render           Psychoscript VM → wgpu(Metal) → PNG frames → ffmpeg → MP4
 ```
 
+![postFX 데모](docs/images/preview.gif)
+
+*`stage3/scenes/postfx_scene.js` — 120프레임. 비네트·채도·밝기를 트윈으로 구동하고, 2패스 파이프라인이 매 프레임 적용한다. (GIF는 256px·8fps로 축소)*
+
 ## 왜 만들었나
 
 [baku](https://github.com/anomalyco/baku)(anomalyco)는 같은 일을 Blender로 한다. Blender는 이 기기(MacBook Air M1, 16GB)에서 무겁고, 라이브러리로 쓰려면 18,853줄 패치 + GPL 전염이 따라온다.
@@ -86,6 +90,10 @@ for (let t = 0; t < hw.frames(); t++) {
   hw.renderFramePng(cv, "frame_%04d.png");
 }
 ```
+
+| 텍스처 + 조명 (`texlight_scene.js`) | glTF (`gltf_scene.js`) |
+|---|---|
+| ![texlight](docs/images/texlight.png) | ![gltf](docs/images/gltf.png) |
 
 ### kit 표면
 
