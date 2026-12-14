@@ -15,11 +15,12 @@ sock=root/run/hwaro.sock) — 코드 수정 0줄. 개발 데몬(stage3/run/hwaro
 | d | 파라미터 계약 | 통과(거부) | frames=3601 → bad_params, fps=121 → bad_params, frames=3600/fps=120 허용 |
 | e | cancel | 통과 | 대기 잡 즉시 canceled, 렌더 중 canceled(frames_done=3/160), 잔여 부분 프레임 0 |
 | f | snapshot save→load→재렌더 | 통과 | 스냅샷 1173B, 다른 프로세스 s1 로드 후 md5 3f8cd1…/f6ce76…/936a23… 동일 |
+| g | concurrency (2데몬: 살아있는 소켓·사용 중 root 거부, 다른 root+sock 병행) | 통과 | 살아있는 소켓 재기동 exit=2 `SOCKET IN USE … (pid=…) — refusing to start`, 첫 데몬 ping·렌더 정상; 같은 root 다른 sock exit=2 `ROOT IN USE`; `kill -9` 뒤 같은 root 재기동 = `stale root lock removed` + READY; 2데몬 동시 렌더 md5 22bd1e…/ec2e9e…/baabee…/ee18b8… = 직렬 참조와 동일 |
 
 ## 실행
 
 ```sh
-bash stage3/tear/run.sh          # tear 기본(RUNS=1), 6계약 전량 (≈1.0s)
+bash stage3/tear/run.sh          # tear 기본(RUNS=1), 7계약 전량 (≈1.0s, 동시성 계약 포함 ≈3s)
 bash stage3/tear/run.sh --node    # node 드라이버 폴백
 ```
 
@@ -38,5 +39,7 @@ bash stage3/tear/run.sh --node    # node 드라이버 폴백
 
 - 2026-12-13 E단위: 반복 실행 플래키 1건 보고 — `RUNS=3` 2회 중 1회 FAIL(`hwarod-cancel` 1/2, 1 failed), `tear test contract/cancel.tear.ts --fixed --runs 10 --keep-going` = 8/10 passed, 2 failed, identity `error:act`: `ENOENT … /artifacts/j1/frame_0001.png`. 원인은 계약 위반이 아니라 래퍼측 TOCTOU(`lib/daemon.mjs` `frameMd5s`: readdirSync → md5File/statSync 사이에 cancel이 부분 프레임 삭제)에 데몬 상태 공개 순서가 겹침(`main.rs:402` status=canceled 설정 → `:412` remove_dir_all — `cancel.tear.ts:62-65`가 terminal 즉시 스캔). 데몬 수정은 이 단위 범위 밖(미수정, 아래 해소 참조). replay 토큰(`tpbt1_VFBCVAED1vbgYTnIFL8BAAABAAAAAFuh-CM`)은 PASS — 타이밍 의존, 재현 토큰으로 재현 불가. `RUNS=2`는 6/6 배치 PASS, 기본 runs=1 회귀 PASS(1032ms).
 - 2026-12-13 F단위(플래키 해소): **데몬 순서 조정** — `finish_canceled`가 이제 `remove_dir_all`을 canceled 공개 **앞**에서 수행(불변식 "terminal 관측 ⇒ 정리 완료"), `frameMd5s`는 ENOENT 관용 belt(프레임 1회 읽기로 md5+bytes 동시 산출). 재측정: `--runs 10` = **10/10 passed, 0 failed**, `RUNS=3` 2회 연속 4/4파일·6계약 PASS(2918ms·2905ms, `partial_frames_left` 0), 기본 경로·smoke 3종 OK.
+
+- 2026-12-14 G단위(2데몬 동시성, S4-C): `main.rs` 기동 경로 수정 — ① 소켓 파일이 있으면 `UnixStream::connect` 프로브: 성공(살아있는 데몬)이면 `SOCKET IN USE … — refusing to start` + exit 2로 **unlink 안 함**, 실패면 기존처럼 `stale socket removed`; ② `root/run/hwaro.lock`에 pid를 쓰고 기존 pid 생존을 `kill -0`으로 확인, 살아있으면 `ROOT IN USE …` + exit 2, 죽었으면 회수. 락은 `daemon`만 잡고(`mcp`는 안 잡음 — 자동 스폰 경로 보존) 정상 shutdown에서 제거. 실측: `bash tear/run.sh` → `TEAR CONTRACT OK (7)`(5파일 7계약), `node run.mjs concurrency` ok, `bash regress.sh` `BASELINE OK (4)`, 기존 스모크 5종 회귀 통과. 잔여 한계: 락은 pid 파일 기반이라 같은 root를 **다른 사용자**가 쓰면 `kill -0` 판정이 권한에 걸릴 수 있다(미검증), 그리고 소켓 프로브와 bind 사이의 TOCTOU는 남는다(두 번째 데몬이 그 창에 들어오면 bind가 실패하는 것으로 끝나 첫 데몬 소켓은 여전히 살아있음).
 
 - 2026-12-13 D단위: postFX 도입 후 기존 씬 바이트 불변은 사전 baseline 부재로 절대비교 불가 — use_fx=false 원본 단일패스 경로 보존(구조) + 회귀 4종 통과로 근거. README 문구는 완화 처리.

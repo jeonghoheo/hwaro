@@ -67,6 +67,8 @@ API 설계 원칙 (baku의 전략 복제):
 | Stage 2 | 웜 데몬·세션·MCP 서피스·스냅샷/롤백·자원 중재(8GB: 동시 렌더 1·텍스처 상한) | MCP 잡 3종 왕복, 크래시 후 복구 1회 | — |
 | Stage 3 | kit 층(카메라·트윈·메시·재질) — 장기 공사 | 에이전트가 kit만으로 씬 완성 | 범위 축소 지속 |
 
+> Stage 3 완료(2026-12-13). Stage 4(회귀 게이트·재질 v2·2데몬 동시성)는 [`stage4-plan.md`](stage4-plan.md)가 정한다.
+
 ## 6. 리스크·미확인
 
 - §4의 5건 — 문서 작성 시점 미확인, 역조사 단위가 판명.
@@ -97,6 +99,7 @@ API 설계 원칙 (baku의 전략 복제):
 - **필수 seam(경감):** 가상 클록·스케줄러 추상은 **선택으로 강등**(baku도 미사용). 필수는 "자식 프로세스로 결정론적 구동 가능한 데몬" — 고정 토큰·포트·임시 디렉터리 플래그뿐.
 - **경계:** Rust 데몬은 tear 시스템 모드 노드 불가(어댑터 JS/Effect/Cloudflare/browser만). tokio 비지원(roadmap 정책상 in-process hook 미제공) — in-process 결정론 포기로 우회. 라이선스 **MIT 단일**(12-10 기록 "MIT OR Apache-2.0"은 정정). `tear view` 재생은 ffmpeg 불필요, `--video`만 필요.
 - **Stage 3 병행:** tgpu-lite JS 헬퍼는 TS PBT(bun)로 검증 — 이 머신에서 @anomaly/tear 0.3.0 darwin-arm64 구동 실측 있음(12-10 스모크).
+- **계약 목록(7종, 2026-12-14 갱신):** a 잡 순서·동시성 1 · b 결정론 · c 웜/콜드 동등 · d 파라미터(bad_params) · e cancel · f snapshot save→load→재렌더 · **g concurrency** — 살아있는 소켓(`SOCKET IN USE`)·사용 중 root(`ROOT IN USE`)는 exit 2로 거부하고 unlink하지 않으며, 죽은 소켓·죽은 pid는 회수한다. 서로 다른 root+sock의 2데몬 동시 렌더는 프레임 md5가 직렬 참조와 동일하다. 파일 수는 5개(`contract/*.tear.ts`)이고 판정 문자열은 계약 수 7을 센다 — `TEAR CONTRACT OK (7)`.
 
 ## 10. OpenCode 퍼스트 표면 (2026-12-13 추가)
 
