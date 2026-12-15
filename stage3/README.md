@@ -13,6 +13,7 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
     bash stage3/smoke_gltfhard.sh # Stage 6 hardening: external Khronos glTF / mipmap render (5 frames) -> GLTFHARD SMOKE OK
     bash stage3/smoke_gltf7.sh # Stage 7: glTF JPEG / PBR texture slots / alpha MASK+BLEND / cameras (8 frames) -> GLTF7 SMOKE OK
     bash stage3/smoke_gltf8.sh # Stage 8: glTF skins + morph targets/weights (9 frames, 10 negatives) -> GLTF8 SMOKE OK
+    bash stage3/smoke_pbr9.sh # Stage 9: opt-in GGX PBR / 4 lights / hemisphere IBL / sortBlend / maskShadow (19 frames, 6 negatives) -> PBR9 SMOKE OK
     bash stage3/smoke_mcp.sh  # MCP stdio E2E (5 tools) x2 isolated roots, 48 frames @24fps -> MCP SMOKE OK pass=10 fail=0
     bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
 
@@ -78,6 +79,7 @@ One daemon per root, and a live socket is never stolen:
 - `hw.kit.texture(path | {path}, {mip, srgb})` — host op. Both options default off: `{mip: true}` builds the full mip chain (trilinear, budget charged for the whole chain) and `{srgb: true}` uploads as `Rgba8UnormSrgb` instead of `Rgba8Unorm`. They combine: `{mip, srgb}` builds the chain through the sRGB blit pipeline so every level stays `Rgba8UnormSrgb` (linear-light filtering), and an sRGB base can take a unorm `detail`.
 - `hw.kit.draw(canvas, {mesh, camera, pos, rot, scale, color})` — host op. One draw call; `color` overrides the material for that draw.
 - `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, loads each primitive's material state (`baseColorFactor`/`baseColorTexture`, PBR texture slots, `emissiveFactor`, `alphaMode`, `doubleSided`) directly onto the mesh (legacy path for base-colour-only OPAQUE materials, Stage 7 PBR path otherwise; glTF `cameras` are ignored and the scene camera stays `hw.kit.camera`), and returns `{path, bytes, generator, prims, nodes, animations, duration, pose}`. Every node carries `{name, mesh, pos, rot, scale, color, texture}` (texture id 0 = none); `animations` is `[{name, duration}]`; `pose(time, animation?)` samples an animation (seconds, index or name; static files ignore time) and returns the posed node list.
+- `hw.kit.pbr({brdf, ibl, lights, sortBlend, maskShadow})` — host op. Stage 9 opt-in PBR state (sticky, defaults legacy/IBL off/no extra lights/no sort/no maskShadow); see the Stage 9 section below.
 - `hw.kit.tween(target, {from, to, dur, ease, loop})` — **JS prelude**. Pure interpolation of numeric fields; `loop: false|true|"pingpong"`; `dur` in frames.
 - `hw.kit.tick(t)` — **JS prelude**. Advances every tween to frame `t`.
 - `hw.kit.eases` — **JS prelude**. The 12 easing names.
@@ -427,3 +429,81 @@ pipeline; no WGSL/bind-group/new dependency. Fixtures are authored by `tools/mak
   PNG+MP4. Probe auto-fit now includes node TRS max scale (`fit_scale = 1.6/(max_extent*scale)`)
   so AnimatedMorphCube's node scale 100 stays inside `hw.kit.draw` 0..1000; details in
   `docs/research/gltf-coverage.md`.
+
+## opt-in GGX PBR, 4 lights, hemisphere IBL, sortBlend and maskShadow (Stage 9)
+
+Plan: `docs/design/stage9-plan.md`. Every addition is opt-in through `hw.kit.pbr`; jobs that never
+call it keep the previous uniform tail (zeros), pipeline path, logs and pixels. Fixtures are authored
+by `tools/make_gltf_fixtures.py` (python3 stdlib only, deterministic).
+
+- **API** — `hw.kit.pbr({brdf, ibl, lights, sortBlend, maskShadow})` (host op `__hw.pbr`, JS wrapper
+  `return __hw.pbr(opts || {})`). Defaults: `brdf "legacy"` (mode 0), `ibl {intensity: 0, sky: [1,1,1],
+  ground: [0.25,0.25,0.25]}`, `lights []`, `sortBlend false`, `maskShadow false`. The call is sticky
+  (omitted fields keep their prior value), validates everything first and commits atomically; an
+  error leaves the prior state unchanged. Validation: `brdf` must be `"legacy"` or `"ggx"`;
+  `ibl.intensity` 0..=8; `ibl.sky`/`ground` length-3 finite channels 0..=8; `lights` array of at
+  most 3 entries (replaces the prior extra-light list; empty allowed), each `dir` required length-3
+  finite non-zero, `color` default `[1,1,1]` channels 0..=8, `intensity` default 1 in 0..=8;
+  `sortBlend`/`maskShadow` booleans only. Violations fail the job with `hw: kit.pbr ...` named errors.
+- **Uniform tail** — `UNIFORM_BYTES` grows 336 -> 480 B by appending 9 vec4 (144 B) after the
+  existing fields (offsets 0..336 unchanged): `pbr3` (x mode 0/1, y ibl_intensity, z total light
+  count 1+extras, w 0), `ibl_sky`, `ibl_ground`, and `ext_light0..2_dir`/`ext_light0..2_col`
+  (dir xyz / rgb colour, w intensity). Legacy/off and non-PBR draws write zeros to the tail, so
+  legacy arithmetic stays bit-identical.
+- **Logs** — once per job on the first successful `hw.kit.pbr`: `PBR9_UNIFORM bytes=480
+  slot_align=<u32> ualign=<u32>`; on each actual config change (same values re-pushed = no line):
+  `PBR9 mode=<legacy|ggx> lights_total=<1+len> ibl=<intensity> sort_blend=<true|false>
+  mask_shadow=<true|false>`.
+- **GGX path** — `fs3p`/`fs3p_shadow` branch `if (u.pbr3.x > 0.5)` and call only
+  `hw_pbr_shade_ggx(in, vis)` else only `hw_pbr_shade(in, vis)` (the legacy helper body is
+  unchanged). Sampling/TBN/normal-map/alpha order mirrors the legacy helper. With
+  `r = clamp(rough, 0.04, 1)`, `a = r*r`, `a2 = a*a`, `f0 = mix(0.04, base, metallic)`,
+  `NdotV = max(dot(n,V),0)`, each directional light (`L = normalize(dir)`, `H = normalize(L+V)`,
+  skip when `NdotL<=0 || NdotV<=0`):
+  `D = a2 / (PI * max(NdotH*NdotH*(a2-1)+1, 1e-6)^2)` (PI = 3.14159265),
+  `k = (r+1)^2 / 8`, `G1(x) = x / (x*(1-k)+k)`, `G = G1(NdotL)*G1(NdotV)`,
+  `F = f0 + (1-f0)*(1-VdotH)^5`,
+  `diffuse = (1-F)*(1-metallic)*base/PI`, `spec = D*G*F / max(4*NdotL*NdotV, 1e-6)`,
+  contribution `= (diffuse+spec) * light_color * NdotL * vis`. The main light uses
+  `u.light.xyz`/`u.lcol.rgb*u.lcol.w`/`vis`; up to 3 extras use `ext_lightj_dir`/`ext_lightj_col`
+  with `vis = 1` (no shadows), unrolled by `u.pbr3.z`. Ambient is kept separately:
+  `diff_amb = base*(1-metallic)*light.rgb*ambient*occ`. Procedural hemisphere IBL:
+  `ibl_scale = ibl_intensity*occ`; `hemi(axis) = mix(ground, sky, clamp(0.5+0.5*axis.y,0,1))*ibl_scale`;
+  `ibl_diff = base*(1-metallic)*hemi(n)`; `R = reflect(-V, n)`; `ibl_spec = env_brdf*hemi(R)`.
+  Karis EnvBRDF approximation (UE4 2014): `c0 = (-1, -0.0275, -0.572, 0.022)`,
+  `c1 = (1, 0.0425, 1.04, -0.04)`, `rr = r*c0 + c1`,
+  `a004 = min(rr.x*rr.x, exp2(-9.28*clamp(NdotV,0,1)))*rr.x + rr.y`,
+  `AB = vec2(-1.04, 1.04)*a004 + rr.zw`, `env_brdf = f0*AB.x + AB.y`. Final
+  `rgb = direct + diff_amb + ibl_diff + ibl_spec + em`; MASK discard/BLEND alpha/OPAQUE alpha
+  order is unchanged.
+- **BLEND / MASK** — `sortBlend: true` sorts the PBR BLEND draw list by world-space mesh-bounds
+  center depth along the camera forward axis, descending (far first), tie-broken by draw index
+  (`f32::total_cmp`, helper `blend_sort_order`); `false` keeps draw order. `maskShadow: true`
+  adds the depth-only `pipeline_shadow_pbr_mask` (`fs_shadow_mask`, alpha cutout discard) for
+  MASK meshes in the shadow pass; BLEND is still excluded; `false` keeps the prior behavior.
+  Shadow map stays 1024² Depth32Float with 3x3 PCF, strength and bias unchanged.
+- **Fixtures (3 authored positives)** — `gltf_pbr9_roughness.glb` md5
+  `ac014b6322a03dae0bcfcc770519c17b` (4 roughness bands x 2 metallic rows),
+  `gltf_pbr9_blend2.glb` md5 `c2b7940eb723e86a677030e64633c9f3` (two BLEND quads near/far),
+  `gltf_pbr9_mask_shadow.glb` md5 `a71697656e2acd3ab17dade31937efd4` (MASK cutout quad).
+- **Smoke** — `bash smoke_pbr9.sh` (in `stage3`): 19 frames at 320x240 in one job, rendered twice
+  for determinism (19/19 PNGs identical, ffprobe 19 frames, MP4 6791 bytes), then 3x GGX vs 3x OFF
+  8-frame perf jobs and 6 negative configs. Measured from `run/pbr9_checks.log` and the smoke
+  output: legacy / GGX / GGX+2-extra-light reference worst channel diff 0/255 (each of 8 probes
+  diff=0); pure-specular GGX peaks strictly decrease 255 > 55 > 5 > 1; IBL sky vs ground probe diff
+  163/255 (up=(172,195,215) down=(45,53,52)) and intensity-0 control diff 0/255; `sortBlend=true`
+  near/far orders share PNG md5 `e73c983c3a6cade3816bd70f79c9ab41` while `sortBlend=false` differ
+  (`caeae6b0f4abbf8b698a6dd98663a586` vs `e73c983c3a6cade3816bd70f79c9ab41`), BLEND centre
+  sorted (129,3,68) vs unsorted (66,3,131), covered pixels differ 0 with BLEND shadow on/off;
+  `maskShadow=true` cutout target shadowed diff 112/255 (off=(140,145,154) on=(38,40,42)), MASK
+  opaque surface (133,18,1) unchanged; one `PBR9_UNIFORM bytes=480 slot_align=512 ualign=256` line
+  and 9 `PBR9 mode=...` lines (ggx, lights_total 1/3, ibl 0/1, sort_blend false/true,
+  mask_shadow false/true); perf median `render_ms` GGX=43.0 vs OFF=23.0 ratio=1.870 <= 2.0
+  (ggx=[42.0, 43.0, 43.0] off=[24.0, 23.0, 23.0]); 6 negatives (lights 4 entries, zero dir, ibl
+  intensity 9, ibl sky out of range, brdf invalid, sortBlend type error) each fail their job with
+  the named error and the daemon survives. Expected output `PBR9 SMOKE OK`.
+- **Limits** — IBL is a procedural hemisphere only (no texture/cubemap IBL); the up to 3 extra
+  lights cast no shadows; only MASK can cast shadows and only when `maskShadow: true` is opted in
+  (BLEND never casts); PCF stays 3x3 on a 1024² map; `sortBlend` sorts whole meshes by bounds
+  center (intersecting triangles/meshes are not depth-sorted); GGX roughness is clamped to a minimum
+  of 0.04; the default BRDF remains the Stage 7 legacy approximation.

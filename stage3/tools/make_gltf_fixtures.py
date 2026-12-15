@@ -698,6 +698,130 @@ def make_pbr_normal():
 
 
 # ---------------------------------------------------------------------------------------------
+# Stage 9 authored positives (GGX PBR roughness grid, translucent blend pair, mask shadow quad)
+# ---------------------------------------------------------------------------------------------
+def make_pbr9_roughness():
+    # 8x8 metallicRoughness (linear upload, nearest/clamp): columns 0-1 G=26 (rough 0.102),
+    # 2-3 G=89 (0.349), 4-5 G=166 (0.651), 6-7 G=255 (1.0); rows y<4 B=0 (metallic 0),
+    # y>=4 B=255 (metallic 1). Base colour white, metallicFactor/roughnessFactor 1.
+    g_cols = [26, 26, 89, 89, 166, 166, 255, 255]
+
+    def px(x, y):
+        return (0, g_cols[x], 0 if y < 4 else 255, 255)
+
+    mat = {
+        "name": "pbr9_roughness_mat",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 1.0,
+            "roughnessFactor": 1.0,
+            "metallicRoughnessTexture": {"index": 0},
+        },
+    }
+    return make_single_quad(
+        make_png_rgba(8, 8, px),
+        "image/png",
+        mat,
+        "pbr9_roughness_quad",
+        half=1.0,
+        img_name="metallic_roughness",
+    )
+
+
+def make_pbr9_blend2():
+    # Two overlapping BLEND quads as separate mesh nodes: near (z=+0.5, red) and far (z=0, blue).
+    # alphaMode BLEND, doubleSided, 0.5 alpha factors, shared 8x8 MR texture (roughness 1,
+    # metallic 0) so both primitives force the PBR path and JS can reverse the node draw order.
+    bb = BinBuilder()
+    acc = quad_accessors(bb, 0.8)
+    img_bv = bb.add_view(make_png_rgba(8, 8, lambda x, y: (0, 255, 0, 255)))
+    mats = [
+        {
+            "name": "pbr9_near_red",
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [1.0, 0.0, 0.0, 0.5],
+                "metallicFactor": 0.0,
+                "roughnessFactor": 1.0,
+                "metallicRoughnessTexture": {"index": 0},
+            },
+            "alphaMode": "BLEND",
+            "doubleSided": True,
+        },
+        {
+            "name": "pbr9_far_blue",
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [0.0, 0.0, 1.0, 0.5],
+                "metallicFactor": 0.0,
+                "roughnessFactor": 1.0,
+                "metallicRoughnessTexture": {"index": 0},
+            },
+            "alphaMode": "BLEND",
+            "doubleSided": True,
+        },
+    ]
+    doc = {
+        "asset": {"version": "2.0", "generator": "hwaro-stage9 make_gltf_fixtures.py"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1]}],
+        "nodes": [
+            {"name": "near", "mesh": 0, "translation": [0.0, 0.0, 0.5]},
+            {"name": "far", "mesh": 1, "translation": [0.0, 0.0, 0.0]},
+        ],
+        "meshes": [
+            {
+                "name": "near_quad",
+                "primitives": [
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}
+                ],
+            },
+            {
+                "name": "far_quad",
+                "primitives": [
+                    {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 1}
+                ],
+            },
+        ],
+        "materials": mats,
+        "textures": [{"source": 0, "sampler": 0}],
+        "images": [{"name": "metallic_roughness", "bufferView": img_bv, "mimeType": "image/png"}],
+        "samplers": [
+            {"name": "nearest_clamp", "magFilter": 9728, "minFilter": 9728, "wrapS": 33071, "wrapT": 33071}
+        ],
+        "accessors": acc,
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return build_glb(doc, bb.data)
+
+
+def make_pbr9_mask_shadow():
+    # gltf_alpha_mask style: 8x8 RGBA baseColor (255,100,0), left alpha 255 / right alpha 0,
+    # alphaMode MASK cutoff 0.5, metallic 0, roughness 1, single 1.7x1.7 quad.
+    def px(x, y):
+        return (255, 100, 0, 255 if x < 4 else 0)
+
+    mat = {
+        "name": "pbr9_mask_shadow_mat",
+        "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": 0},
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 1.0,
+        },
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.5,
+    }
+    return make_single_quad(
+        make_png_rgba(8, 8, px),
+        "image/png",
+        mat,
+        "pbr9_mask_shadow_quad",
+        half=0.85,
+        img_name="mask_shadow",
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 # Stage 8 skins + morph targets (Khronos 10/10)
 # ---------------------------------------------------------------------------------------------
 S8_COLOR = [0.2, 0.8, 0.4, 1.0]
@@ -1413,7 +1537,7 @@ def main():
             neg_dir = argv[i]
         elif argv[i] in ("-h", "--help"):
             print("usage: make_gltf_fixtures.py [--negatives DIR]")
-            print("writes the seventeen positive fixtures to assets/ and, with --negatives, the 19 negative ones to DIR")
+            print("writes the twenty positive fixtures to assets/ and, with --negatives, the 19 negative ones to DIR")
             return 0
         else:
             print("unknown argument: %s" % argv[i])
@@ -1441,6 +1565,9 @@ def main():
         ("gltf_morph.glb", make_morph()),
         ("gltf_morph_cubic.glb", make_morph_cubic()),
         ("gltf_morph_skin.glb", make_morph_skin()),
+        ("gltf_pbr9_roughness.glb", make_pbr9_roughness()),
+        ("gltf_pbr9_blend2.glb", make_pbr9_blend2()),
+        ("gltf_pbr9_mask_shadow.glb", make_pbr9_mask_shadow()),
     )
     for name, data in fixtures:
         path = os.path.join(assets, name)

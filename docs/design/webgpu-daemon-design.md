@@ -70,6 +70,7 @@ API 설계 원칙 (baku의 전략 복제):
 > Stage 3 완료(2026-12-13). Stage 4(회귀 게이트·재질 v2·2데몬 동시성)는 [`stage4-plan.md`](stage4-plan.md)가 정한다.
 > Stage 4 완료(2026-12-14). Stage 5(장면 완성도: 스페큘러·HDR 마감·그림자)는 [`stage5-plan.md`](stage5-plan.md)가 정한다.
 > Stage 5 완료(2026-12-14). Stage 6(glTF 실전 확장: 머티리얼·임베드 텍스처·노드 애니메이션)은 [`stage6-plan.md`](stage6-plan.md)가 정한다.
+> Stage 9 완료(2026-12-15). Stage 9(opt-in GGX PBR·4광원·절차적 hemisphere IBL·PBR BLEND 정렬·MASK 그림자)는 [`stage9-plan.md`](stage9-plan.md)가 정한다.
 
 ## 6. 리스크·미확인
 

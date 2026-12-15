@@ -97,3 +97,15 @@ The Stage 8 negative fixtures (10: `neg_skin_joints1.glb` `JOINTS_1`/`WEIGHTS_1`
 `neg_morph_weights_cubic_count.glb`, `neg_morph_node_weights_len.glb`,
 `neg_skin_multi_instance_conflict.glb`) are generated on demand into `run/gltf8_neg/` by
 `python3 tools/make_gltf_fixtures.py --negatives run/gltf8_neg`; they are not committed.
+
+### Stage 9 glTF fixtures (`gltf_pbr9_*.glb`)
+
+All three are authored here by `tools/make_gltf_fixtures.py` (python3 standard library only,
+deterministic; rerunning reproduces the md5 below). They are the checked-in inputs of
+`smoke_pbr9.sh`.
+
+| file | md5 | content |
+| --- | --- | --- |
+| `gltf_pbr9_roughness.glb` (1592 bytes) | `ac014b6322a03dae0bcfcc770519c17b` | 2.0x2.0 quad, 8x8 linear metallicRoughness PNG: 4 roughness columns (G=26/89/166/255) x metallic rows (top B=0, bottom B=255), base white, factors 1 |
+| `gltf_pbr9_blend2.glb` (1996 bytes) | `c2b7940eb723e86a677030e64633c9f3` | two 1.6x1.6 BLEND quads as separate mesh nodes (near z=+0.5 red, far z=0 blue), alpha 0.5, doubleSided, shared linear MR texture (rough 1, metal 0) |
+| `gltf_pbr9_mask_shadow.glb` (1608 bytes) | `a71697656e2acd3ab17dade31937efd4` | 1.7x1.7 quad, 8x8 RGBA baseColor PNG RGB (255,100,0), left alpha 255 / right alpha 0, alphaMode MASK cutoff 0.5, metallic 0, roughness 1 |

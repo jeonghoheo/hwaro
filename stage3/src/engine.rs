@@ -57,6 +57,16 @@ struct U {
     pbr0: vec4<f32>,    // S7-C: x metallic, y roughness, z occlusion_strength, w alpha_cutoff
     pbr1: vec4<f32>,    // S7-C: rgb emissiveFactor, w normal_scale
     pbr2: vec4<f32>,    // S7-C: x alpha_mode_code (0/1/2), y base alpha factor, zw unused
+    // S9-A2 tail: 9 vec4 (144B). Legacy/off draws write zeros here.
+    pbr3: vec4<f32>,    // S9: x mode(0 legacy/1 ggx), y ibl_intensity, z total_light_count(1+extras), w 0
+    ibl_sky: vec4<f32>, // S9: rgb sky radiance, a 0
+    ibl_ground: vec4<f32>, // S9: rgb ground radiance, a 0
+    ext_light0_dir: vec4<f32>, // S9: xyz dir, w 0
+    ext_light0_col: vec4<f32>, // S9: rgb colour, w intensity
+    ext_light1_dir: vec4<f32>,
+    ext_light1_col: vec4<f32>,
+    ext_light2_dir: vec4<f32>,
+    ext_light2_col: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -357,9 +367,145 @@ fn hw_pbr_shade(in: VOutT, vis: f32) -> vec4<f32> {
     return vec4<f32>(diffuse + spec + em, alpha);
 }
 
+// S9-A3: Cook-Torrance GGX direct lighting for one directional light. Pure arithmetic; no
+// sampling or derivatives here (those stay in hw_pbr_shade_ggx's top-level uniform flow).
+fn hw_pbr_ggx_one(
+    n: vec3<f32>,
+    V: vec3<f32>,
+    base: vec3<f32>,
+    f0: vec3<f32>,
+    metallic: f32,
+    r: f32,
+    a2: f32,
+    ndotv: f32,
+    dir: vec3<f32>,
+    light_color: vec3<f32>,
+    vis: f32,
+) -> vec3<f32> {
+    let L = hw_pbr_norm(dir);
+    let ndotl = max(dot(n, L), 0.0);
+    if (ndotl <= 0.0 || ndotv <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let H = hw_pbr_norm(L + V);
+    let ndoth = max(dot(n, H), 0.0);
+    let vdoth = max(dot(V, H), 0.0);
+    let dd = max(ndoth * ndoth * (a2 - 1.0) + 1.0, 1e-6);
+    let D = a2 / (3.14159265 * dd * dd);
+    let k = (r + 1.0) * (r + 1.0) / 8.0;
+    let g1l = ndotl / (ndotl * (1.0 - k) + k);
+    let g1v = ndotv / (ndotv * (1.0 - k) + k);
+    let G = g1l * g1v;
+    let F = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vdoth, 5.0);
+    let diffuse_brdf = (vec3<f32>(1.0) - F) * (1.0 - metallic) * base / 3.14159265;
+    let spec_brdf = D * G * F / max(4.0 * ndotl * ndotv, 1e-6);
+    return (diffuse_brdf + spec_brdf) * light_color * ndotl * vis;
+}
+
+// S9-A3: GGX PBR path. Sampling/TBN/normal-map/alpha order mirrors hw_pbr_shade (whose body is
+// never modified); only the lighting arithmetic differs. Returns vec4(rgb, raw alpha).
+fn hw_pbr_shade_ggx(in: VOutT, vis: f32) -> vec4<f32> {
+    let base_s = textureSample(pbr_base_img, pbr_base_sampler, in.uv);
+    let mr_s = textureSample(pbr_mr_img, pbr_mr_sampler, in.uv);
+    let nrm_s = textureSample(pbr_nrm_img, pbr_nrm_sampler, in.uv);
+    let occ_s = textureSample(pbr_occ_img, pbr_occ_sampler, in.uv).r;
+    let em_s = textureSample(pbr_em_img, pbr_em_sampler, in.uv).rgb;
+
+    let base = u.color.rgb * base_s.rgb;
+    let alpha = u.pbr2.y * base_s.a;
+    let rough = clamp(u.pbr0.y * mr_s.g, 0.0, 1.0);
+    let r = clamp(rough, 0.04, 1.0);
+    let a = r * r;
+    let a2 = a * a;
+    let metallic = clamp(u.pbr0.x * mr_s.b, 0.0, 1.0);
+
+    let n0 = hw_pbr_norm((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    var n = n0;
+    let dp1 = dpdx(in.wpos);
+    let dp2 = dpdy(in.wpos);
+    let du1 = dpdx(in.uv);
+    let du2 = dpdy(in.uv);
+    let det = du1.x * du2.y - du1.y * du2.x;
+    if (abs(det) >= 1e-12) {
+        let inv = 1.0 / det;
+        let T = (dp1 * du2.y - dp2 * du1.y) * inv;
+        let B = (dp2 * du1.x - dp1 * du2.x) * inv;
+        let t2 = dot(T, T);
+        let b2 = dot(B, B);
+        if (t2 > 1e-12 && b2 > 1e-12) {
+            let Tn = T * (1.0 / sqrt(t2));
+            let Bn = B * (1.0 / sqrt(b2));
+            let nm = vec3<f32>(nrm_s.x * 2.0 - 1.0, nrm_s.y * 2.0 - 1.0, nrm_s.z * 2.0 - 1.0);
+            let nms = vec3<f32>(nm.x * u.pbr1.w, nm.y * u.pbr1.w, nm.z);
+            let nl = dot(nms, nms);
+            if (nl > 1e-12) {
+                let nmn = nms * (1.0 / sqrt(nl));
+                let pert = Tn * nmn.x + Bn * nmn.y + n0 * nmn.z;
+                let pl2 = dot(pert, pert);
+                if (pl2 > 1e-12) {
+                    n = pert * (1.0 / sqrt(pl2));
+                }
+            }
+        }
+    }
+
+    let occ = mix(1.0, occ_s, u.pbr0.z);
+    let em = u.pbr1.xyz * em_s;
+    let f0 = mix(vec3<f32>(0.04), base, vec3<f32>(metallic));
+    let V = hw_pbr_norm(u.eye.xyz - in.wpos);
+    let ndotv = max(dot(n, V), 0.0);
+
+    var direct = hw_pbr_ggx_one(
+        n, V, base, f0, metallic, r, a2, ndotv,
+        u.light.xyz, u.lcol.rgb * u.lcol.w, vis
+    );
+    if (u.pbr3.z > 1.5) {
+        direct = direct + hw_pbr_ggx_one(
+            n, V, base, f0, metallic, r, a2, ndotv,
+            u.ext_light0_dir.xyz, u.ext_light0_col.rgb * u.ext_light0_col.w, 1.0
+        );
+    }
+    if (u.pbr3.z > 2.5) {
+        direct = direct + hw_pbr_ggx_one(
+            n, V, base, f0, metallic, r, a2, ndotv,
+            u.ext_light1_dir.xyz, u.ext_light1_col.rgb * u.ext_light1_col.w, 1.0
+        );
+    }
+    if (u.pbr3.z > 3.5) {
+        direct = direct + hw_pbr_ggx_one(
+            n, V, base, f0, metallic, r, a2, ndotv,
+            u.ext_light2_dir.xyz, u.ext_light2_col.rgb * u.ext_light2_col.w, 1.0
+        );
+    }
+
+    let diff_amb = base * (1.0 - metallic) * u.lcol.rgb * u.light.w * occ;
+    let ibl_scale = u.pbr3.y * occ;
+    let sky = u.ibl_sky.rgb;
+    let ground = u.ibl_ground.rgb;
+    let hemi_n = mix(ground, sky, clamp(0.5 + 0.5 * n.y, 0.0, 1.0)) * ibl_scale;
+    let ibl_diff = base * (1.0 - metallic) * hemi_n;
+    let R = reflect(-V, n);
+    let hemi_r = mix(ground, sky, clamp(0.5 + 0.5 * R.y, 0.0, 1.0)) * ibl_scale;
+    let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let rr = r * c0 + c1;
+    let a004 = min(rr.x * rr.x, exp2(-9.28 * clamp(ndotv, 0.0, 1.0))) * rr.x + rr.y;
+    let AB = vec2<f32>(-1.04, 1.04) * a004 + rr.zw;
+    let env_brdf = f0 * AB.x + vec3<f32>(AB.y);
+    let ibl_spec = env_brdf * hemi_r;
+
+    let rgb = direct + diff_amb + ibl_diff + ibl_spec + em;
+    return vec4<f32>(rgb, alpha);
+}
+
 @fragment
 fn fs3p(in: VOutT) -> @location(0) vec4<f32> {
-    let c = hw_pbr_shade(in, 1.0);
+    var c: vec4<f32>;
+    if (u.pbr3.x > 0.5) {
+        c = hw_pbr_shade_ggx(in, 1.0);
+    } else {
+        c = hw_pbr_shade(in, 1.0);
+    }
     if (abs(u.pbr2.x - 1.0) < 0.5 && c.a < u.pbr0.w) {
         discard;
     }
@@ -372,7 +518,12 @@ fn fs3p(in: VOutT) -> @location(0) vec4<f32> {
 @fragment
 fn fs3p_shadow(in: VOutT) -> @location(0) vec4<f32> {
     let vis = hw_shadow(shadow_map_tex, shadow_samp_tex, in.wpos);
-    let c = hw_pbr_shade(in, vis);
+    var c: vec4<f32>;
+    if (u.pbr3.x > 0.5) {
+        c = hw_pbr_shade_ggx(in, vis);
+    } else {
+        c = hw_pbr_shade(in, vis);
+    }
     if (abs(u.pbr2.x - 1.0) < 0.5 && c.a < u.pbr0.w) {
         discard;
     }
@@ -380,6 +531,17 @@ fn fs3p_shadow(in: VOutT) -> @location(0) vec4<f32> {
         return c;
     }
     return vec4<f32>(c.rgb, 1.0);
+}
+
+// S9-A4: depth-only MASK shadow caster. Same vertex as fs3p, alpha-cutout discard in the
+// fragment stage, no colour targets. Uses group 0 (kit uniform) and group 1 (pbr textures).
+@fragment
+fn fs_shadow_mask(in: VOutT) {
+    let base_s = textureSample(pbr_base_img, pbr_base_sampler, in.uv);
+    let base_alpha = u.pbr2.y * base_s.a;
+    if base_alpha < u.pbr0.w {
+        discard;
+    }
 }
 
 // depth-only light pass: position in, light clip out (the per-draw uniform's mvp is lightVP*model)
@@ -540,9 +702,10 @@ fn fspost_hdr(in: POut) -> @location(0) vec4<f32> {
 const LIGHT: [f32; 3] = [-0.35, 0.80, 0.50];
 const AMBIENT: f32 = 0.25;
 /// mvp(64) + model(64) + light(16) + lcol(16) + color(16) + eye(16) + spec(16) + lightVP(64) +
-/// shadow(16) + pbr0/1/2(48) = 336. The S5-C and S7-C tails are appended, so every offset the
-/// older entries read is stable; existing draws write zeros into the PBR tail.
-const UNIFORM_BYTES: u64 = 336;
+/// shadow(16) + pbr0/1/2(48) = 336, plus S9 pbr3/ibl/ext lights (144) = 480. The S5-C,
+/// S7-C and S9 tails are appended, so every offset the older entries read is stable; existing
+/// draws write zeros into the PBR/S9 tail.
+const UNIFORM_BYTES: u64 = 480;
 /// S5-C: one 1024x1024 Depth32Float shadow map per job, charged to the texture budget once.
 const SHADOW_SIZE: u32 = 1024;
 const SHADOW_BYTES: u64 = (SHADOW_SIZE as u64) * (SHADOW_SIZE as u64) * 4;
@@ -728,6 +891,42 @@ impl Default for ShadowCfg {
     }
 }
 
+/// S9-A1: one additional directional light (up to 3 beyond hw.kit.light's primary).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ExtLight {
+    dir: [f32; 3],
+    color: [f32; 3],
+    intensity: f32,
+}
+
+/// S9-A1: opt-in GGX PBR / procedural IBL / extra-light configuration. Default is fully OFF and
+/// matches legacy rendering bit for bit.
+#[derive(Clone, Debug, PartialEq)]
+struct PbrCfg {
+    /// false = legacy (pbr3.x 0), true = GGX (pbr3.x 1)
+    ggx: bool,
+    ibl_intensity: f32,
+    ibl_sky: [f32; 3],
+    ibl_ground: [f32; 3],
+    lights: Vec<ExtLight>,
+    sort_blend: bool,
+    mask_shadow: bool,
+}
+
+impl Default for PbrCfg {
+    fn default() -> Self {
+        PbrCfg {
+            ggx: false,
+            ibl_intensity: 0.0,
+            ibl_sky: [1.0, 1.0, 1.0],
+            ibl_ground: [0.25, 0.25, 0.25],
+            lights: Vec::new(),
+            sort_blend: false,
+            mask_shadow: false,
+        }
+    }
+}
+
 /// One depth-only shadow map plus the comparison sampler and bind group that read it.
 struct ShadowMap {
     _tex: wgpu::Texture,
@@ -859,6 +1058,8 @@ pub struct Gpu {
     pub pipeline_post_hdr: wgpu::RenderPipeline,
     /// S5-C: the depth-only light pass and the six shadow colour variants (3 shapes x 2 targets)
     pub pipeline_shadow: wgpu::RenderPipeline,
+    /// S9-A4: depth-only MASK shadow caster (vs3p + fs_shadow_mask, layout [bgl3, bgl_pbr])
+    pub pipeline_shadow_pbr_mask: wgpu::RenderPipeline,
     pub pipeline3d_shadow: wgpu::RenderPipeline,
     pub pipeline3d_tex_shadow: wgpu::RenderPipeline,
     pub pipeline3d_detail_shadow: wgpu::RenderPipeline,
@@ -889,6 +1090,8 @@ pub struct Gpu {
     pub bgl_pbr: wgpu::BindGroupLayout,
     /// min_uniform_buffer_offset_alignment: per-draw uniform slot stride
     pub slot_align: u32,
+    /// S9: raw device min_uniform_buffer_offset_alignment (for the PBR9_UNIFORM log)
+    pub uniform_align: u32,
     /// S7-C: 1x1 white/flat-normal fallbacks + default linear sampler for missing PBR slots
     pbr_fallback: PbrFallback,
     pub adapter: String,
@@ -1463,6 +1666,39 @@ impl Gpu {
         let pipeline3d_pbr_hdr_blend = pbr_pipeline("kit3d pbr hdr blend", &layout_pbr, HDR_FORMAT, true, false);
         let pipeline3d_pbr_shadow_hdr_blend =
             pbr_pipeline("kit3d pbr shadow hdr blend", &layout_pbr_shadow, HDR_FORMAT, true, true);
+        // S9-A4: opt-in MASK shadow caster (depth-only, no colour targets, alpha cutoff in fragment)
+        let pipeline_shadow_pbr_mask = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow depth pbr mask"),
+            layout: Some(&layout_pbr),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs3p"),
+                compilation_options: Default::default(),
+                buffers: &sh_vbt,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_shadow_mask"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         // global 1x1 replacements for missing PBR slots: white sRGB (base/emissive), white linear
         // (mr/occlusion), flat normal (128,128,255) linear; 16 bytes each, not charged to the budget.
@@ -1811,6 +2047,7 @@ impl Gpu {
             pipeline_bloom,
             pipeline_post_hdr,
             pipeline_shadow,
+            pipeline_shadow_pbr_mask,
             pipeline3d_shadow,
             pipeline3d_tex_shadow,
             pipeline3d_detail_shadow,
@@ -1836,6 +2073,7 @@ impl Gpu {
             bgl_shadow,
             bgl_pbr,
             slot_align,
+            uniform_align: ualign as u32,
             pbr_fallback,
             adapter: info.name,
             backend: format!("{:?}", info.backend),
@@ -1873,6 +2111,10 @@ struct State {
     shadow_logged: Option<(f32, f32)>,
     /// set once the first shadow frame relaxes the analytic centre check to coverage
     shadow_waived: bool,
+    /// S9-A1: opt-in GGX PBR / 4 lights / procedural IBL config (default OFF)
+    pbr_cfg: PbrCfg,
+    /// S9-A1: PBR9_UNIFORM is logged once per job on the first successful hw.kit.pbr
+    pbr_uniform_logged: bool,
 }
 
 pub struct Engine {
@@ -2149,6 +2391,11 @@ const hw = {
       const o = (typeof spec === "string") ? Object.assign({ path: spec }, opts || {}) : (spec || {});
       return __hw.texture({ path: o.path || "", mip: !!o.mip, srgb: !!o.srgb });
     },
+    // pbr(opts): S9-A1 opt-in GGX PBR / extra lights / procedural IBL. Host state is sticky;
+    // validation happens on the host so a bad value fails the job instead of being coerced.
+    pbr: function (opts) {
+      return __hw.pbr(opts || {});
+    },
     // light(opts): the one scene-wide directional light + ambient floor. Values live in the plain
     // JS object hw.kit.light returns, so hw.kit.tween can drive intensity/ambient and calling
     // hw.kit.light() with no arguments re-pushes the current values for the next frame.
@@ -2295,6 +2542,7 @@ impl Extension for Hw {
         let fxop = self.engine.clone();
         let texop = self.engine.clone();
         let lightcap = self.engine.clone();
+        let pbrcap = self.engine.clone();
         let p = &self.engine.params;
         vec![
             (
@@ -2315,6 +2563,7 @@ impl Extension for Hw {
                     ("postFX".into(), HostFunction::direct(move |cx, args| post_fx_op(cx, args, &fxop)).into()),
                     ("texture".into(), HostFunction::direct(move |cx, args| texture_op(cx, args, &texop)).into()),
                     ("light".into(), HostFunction::direct(move |cx, args| light_op(cx, args, &lightcap)).into()),
+                    ("pbr".into(), HostFunction::direct(move |cx, args| pbr_op(cx, args, &pbrcap)).into()),
                 ]),
             ),
             // session snapshot input: seed + params (design §4)
@@ -2511,6 +2760,14 @@ fn local_bounds(mesh: &Mesh) -> (V3, V3) {
             (lo, hi)
         }
     }
+}
+
+/// S9-A4: back-to-front order for PBR BLEND draws. Entries are (draw index, view-space depth);
+/// larger depth (farther) first, ties broken by ascending draw index. Deterministic via total_cmp.
+fn blend_sort_order(entries: &[(usize, f32)]) -> Vec<usize> {
+    let mut v: Vec<(usize, f32)> = entries.to_vec();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.into_iter().map(|(idx, _)| idx).collect()
 }
 
 /// World AABB of every kit draw, as (centre, radius). Radius is the largest distance from the
@@ -3316,8 +3573,8 @@ fn geometry_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     gpu.queue.write_buffer(&ibuf, 0, &idata);
 
     let mut st = engine.state.lock().unwrap();
-    st.next_id += 1;
-    let id = st.next_id;
+    st.next_mesh += 1;
+    let id = st.next_mesh;
     st.meshes.insert(
         id,
         Mesh {
@@ -3824,6 +4081,184 @@ fn light_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> R
     let _ = cx.set(out, "dir", Val::num(dir[0] as f64));
     let _ = cx.set(out, "intensity", Val::num(intensity as f64));
     let _ = cx.set(out, "ambient", Val::num(ambient as f64));
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
+// kit.pbr (S9-A1): opt-in GGX PBR / extra directional lights / procedural IBL config. Sticky:
+// omitted fields keep their previous value, and every field is validated before the whole cfg is
+// committed, so a rejected call never partially updates State.pbr_cfg.
+// ---------------------------------------------------------------------------------------------
+fn pbr_finite<'a>(cx: &mut HostCtx<'a>, v: Val<'a>, what: &str) -> Result<f32, Val<'a>> {
+    match v.as_f64() {
+        Some(n) if n.is_finite() && (n as f32).is_finite() => Ok(n as f32),
+        _ => Err(cx.error(&format!("hw: kit.pbr {what} must be a finite number"))),
+    }
+}
+
+fn pbr_range<'a>(cx: &mut HostCtx<'a>, v: Val<'a>, what: &str, lo: f32, hi: f32) -> Result<f32, Val<'a>> {
+    let n = pbr_finite(cx, v, what)?;
+    if n < lo || n > hi {
+        return Err(cx.error(&format!("hw: kit.pbr {what} must be within {lo}..={hi}")));
+    }
+    Ok(n)
+}
+
+fn pbr_vec3<'a>(
+    cx: &mut HostCtx<'a>,
+    v: Val<'a>,
+    what: &str,
+    range: Option<(f32, f32)>,
+) -> Result<[f32; 3], Val<'a>> {
+    let len = match cx.array_len(v) {
+        Some(n) => n as usize,
+        None => return Err(cx.error(&format!("hw: kit.pbr {what} must be an array of 3 numbers"))),
+    };
+    if len != 3 {
+        return Err(cx.error(&format!("hw: kit.pbr {what} must have length 3, got {len}")));
+    }
+    let mut out = [0.0f32; 3];
+    for i in 0..3 {
+        let item = match cx.get_index(v, i as u32) {
+            Ok(it) => it,
+            Err(_) => return Err(cx.error(&format!("hw: kit.pbr {what}[{i}] is not readable"))),
+        };
+        let name = format!("{what}[{i}]");
+        out[i] = match range {
+            Some((lo, hi)) => pbr_range(cx, item, &name, lo, hi)?,
+            None => pbr_finite(cx, item, &name)?,
+        };
+    }
+    Ok(out)
+}
+
+fn pbr_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let opts = args.get(0);
+    if cx.type_of(opts) != "object" {
+        return Err(cx.error("hw: kit.pbr expects an options object"));
+    }
+    let prev = engine.state.lock().unwrap().pbr_cfg.clone();
+    let mut cfg = prev.clone();
+
+    let brdf_v = cx.get(opts, "brdf").unwrap_or(Val::undefined());
+    if cx.type_of(brdf_v) != "undefined" {
+        let name = match cx.text(brdf_v) {
+            Some(t) => t.into_owned(),
+            None => return Err(cx.error("hw: kit.pbr brdf must be a string (\"legacy\" or \"ggx\")")),
+        };
+        cfg.ggx = match name.as_str() {
+            "legacy" => false,
+            "ggx" => true,
+            _ => return Err(cx.error("hw: kit.pbr brdf must be \"legacy\" or \"ggx\"")),
+        };
+    }
+
+    let ibl_v = cx.get(opts, "ibl").unwrap_or(Val::undefined());
+    if cx.type_of(ibl_v) != "undefined" {
+        if cx.type_of(ibl_v) != "object" {
+            return Err(cx.error("hw: kit.pbr ibl must be an object"));
+        }
+        let iv = cx.get(ibl_v, "intensity").unwrap_or(Val::undefined());
+        if cx.type_of(iv) != "undefined" {
+            cfg.ibl_intensity = pbr_range(cx, iv, "ibl intensity", 0.0, 8.0)?;
+        }
+        let sky_v = cx.get(ibl_v, "sky").unwrap_or(Val::undefined());
+        if cx.type_of(sky_v) != "undefined" {
+            cfg.ibl_sky = pbr_vec3(cx, sky_v, "ibl sky", Some((0.0, 8.0)))?;
+        }
+        let ground_v = cx.get(ibl_v, "ground").unwrap_or(Val::undefined());
+        if cx.type_of(ground_v) != "undefined" {
+            cfg.ibl_ground = pbr_vec3(cx, ground_v, "ibl ground", Some((0.0, 8.0)))?;
+        }
+    }
+
+    let lights_v = cx.get(opts, "lights").unwrap_or(Val::undefined());
+    if cx.type_of(lights_v) != "undefined" {
+        let len = match cx.array_len(lights_v) {
+            Some(n) => n as usize,
+            None => return Err(cx.error("hw: kit.pbr lights must be an array")),
+        };
+        if len > 3 {
+            return Err(cx.error("hw: kit.pbr lights: at most 3 additional lights (4 total with hw.kit.light)"));
+        }
+        let mut lights: Vec<ExtLight> = Vec::with_capacity(len);
+        for i in 0..len {
+            let item = match cx.get_index(lights_v, i as u32) {
+                Ok(it) => it,
+                Err(_) => return Err(cx.error(&format!("hw: kit.pbr lights[{i}] is not readable"))),
+            };
+            if cx.type_of(item) != "object" {
+                return Err(cx.error(&format!("hw: kit.pbr lights[{i}] must be an object")));
+            }
+            let dir_v = cx.get(item, "dir").unwrap_or(Val::undefined());
+            if cx.type_of(dir_v) == "undefined" {
+                return Err(cx.error(&format!("hw: kit.pbr lights[{i}] dir is required")));
+            }
+            let dir = pbr_vec3(cx, dir_v, &format!("lights[{i}] dir"), None)?;
+            if dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2] < 1e-12 {
+                return Err(cx.error(&format!("hw: kit.pbr lights[{i}] dir must not be the zero vector")));
+            }
+            let color_v = cx.get(item, "color").unwrap_or(Val::undefined());
+            let color = if cx.type_of(color_v) == "undefined" {
+                [1.0f32, 1.0, 1.0]
+            } else {
+                pbr_vec3(cx, color_v, &format!("lights[{i}] color"), Some((0.0, 8.0)))?
+            };
+            let intensity_v = cx.get(item, "intensity").unwrap_or(Val::undefined());
+            let intensity = if cx.type_of(intensity_v) == "undefined" {
+                1.0f32
+            } else {
+                pbr_range(cx, intensity_v, &format!("lights[{i}] intensity"), 0.0, 8.0)?
+            };
+            lights.push(ExtLight { dir, color, intensity });
+        }
+        cfg.lights = lights;
+    }
+
+    let sb_v = cx.get(opts, "sortBlend").unwrap_or(Val::undefined());
+    if cx.type_of(sb_v) != "undefined" {
+        match cx.type_of(sb_v) {
+            "boolean" => cfg.sort_blend = sb_v.as_bool().unwrap_or(false),
+            _ => return Err(cx.error("hw: kit.pbr sortBlend must be a boolean")),
+        }
+    }
+    let ms_v = cx.get(opts, "maskShadow").unwrap_or(Val::undefined());
+    if cx.type_of(ms_v) != "undefined" {
+        match cx.type_of(ms_v) {
+            "boolean" => cfg.mask_shadow = ms_v.as_bool().unwrap_or(false),
+            _ => return Err(cx.error("hw: kit.pbr maskShadow must be a boolean")),
+        }
+    }
+
+    let changed = cfg != prev;
+    {
+        let mut st = engine.state.lock().unwrap();
+        st.pbr_cfg = cfg.clone();
+        if !st.pbr_uniform_logged {
+            engine.op_log.lock().unwrap().push(format!(
+                "PBR9_UNIFORM bytes={} slot_align={} ualign={}",
+                UNIFORM_BYTES, engine.gpu.slot_align, engine.gpu.uniform_align
+            ));
+            st.pbr_uniform_logged = true;
+        }
+        if changed {
+            engine.op_log.lock().unwrap().push(format!(
+                "PBR9 mode={} lights_total={} ibl={} sort_blend={} mask_shadow={}",
+                if cfg.ggx { "ggx" } else { "legacy" },
+                1 + cfg.lights.len(),
+                cfg.ibl_intensity,
+                cfg.sort_blend,
+                cfg.mask_shadow
+            ));
+        }
+    }
+    let out = cx.object();
+    let _ = cx.set(out, "ok", Val::bool(true));
+    let _ = cx.set(out, "ggx", Val::bool(cfg.ggx));
+    let _ = cx.set(out, "lights", Val::num(cfg.lights.len() as f64));
+    let _ = cx.set(out, "ibl", Val::num(cfg.ibl_intensity as f64));
+    let _ = cx.set(out, "sortBlend", Val::bool(cfg.sort_blend));
+    let _ = cx.set(out, "maskShadow", Val::bool(cfg.mask_shadow));
     Ok(out)
 }
 
@@ -4354,9 +4789,10 @@ fn expected_center(
 fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, String> {
     let mut st = engine.state.lock().unwrap();
     let t = st.frame_no;
-    let State { canvases, meshes, cameras, light, textures, tex_bytes, shadow, shadow_logged, shadow_waived, .. } =
+    let State { canvases, meshes, cameras, light, textures, tex_bytes, shadow, shadow_logged, shadow_waived, pbr_cfg, .. } =
         &mut *st;
     let light = *light;
+    let pbr_cfg = pbr_cfg.clone();
     let Some(cv) = canvases.get_mut(&id) else {
         return Err(format!("renderFramePng on unknown canvas {id}"));
     };
@@ -4549,6 +4985,40 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
                     bytes.extend_from_slice(&0.0f32.to_le_bytes());
                 }
             }
+            // S9-A2 tail: 9 vec4 (144 bytes). Only GGX-on PBR meshes carry values; legacy/off and
+            // non-PBR draws write zeros so every older path keeps its exact arithmetic.
+            if pbr_cfg.ggx && mesh.pbr.is_some() {
+                for f in [1.0f32, pbr_cfg.ibl_intensity, (1 + pbr_cfg.lights.len()) as f32, 0.0].iter() {
+                    bytes.extend_from_slice(&f.to_le_bytes());
+                }
+                for f in [pbr_cfg.ibl_sky[0], pbr_cfg.ibl_sky[1], pbr_cfg.ibl_sky[2], 0.0].iter() {
+                    bytes.extend_from_slice(&f.to_le_bytes());
+                }
+                for f in [pbr_cfg.ibl_ground[0], pbr_cfg.ibl_ground[1], pbr_cfg.ibl_ground[2], 0.0].iter() {
+                    bytes.extend_from_slice(&f.to_le_bytes());
+                }
+                for j in 0..3 {
+                    match pbr_cfg.lights.get(j) {
+                        Some(l) => {
+                            for f in [l.dir[0], l.dir[1], l.dir[2], 0.0].iter() {
+                                bytes.extend_from_slice(&f.to_le_bytes());
+                            }
+                            for f in [l.color[0], l.color[1], l.color[2], l.intensity].iter() {
+                                bytes.extend_from_slice(&f.to_le_bytes());
+                            }
+                        }
+                        None => {
+                            for _ in 0..8 {
+                                bytes.extend_from_slice(&0.0f32.to_le_bytes());
+                            }
+                        }
+                    }
+                }
+            } else {
+                for _ in 0..36 {
+                    bytes.extend_from_slice(&0.0f32.to_le_bytes());
+                }
+            }
             engine.gpu.queue.write_buffer(ubuf, i as u64 * slot, &bytes);
         }
     }
@@ -4652,6 +5122,14 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             for (k, f) in m4_cols(&lvpm).iter().enumerate() {
                 bytes[k * 4..k * 4 + 4].copy_from_slice(&f.to_le_bytes());
             }
+            // S9-A4: mask caster reads pbr0.w (alpha_cutoff @300), pbr2.x (alpha_mode @320) and
+            // pbr2.y (base_alpha @324). Legacy-only draws keep zeros; existing shadow pixels are
+            // unchanged because pipeline_shadow only reads mvp.
+            if let Some(pbr) = mesh.pbr.as_ref() {
+                bytes[300..304].copy_from_slice(&pbr.alpha_cutoff.to_le_bytes());
+                bytes[320..324].copy_from_slice(&pbr.alpha_mode.to_le_bytes());
+                bytes[324..328].copy_from_slice(&pbr.base_alpha.to_le_bytes());
+            }
             engine.gpu.queue.write_buffer(subuf, i as u64 * slot, &bytes);
         }
     }
@@ -4673,13 +5151,33 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
                 multiview_mask: None,
             });
             pass.set_pipeline(&engine.gpu.pipeline_shadow);
+            let mut cur_mask = false;
             for (i, d) in draws.iter().enumerate() {
                 let Some(mesh) = meshes.get(&d.mesh) else { continue };
-                // S7-C: non-OPAQUE PBR meshes (MASK/BLEND) do not write the shadow depth map
+                // S9-A4: BLEND (>1.5) never writes the shadow depth map. With maskShadow on, a
+                // MASK (~1) mesh with uvs takes the cutout caster; OPAQUE/legacy keep pipeline_shadow.
+                let mut use_mask = false;
                 if let Some(pbr) = mesh.pbr.as_ref() {
-                    if pbr.alpha_mode > 0.5 {
+                    if pbr.alpha_mode > 1.5 {
                         continue;
                     }
+                    let is_mask = (pbr.alpha_mode - 1.0).abs() < 0.5;
+                    use_mask = pbr_cfg.mask_shadow && is_mask && mesh.uvbuf.is_some();
+                    if !use_mask && pbr.alpha_mode > 0.5 {
+                        continue;
+                    }
+                }
+                if use_mask {
+                    if !cur_mask {
+                        pass.set_pipeline(&engine.gpu.pipeline_shadow_pbr_mask);
+                        cur_mask = true;
+                    }
+                    let pbr = mesh.pbr.as_ref().unwrap();
+                    pass.set_bind_group(1, &pbr.bind, &[]);
+                    pass.set_vertex_buffer(1, mesh.uvbuf.as_ref().unwrap().slice(..));
+                } else if cur_mask {
+                    pass.set_pipeline(&engine.gpu.pipeline_shadow);
+                    cur_mask = false;
                 }
                 pass.set_bind_group(0, bind, &[(i as u32) * engine.gpu.slot_align]);
                 pass.set_vertex_buffer(0, mesh.vbuf.slice(..));
@@ -4832,14 +5330,44 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
                 // S7-C second loop: PBR BLEND draws, same render pass, alpha blend state with
-                // depth write disabled, after every opaque/mask draw; no sorting (glTF prim order)
-                let mut cur_blend = false;
+                // depth write disabled, after every opaque/mask draw. S9-A4 sortBlend=true orders
+                // them back-to-front by view-space depth of the mesh bounds centre (tie: draw idx).
+                let mut blend_entries: Vec<(usize, f32)> = Vec::new();
                 for (i, d) in draws.iter().enumerate() {
                     let Some(mesh) = meshes.get(&d.mesh) else { continue };
                     let Some(pbr) = mesh.pbr.as_ref() else { continue };
                     if pbr.alpha_mode <= 1.5 {
                         continue;
                     }
+                    if mesh.uvbuf.is_none() {
+                        continue;
+                    }
+                    let depth = match cameras.get(&d.camera) {
+                        Some(cam) => {
+                            let (lo, hi) = local_bounds(mesh);
+                            let center = [
+                                (lo[0] + hi[0]) * 0.5,
+                                (lo[1] + hi[1]) * 0.5,
+                                (lo[2] + hi[2]) * 0.5,
+                            ];
+                            let model = m4_model(d.pos, d.rot, d.scale * mesh.size);
+                            let wc = m4_apply(&model, center);
+                            v_dot(v_sub(wc, cam.eye), cam.fwd)
+                        }
+                        None => 0.0,
+                    };
+                    blend_entries.push((i, depth));
+                }
+                let blend_order: Vec<usize> = if pbr_cfg.sort_blend {
+                    blend_sort_order(&blend_entries)
+                } else {
+                    blend_entries.iter().map(|e| e.0).collect()
+                };
+                let mut cur_blend = false;
+                for i in blend_order {
+                    let d = &draws[i];
+                    let Some(mesh) = meshes.get(&d.mesh) else { continue };
+                    let Some(pbr) = mesh.pbr.as_ref() else { continue };
                     let Some(uvbuf) = mesh.uvbuf.as_ref() else { continue };
                     if !cur_blend {
                         pass.set_pipeline(p_pbr_blend);
@@ -5846,4 +6374,33 @@ pub fn probe_mp4(mp4: &str) -> Result<(u64, String), String> {
         }
     }
     Ok((frames, fps))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blend_sort_order;
+
+    #[test]
+    fn blend_sort_empty_and_single() {
+        assert_eq!(blend_sort_order(&[]), Vec::<usize>::new());
+        assert_eq!(blend_sort_order(&[(7, 1.5)]), vec![7]);
+    }
+
+    #[test]
+    fn blend_sort_far_first() {
+        let entries = [(0, 1.0f32), (1, 5.0), (2, 3.0), (3, 5.0)];
+        assert_eq!(blend_sort_order(&entries), vec![1, 3, 2, 0]);
+    }
+
+    #[test]
+    fn blend_sort_tie_breaks_by_index() {
+        let entries = [(4, 2.0f32), (1, 2.0), (3, 2.0), (0, 2.0)];
+        assert_eq!(blend_sort_order(&entries), vec![0, 1, 3, 4]);
+    }
+
+    #[test]
+    fn blend_sort_uses_total_cmp() {
+        let entries = [(0, -0.0f32), (1, 0.0f32), (2, -1.0f32)];
+        assert_eq!(blend_sort_order(&entries), vec![1, 0, 2]);
+    }
 }
