@@ -698,6 +698,523 @@ def make_pbr_normal():
 
 
 # ---------------------------------------------------------------------------------------------
+# Stage 8 skins + morph targets (Khronos 10/10)
+# ---------------------------------------------------------------------------------------------
+S8_COLOR = [0.2, 0.8, 0.4, 1.0]
+S8_SIN45 = 0.7071067811865476
+
+
+def _s8_mat():
+    return {"name": "s8_mat", "pbrMetallicRoughness": {"baseColorFactor": S8_COLOR}}
+
+
+def _s8_asset():
+    return {"version": "2.0", "generator": "hwaro-stage8 make_gltf_fixtures.py"}
+
+
+def _s8_skin_geometry(indexed=True, flat_u8=False):
+    """Left rect x[-0.9,0.1] and right rect x[0.1,0.9], y[-0.2,0.2], z=0."""
+    left = [(-0.9, -0.2), (0.1, -0.2), (0.1, 0.2), (-0.9, 0.2)]
+    right = [(0.1, -0.2), (0.9, -0.2), (0.9, 0.2), (0.1, 0.2)]
+    corners = [(0, 1, 2), (0, 2, 3)]
+    if indexed:
+        verts = left + right
+        joints = [[0, 0, 0, 0]] * 4 + [[0, 1, 0, 0]] * 4
+        weights = [[1.0, 0.0, 0.0, 0.0]] * 4 + [[0.0, 1.0, 0.0, 0.0]] * 4
+        idx = []
+        for base in (0, 4):
+            for tri in corners:
+                idx.extend(base + k for k in tri)
+        return verts, joints, weights, idx
+    # non-indexed triangle soup matching the indexed flat-normal expansion order
+    verts = []
+    joints = []
+    weights = []
+    for base, side in ((0, 0), (4, 1)):
+        for tri in corners:
+            for k in tri:
+                x, y = (left if side == 0 else right)[k]
+                verts.append((x, y))
+                joints.append([0, side, 0, 0])
+                weights.append([1.0 if side == 0 else 0.0, 1.0 if side == 1 else 0.0, 0.0, 0.0])
+    return verts, joints, weights, None
+
+
+def _skin_ibms():
+    # joint0 rest T(-0.5) inverse = T(+0.5); joint1 rest T(+0.5) inverse = T(-0.5)
+    ident = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    ibm0 = list(ident)
+    ibm0[12] = 0.5
+    ibm1 = list(ident)
+    ibm1[12] = -0.5
+    return ibm0 + ibm1
+
+
+def make_skin():
+    bb = BinBuilder()
+    verts, joints, weights, idx = _s8_skin_geometry(indexed=True)
+    positions = [c for x, y in verts for c in (x, y, 0.0)]
+    normals = [c for _ in verts for c in (0.0, 0.0, 1.0)]
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    nrm_bv = bb.add_view(f32s(normals), 34962)
+    joints_bv = bb.add_view(struct.pack("<32H", *[j for row in joints for j in row]), 34962)
+    weights_bv = bb.add_view(f32s([w for row in weights for w in row]), 34962)
+    idx_bv = bb.add_view(struct.pack("<12H", *idx), 34963)
+    ibm_bv = bb.add_view(f32s(_skin_ibms()))
+    time_bv = bb.add_view(f32s([0.0, 1.0]))
+    rot_bv = bb.add_view(f32s([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, S8_SIN45, S8_SIN45]))
+    doc = {
+        "asset": _s8_asset(),
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {"name": "rig", "children": [1, 2, 3]},
+            {"name": "skinned", "mesh": 0, "skin": 0, "translation": [1.5, 0.5, 0.0]},
+            {"name": "joint0", "translation": [-0.5, 0.0, 0.0]},
+            {"name": "joint1", "translation": [0.5, 0.0, 0.0]},
+        ],
+        "meshes": [
+            {
+                "name": "skin_quad",
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1, "JOINTS_0": 2, "WEIGHTS_0": 3},
+                        "indices": 4,
+                        "material": 0,
+                    }
+                ],
+            }
+        ],
+        "materials": [_s8_mat()],
+        "skins": [{"name": "two_bone", "joints": [2, 3], "inverseBindMatrices": 5, "skeleton": 0}],
+        "animations": [
+            {
+                "name": "Rotate",
+                "channels": [{"sampler": 0, "target": {"node": 3, "path": "rotation"}}],
+                "samplers": [{"input": 6, "output": 7, "interpolation": "LINEAR"}],
+            }
+        ],
+        "accessors": [
+            {"bufferView": pos_bv, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-0.9, -0.2, 0.0], "max": [0.9, 0.2, 0.0]},
+            {"bufferView": nrm_bv, "componentType": 5126, "count": 8, "type": "VEC3"},
+            {"bufferView": joints_bv, "componentType": 5123, "count": 8, "type": "VEC4"},
+            {"bufferView": weights_bv, "componentType": 5126, "count": 8, "type": "VEC4"},
+            {"bufferView": idx_bv, "componentType": 5123, "count": 12, "type": "SCALAR"},
+            {"bufferView": ibm_bv, "componentType": 5126, "count": 2, "type": "MAT4"},
+            {"bufferView": time_bv, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [1.0]},
+            {"bufferView": rot_bv, "componentType": 5126, "count": 2, "type": "VEC4"},
+        ],
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return build_glb(doc, bb.data)
+
+
+def make_skin_flat():
+    bb = BinBuilder()
+    verts, joints, weights, _idx = _s8_skin_geometry(indexed=False, flat_u8=True)
+    positions = [c for x, y in verts for c in (x, y, 0.0)]
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    joints_bv = bb.add_view(struct.pack("<48H", *[j for row in joints for j in row]), 34962)
+    wbytes = bytearray()
+    for row in weights:
+        wbytes.extend((int(round(row[0] * 255)), int(round(row[1] * 255)), int(round(row[2] * 255)), int(round(row[3] * 255))))
+    weights_bv = bb.add_view(bytes(wbytes), 34962)
+    ibm_bv = bb.add_view(f32s(_skin_ibms()))
+    time_bv = bb.add_view(f32s([0.0, 1.0]))
+    rot_bv = bb.add_view(f32s([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, S8_SIN45, S8_SIN45]))
+    doc = {
+        "asset": _s8_asset(),
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {"name": "rig", "children": [1, 2, 3]},
+            {"name": "skinned", "mesh": 0, "skin": 0, "translation": [1.5, 0.5, 0.0]},
+            {"name": "joint0", "translation": [-0.5, 0.0, 0.0]},
+            {"name": "joint1", "translation": [0.5, 0.0, 0.0]},
+        ],
+        "meshes": [
+            {
+                "name": "skin_flat_quad",
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2},
+                        "material": 0,
+                    }
+                ],
+            }
+        ],
+        "materials": [_s8_mat()],
+        "skins": [{"name": "two_bone", "joints": [2, 3], "inverseBindMatrices": 3, "skeleton": 0}],
+        "animations": [
+            {
+                "name": "Rotate",
+                "channels": [{"sampler": 0, "target": {"node": 3, "path": "rotation"}}],
+                "samplers": [{"input": 4, "output": 5, "interpolation": "LINEAR"}],
+            }
+        ],
+        "accessors": [
+            {"bufferView": pos_bv, "componentType": 5126, "count": 12, "type": "VEC3", "min": [-0.9, -0.2, 0.0], "max": [0.9, 0.2, 0.0]},
+            {"bufferView": joints_bv, "componentType": 5123, "count": 12, "type": "VEC4"},
+            {"bufferView": weights_bv, "componentType": 5121, "normalized": True, "count": 12, "type": "VEC4"},
+            {"bufferView": ibm_bv, "componentType": 5126, "count": 2, "type": "MAT4"},
+            {"bufferView": time_bv, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [1.0]},
+            {"bufferView": rot_bv, "componentType": 5126, "count": 2, "type": "VEC4"},
+        ],
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return build_glb(doc, bb.data)
+
+
+def _s8_quad_arrays(half=0.6):
+    positions = [-half, -half, 0.0, half, -half, 0.0, half, half, 0.0, -half, half, 0.0]
+    normals = [0.0, 0.0, 1.0] * 4
+    idx = [0, 1, 2, 0, 2, 3]
+    return positions, normals, idx
+
+
+def make_morph():
+    bb = BinBuilder()
+    positions, normals, idx = _s8_quad_arrays()
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    nrm_bv = bb.add_view(f32s(normals), 34962)
+    idx_bv = bb.add_view(struct.pack("<6H", *idx), 34963)
+    t0p_bv = bb.add_view(f32s([0.4, 0.0, 0.0] * 4))
+    # NORMAL deltas tilt the base +Z normal: weights [1,1] -> normalize([1,1,1])
+    t0n_bv = bb.add_view(f32s([1.0, 0.0, 0.0] * 4))
+    t1p_bv = bb.add_view(f32s([0.0, 0.4, 0.0] * 4))
+    t1n_bv = bb.add_view(f32s([0.0, 1.0, 0.0] * 4))
+    time_bv = bb.add_view(f32s([0.0, 1.0]))
+    w_bv = bb.add_view(f32s([0.0, 0.0, 1.0, 1.0]))
+    doc = {
+        "asset": _s8_asset(),
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "morph_node", "mesh": 0}],
+        "meshes": [
+            {
+                "name": "morph_quad",
+                "weights": [0.0, 0.0],
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1},
+                        "indices": 2,
+                        "material": 0,
+                        "targets": [{"POSITION": 3, "NORMAL": 4}, {"POSITION": 5, "NORMAL": 6}],
+                    }
+                ],
+            }
+        ],
+        "materials": [_s8_mat()],
+        "animations": [
+            {
+                "name": "Morph",
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}],
+                "samplers": [{"input": 7, "output": 8, "interpolation": "LINEAR"}],
+            }
+        ],
+        "accessors": [
+            {"bufferView": pos_bv, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-0.6, -0.6, 0.0], "max": [0.6, 0.6, 0.0]},
+            {"bufferView": nrm_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": idx_bv, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            {"bufferView": t0p_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": t0n_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": t1p_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": t1n_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": time_bv, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [1.0]},
+            {"bufferView": w_bv, "componentType": 5126, "count": 4, "type": "SCALAR"},
+        ],
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return build_glb(doc, bb.data)
+
+
+def make_morph_cubic():
+    bb = BinBuilder()
+    positions, normals, idx = _s8_quad_arrays()
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    nrm_bv = bb.add_view(f32s(normals), 34962)
+    idx_bv = bb.add_view(struct.pack("<6H", *idx), 34963)
+    tp_bv = bb.add_view(f32s([2.0, 0.0, 0.0] * 4))
+    tn_bv = bb.add_view(f32s([0.0, 0.0, 0.3] * 4))
+    time_bv = bb.add_view(f32s([0.0, 1.0]))
+    # key0: in 0, value 0, out 1; key1: in 0, value 1, out 0 -> t=0.5 weight 0.625
+    w_bv = bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 1.0, 0.0]))
+    doc = {
+        "asset": _s8_asset(),
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "cubic_node", "mesh": 0}],
+        "meshes": [
+            {
+                "name": "cubic_quad",
+                "weights": [0.0],
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1},
+                        "indices": 2,
+                        "material": 0,
+                        "targets": [{"POSITION": 3, "NORMAL": 4}],
+                    }
+                ],
+            }
+        ],
+        "materials": [_s8_mat()],
+        "animations": [
+            {
+                "name": "Cubic",
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}],
+                "samplers": [{"input": 5, "output": 6, "interpolation": "CUBICSPLINE"}],
+            }
+        ],
+        "accessors": [
+            {"bufferView": pos_bv, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-0.6, -0.6, 0.0], "max": [0.6, 0.6, 0.0]},
+            {"bufferView": nrm_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": idx_bv, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            {"bufferView": tp_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": tn_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": time_bv, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [1.0]},
+            {"bufferView": w_bv, "componentType": 5126, "count": 6, "type": "SCALAR"},
+        ],
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return build_glb(doc, bb.data)
+
+
+def make_morph_skin():
+    bb = BinBuilder()
+    positions, normals, idx = _s8_quad_arrays()
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    nrm_bv = bb.add_view(f32s(normals), 34962)
+    idx_bv = bb.add_view(struct.pack("<6H", *idx), 34963)
+    tp_bv = bb.add_view(f32s([0.4, 0.0, 0.0] * 4))
+    tn_bv = bb.add_view(f32s([0.0, 0.0, 0.5] * 4))
+    joints_bv = bb.add_view(struct.pack("<16H", *([0, 0, 0, 0] * 4)), 34962)
+    weights_bv = bb.add_view(f32s([1.0, 0.0, 0.0, 0.0] * 4), 34962)
+    ibm = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    ibm_bv = bb.add_view(f32s(ibm))
+    doc = {
+        "asset": _s8_asset(),
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {"name": "rig", "children": [1, 2]},
+            {"name": "morph_skinned", "mesh": 0, "skin": 0, "weights": [1.0]},
+            {"name": "joint", "rotation": [0.0, 0.0, S8_SIN45, S8_SIN45]},
+        ],
+        "meshes": [
+            {
+                "name": "morph_skin_quad",
+                "weights": [0.0],
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1, "JOINTS_0": 5, "WEIGHTS_0": 6},
+                        "indices": 2,
+                        "material": 0,
+                        "targets": [{"POSITION": 3, "NORMAL": 4}],
+                    }
+                ],
+            }
+        ],
+        "materials": [_s8_mat()],
+        "skins": [{"name": "one_bone", "joints": [2], "inverseBindMatrices": 7}],
+        "accessors": [
+            {"bufferView": pos_bv, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-0.6, -0.6, 0.0], "max": [0.6, 0.6, 0.0]},
+            {"bufferView": nrm_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": idx_bv, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            {"bufferView": tp_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": tn_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": joints_bv, "componentType": 5123, "count": 4, "type": "VEC4"},
+            {"bufferView": weights_bv, "componentType": 5126, "count": 4, "type": "VEC4"},
+            {"bufferView": ibm_bv, "componentType": 5126, "count": 1, "type": "MAT4"},
+        ],
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return build_glb(doc, bb.data)
+
+
+def _s8_skin_neg_base():
+    bb = BinBuilder()
+    verts, joints, weights, idx = _s8_skin_geometry(indexed=True)
+    positions = [c for x, y in verts for c in (x, y, 0.0)]
+    normals = [c for _ in verts for c in (0.0, 0.0, 1.0)]
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    nrm_bv = bb.add_view(f32s(normals), 34962)
+    joints_bv = bb.add_view(struct.pack("<32H", *[j for row in joints for j in row]), 34962)
+    weights_bv = bb.add_view(f32s([w for row in weights for w in row]), 34962)
+    idx_bv = bb.add_view(struct.pack("<12H", *idx), 34963)
+    ibm_bv = bb.add_view(f32s(_skin_ibms()))
+    doc = {
+        "asset": {"version": "2.0", "generator": "hwaro-stage8 make_gltf_fixtures.py (negative)"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {"name": "rig", "children": [1, 2, 3]},
+            {"name": "skinned", "mesh": 0, "skin": 0},
+            {"name": "joint0", "translation": [-0.5, 0.0, 0.0]},
+            {"name": "joint1", "translation": [0.5, 0.0, 0.0]},
+        ],
+        "meshes": [
+            {
+                "name": "neg_skin_quad",
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1, "JOINTS_0": 2, "WEIGHTS_0": 3},
+                        "indices": 4,
+                        "material": 0,
+                    }
+                ],
+            }
+        ],
+        "materials": [_s8_mat()],
+        "skins": [{"name": "two_bone", "joints": [2, 3], "inverseBindMatrices": 5}],
+        "accessors": [
+            {"bufferView": pos_bv, "componentType": 5126, "count": 8, "type": "VEC3", "min": [-0.9, -0.2, 0.0], "max": [0.9, 0.2, 0.0]},
+            {"bufferView": nrm_bv, "componentType": 5126, "count": 8, "type": "VEC3"},
+            {"bufferView": joints_bv, "componentType": 5123, "count": 8, "type": "VEC4"},
+            {"bufferView": weights_bv, "componentType": 5126, "count": 8, "type": "VEC4"},
+            {"bufferView": idx_bv, "componentType": 5123, "count": 12, "type": "SCALAR"},
+            {"bufferView": ibm_bv, "componentType": 5126, "count": 2, "type": "MAT4"},
+        ],
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return bb, doc
+
+
+def make_neg_skin_joints1():
+    bb, doc = _s8_skin_neg_base()
+    attrs = doc["meshes"][0]["primitives"][0]["attributes"]
+    attrs["JOINTS_1"] = 2
+    attrs["WEIGHTS_1"] = 3
+    return build_glb(doc, bb.data)
+
+
+def make_neg_skin_bad_ibm_count():
+    bb, doc = _s8_skin_neg_base()
+    doc["accessors"][5]["count"] = 1
+    return build_glb(doc, bb.data)
+
+
+def make_neg_skin_joint_oob():
+    bb, doc = _s8_skin_neg_base()
+    off = bb.views[2]["byteOffset"]
+    struct.pack_into("<H", bb.data, off, 2)
+    return build_glb(doc, bb.data)
+
+
+def make_neg_skin_weight_negative():
+    bb, doc = _s8_skin_neg_base()
+    off = bb.views[3]["byteOffset"]
+    struct.pack_into("<f", bb.data, off, -0.5)
+    return build_glb(doc, bb.data)
+
+
+def make_neg_skin_weights_count():
+    bb, doc = _s8_skin_neg_base()
+    doc["accessors"][3]["count"] = 7
+    return build_glb(doc, bb.data)
+
+
+def make_neg_skin_multi_instance_conflict():
+    bb, doc = _s8_skin_neg_base()
+    doc["nodes"][0]["children"] = [1, 2, 3, 4]
+    doc["nodes"].append({"name": "skinned2", "mesh": 0, "skin": 0})
+    return build_glb(doc, bb.data)
+
+
+def _s8_morph_neg_base():
+    bb = BinBuilder()
+    positions, normals, idx = _s8_quad_arrays()
+    pos_bv = bb.add_view(f32s(positions), 34962)
+    nrm_bv = bb.add_view(f32s(normals), 34962)
+    idx_bv = bb.add_view(struct.pack("<6H", *idx), 34963)
+    t0p_bv = bb.add_view(f32s([0.4, 0.0, 0.0] * 4))
+    t0n_bv = bb.add_view(f32s([0.0, 0.0, 0.5] * 4))
+    t1p_bv = bb.add_view(f32s([0.0, 0.4, 0.0] * 4))
+    t1n_bv = bb.add_view(f32s([0.0, 0.0, 0.25] * 4))
+    time_bv = bb.add_view(f32s([0.0, 1.0]))
+    w_bv = bb.add_view(f32s([0.0, 0.0, 1.0, 1.0]))
+    doc = {
+        "asset": {"version": "2.0", "generator": "hwaro-stage8 make_gltf_fixtures.py (negative)"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "morph_node", "mesh": 0}],
+        "meshes": [
+            {
+                "name": "neg_morph_quad",
+                "weights": [0.0, 0.0],
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1},
+                        "indices": 2,
+                        "material": 0,
+                        "targets": [{"POSITION": 3, "NORMAL": 4}, {"POSITION": 5, "NORMAL": 6}],
+                    }
+                ],
+            }
+        ],
+        "materials": [_s8_mat()],
+        "animations": [
+            {
+                "name": "Morph",
+                "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}],
+                "samplers": [{"input": 7, "output": 8, "interpolation": "LINEAR"}],
+            }
+        ],
+        "accessors": [
+            {"bufferView": pos_bv, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-0.6, -0.6, 0.0], "max": [0.6, 0.6, 0.0]},
+            {"bufferView": nrm_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": idx_bv, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            {"bufferView": t0p_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": t0n_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": t1p_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": t1n_bv, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": time_bv, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0.0], "max": [1.0]},
+            {"bufferView": w_bv, "componentType": 5126, "count": 4, "type": "SCALAR"},
+        ],
+        "bufferViews": bb.views,
+        "buffers": [{"byteLength": len(bb.data)}],
+    }
+    return bb, doc
+
+
+def make_neg_morph_target_count_mismatch():
+    bb, doc = _s8_morph_neg_base()
+    doc["meshes"][0]["primitives"].append(
+        {
+            "attributes": {"POSITION": 0, "NORMAL": 1},
+            "indices": 2,
+            "material": 0,
+            "targets": [{"POSITION": 3, "NORMAL": 4}],
+        }
+    )
+    return build_glb(doc, bb.data)
+
+
+def make_neg_morph_weights_scalar_count():
+    bb, doc = _s8_morph_neg_base()
+    doc["accessors"][8]["count"] = 3
+    return build_glb(doc, bb.data)
+
+
+def make_neg_morph_weights_cubic_count():
+    bb, doc = _s8_morph_neg_base()
+    doc["animations"][0]["samplers"][0]["interpolation"] = "CUBICSPLINE"
+    return build_glb(doc, bb.data)
+
+
+def make_neg_morph_node_weights_len():
+    bb, doc = _s8_morph_neg_base()
+    doc["nodes"][0]["weights"] = [0.0]
+    return build_glb(doc, bb.data)
+
+
+# ---------------------------------------------------------------------------------------------
 # negative fixtures: minimal mutations of the positive subset, each tripping one loader check
 # ---------------------------------------------------------------------------------------------
 def _neg_textured_base():
@@ -871,6 +1388,16 @@ NEGATIVES = {
     "neg_anim_interpolation.glb": make_neg_anim_interpolation,
     "neg_anim_scale_nonuniform.glb": make_neg_anim_scale_nonuniform,
     "neg_texture_budget.glb": make_neg_texture_budget,
+    "neg_skin_joints1.glb": make_neg_skin_joints1,
+    "neg_skin_bad_ibm_count.glb": make_neg_skin_bad_ibm_count,
+    "neg_skin_joint_oob.glb": make_neg_skin_joint_oob,
+    "neg_skin_weight_negative.glb": make_neg_skin_weight_negative,
+    "neg_skin_weights_count.glb": make_neg_skin_weights_count,
+    "neg_morph_target_count_mismatch.glb": make_neg_morph_target_count_mismatch,
+    "neg_morph_weights_scalar_count.glb": make_neg_morph_weights_scalar_count,
+    "neg_morph_weights_cubic_count.glb": make_neg_morph_weights_cubic_count,
+    "neg_morph_node_weights_len.glb": make_neg_morph_node_weights_len,
+    "neg_skin_multi_instance_conflict.glb": make_neg_skin_multi_instance_conflict,
 }
 
 def main():
@@ -886,7 +1413,7 @@ def main():
             neg_dir = argv[i]
         elif argv[i] in ("-h", "--help"):
             print("usage: make_gltf_fixtures.py [--negatives DIR]")
-            print("writes the twelve positive fixtures to assets/ and, with --negatives, the 9 negative ones to DIR")
+            print("writes the seventeen positive fixtures to assets/ and, with --negatives, the 19 negative ones to DIR")
             return 0
         else:
             print("unknown argument: %s" % argv[i])
@@ -909,6 +1436,11 @@ def main():
         ("gltf_pbr_occlusion.glb", make_pbr_occlusion()),
         ("gltf_pbr_emissive.glb", make_pbr_emissive()),
         ("gltf_pbr_normal.glb", make_pbr_normal()),
+        ("gltf_skin.glb", make_skin()),
+        ("gltf_skin_flat.glb", make_skin_flat()),
+        ("gltf_morph.glb", make_morph()),
+        ("gltf_morph_cubic.glb", make_morph_cubic()),
+        ("gltf_morph_skin.glb", make_morph_skin()),
     )
     for name, data in fixtures:
         path = os.path.join(assets, name)

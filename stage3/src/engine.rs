@@ -5156,6 +5156,77 @@ fn pbr_tex_pair<'a>(
     }
 }
 
+/// Apply CPU deform results (morph/skin) carried by glb node instances: overwrite the shared
+/// primitive vertex buffer and keep Mesh::tris in sync for the analytic self-check/bounds/shadow.
+fn apply_gltf_deform(
+    gpu: &Gpu,
+    scene: &crate::glb::Scene,
+    mesh_ids: &[u32],
+    insts: &[crate::glb::Inst],
+    meshes: &mut BTreeMap<u32, Mesh>,
+) -> Result<(), String> {
+    // Pass 1: validate every deform instance and build its payload without mutating engine state.
+    struct Pending {
+        mesh_id: u32,
+        bytes: Vec<u8>,
+        tris: Vec<Tri3>,
+    }
+    let mut pending: Vec<Pending> = Vec::new();
+    for (i, inst) in insts.iter().enumerate() {
+        let Some(def) = inst.deform.as_ref() else { continue };
+        for (j, other) in insts.iter().enumerate() {
+            if i != j && other.prim == inst.prim {
+                return Err(format!(
+                    "hw: glb primitive {:?} has deform data and is drawn by more than one node instance (shared vertex buffer conflict)",
+                    inst.name
+                ));
+            }
+        }
+        let prim = scene
+            .prims
+            .get(inst.prim)
+            .ok_or_else(|| format!("hw: glb primitive {} is out of range", inst.prim))?;
+        let mesh_id = *mesh_ids
+            .get(inst.prim)
+            .ok_or_else(|| format!("hw: glb primitive {} has no mesh", inst.prim))?;
+        if !meshes.contains_key(&mesh_id) {
+            return Err(format!("hw: glb mesh {mesh_id} is missing"));
+        }
+        let nverts = prim.positions.len() / 3;
+        if def.positions.len() != nverts * 3 || def.normals.len() != nverts * 3 {
+            return Err(format!("hw: glb primitive {:?} deform vertex count mismatch", prim.name));
+        }
+        let mut verts: Vec<f32> = Vec::with_capacity(nverts * 6);
+        for v in 0..nverts {
+            verts.extend_from_slice(&def.positions[v * 3..v * 3 + 3]);
+            verts.extend_from_slice(&def.normals[v * 3..v * 3 + 3]);
+        }
+        let bytes: Vec<u8> = verts.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let mut tris: Vec<Tri3> = Vec::with_capacity(prim.indices.len() / 3);
+        for c in prim.indices.chunks_exact(3) {
+            let p = |idx: u32| {
+                let o = idx as usize * 3;
+                [def.positions[o], def.positions[o + 1], def.positions[o + 2]]
+            };
+            let n = |idx: u32| {
+                let o = idx as usize * 3;
+                [def.normals[o], def.normals[o + 1], def.normals[o + 2]]
+            };
+            tris.push(Tri3 { p: [p(c[0]), p(c[1]), p(c[2])], n: [n(c[0]), n(c[1]), n(c[2])] });
+        }
+        pending.push(Pending { mesh_id, bytes, tris });
+    }
+    // Pass 2: commit, only after every deform instance validated.
+    for item in pending {
+        let mesh = meshes
+            .get_mut(&item.mesh_id)
+            .ok_or_else(|| format!("hw: glb mesh {} is missing", item.mesh_id))?;
+        gpu.queue.write_buffer(&mesh.vbuf, 0, &item.bytes);
+        mesh.tris = item.tris;
+    }
+    Ok(())
+}
+
 fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
     let path = match cx.text(args.get(0)) {
         Some(t) => t.trim().to_string(),
@@ -5459,6 +5530,11 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         prims.push(pv);
     }
 
+    if let Err(m) = apply_gltf_deform(&engine.gpu, &scene, &mesh_ids, &scene.nodes, &mut st.meshes) {
+        drop(st);
+        return Err(cx.error(&m));
+    }
+
     let prim_tex_ids: Vec<u32> = (0..scene.prims.len())
         .map(|pi| prim_slots[pi][0].map(|s| tex_ids[s]).unwrap_or(0))
         .collect();
@@ -5476,6 +5552,17 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
     let pbr_prims = scene.prims.iter().filter(|p| p.needs_pbr).count();
     let jpeg_images = scene.images.iter().filter(|im| im.mime == "image/jpeg").count();
     let uploaded_textures = pending.len();
+    let skin_count = scene.skins.len();
+    let joint_total: usize = scene.skins.iter().map(|s| s.joints.len()).sum();
+    let skinned_prims = scene.prims.iter().filter(|p| p.joints.is_some()).count();
+    let morph_prims = scene.prims.iter().filter(|p| !p.morph_targets.is_empty()).count();
+    let morph_targets_max = scene.prims.iter().map(|p| p.morph_targets.len()).max().unwrap_or(0);
+    let weight_channels = scene
+        .animations
+        .iter()
+        .flat_map(|a| a.channels.iter())
+        .filter(|c| c.path == crate::glb::AnimPath::Weights)
+        .count();
 
     let mut nodes: Vec<Val<'a>> = Vec::with_capacity(scene.nodes.len());
     for inst in scene.nodes.iter() {
@@ -5514,6 +5601,18 @@ fn load_glb_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -
         engine.op_log.lock().unwrap().push(format!(
             "GLTF_PBR path={} prims={} pbr_prims={} jpeg_images={} textures={}",
             path_str, prim_count, pbr_prims, jpeg_images, uploaded_textures
+        ));
+    }
+    if skin_count > 0 || skinned_prims > 0 {
+        engine.op_log.lock().unwrap().push(format!(
+            "GLTF_SKIN path={} skins={} joints={} skinned_prims={} max_influences=4",
+            path_str, skin_count, joint_total, skinned_prims
+        ));
+    }
+    if morph_prims > 0 {
+        engine.op_log.lock().unwrap().push(format!(
+            "GLTF_MORPH path={} morph_prims={} targets={} weight_channels={}",
+            path_str, morph_prims, morph_targets_max, weight_channels
         ));
     }
     drop(st);
@@ -5622,8 +5721,9 @@ fn gltf_pose_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) 
         None
     };
 
-    let st = engine.state.lock().unwrap();
-    let Some(asset) = st.gltf_assets.get(&handle) else {
+    let mut st = engine.state.lock().unwrap();
+    let State { gltf_assets, meshes, .. } = &mut *st;
+    let Some(asset) = gltf_assets.get(&handle) else {
         return Err(cx.error(&format!(
             "hw: gltfPose unknown handle {handle} (only files with animations have a pose handle)"
         )));
@@ -5652,6 +5752,9 @@ fn gltf_pose_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) 
         .scene
         .pose(anim_idx, time)
         .map_err(|m| cx.error(&format!("hw: {m}")))?;
+    if let Err(m) = apply_gltf_deform(&engine.gpu, &asset.scene, &asset.mesh_ids, &insts, meshes) {
+        return Err(cx.error(&m));
+    }
     let mut nodes: Vec<Val<'a>> = Vec::with_capacity(insts.len());
     for inst in insts.iter() {
         let mesh = match asset.mesh_ids.get(inst.prim) {

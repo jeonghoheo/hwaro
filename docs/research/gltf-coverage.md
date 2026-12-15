@@ -189,3 +189,14 @@ python3 stage3/tools/gltf_coverage_probe.py --no-build
 
 - 최종 재측정 산출물(ignored): `stage3/run/gltf_probe/coverage.json` (summary `render_ok=8`, passed 8·failed 2, failure_classes `morph targets/weights` 1·`skins` 1), `stage3/run/gltf_probe/probe.log`, `stage3/run/gltf_probe/daemon.log`, `stage3/run/gltf_probe_run.log`
 - 이전 로그 보존 경로(대상 파일이 재프로브 전 없어 미생성): `stage3/run/gltf_probe_before_stage7_coverage.json`, `stage3/run/gltf_probe_before_stage7_probe.log`
+
+## Stage 8 적용 후 재측정 (2026-12-15)
+
+- 대상: `feat/stage8` Stage 8 구현(CPU skins + CPU morph targets/weights) 후, 같은 표본 10종(위 표와 동일 md5)을 캐시로 재실행.
+- 명령: `python3 stage3/tools/gltf_coverage_probe.py --no-build` (출력 요지: `== SUMMARY total=10 render_ok=10 failed=0`, `coverage.json` `summary.render_ok=10`, `summary.failed=[]`).
+- 프로브 하네스 보정: 자동 프레이밍 fit_scale 계산에 노드 TRS 최대 스케일을 곱하도록 했다(`fit_scale = 1.6 / (max_extent * node_scale_max)`; `features.node_scale_max`, `bbox_world_max_extent` 추가). AnimatedMorphCube 노드 스케일 100이 `hw.kit.draw` 허용 범위 0..1000을 넘던 문제를 해결하며, 스케일 없는 나머지 표본의 fit_scale은 변하지 않는다. 표본/URL/md5/10종 목록은 불변.
+- 결과: **10 / 10 통과** (`render_ok=10`, `failed=[]`). 신규 통과 2종:
+  - Fox (`bb9a8a062c578f4e7531a979ab7d922d`): `status=done`, `result_status=done`, `frame_png_bytes=1588`, `mp4_bytes=1829`; JS 로그 `GLTF_SKIN path=run/gltf_probe/samples/Fox.glb skins=1 joints=24 skinned_prims=1 max_influences=4`; `PROBE_FRAME ok=true center=109,104,96 expected=112,112,112 corner=8,10,15`.
+  - AnimatedMorphCube (`cda57d089dd133531b8f24654d39d5ce`): `status=done`, `result_status=done`, `frame_png_bytes=410`, `mp4_bytes=1671`; JS 로그 `GLTF_MORPH path=run/gltf_probe/samples/AnimatedMorphCube.glb morph_prims=1 targets=2 weight_channels=1`; `PROBE_FRAME ok=true center=128,128,128 expected=128,128,128 corner=8,10,15`.
+- 이전 통과 8종(Duck, Avocado, BoomBox, DamagedHelmet, WaterBottle, Lantern, CesiumMilkTruck, AlphaBlendModeTest)도 같은 실행에서 `render_ok=true` 유지.
+- 근거 로그(ignored): `stage3/run/gltf_probe/coverage.json`, `stage3/run/gltf_probe/probe.log`, `stage3/run/gltf_probe/daemon.log`. 자체 픽스처 스모크는 `bash stage3/smoke_gltf8.sh` → `GLTF8 SMOKE OK` (9프레임 2회 PNG md5 일치, 스킨/모프 픽셀·동치·결합·CUBICSPLINE·모프 노멀 lambert 셰이딩, 음성 10종 거부·데몬 생존).

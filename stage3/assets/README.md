@@ -75,3 +75,25 @@ embedded-texture budget overflow via two 4096x4096 solid PNGs (134,217,728 B = 1
 on demand into `run/gltfext_neg/` by `python3 tools/make_gltf_fixtures.py --negatives run/gltfext_neg`;
 they are not committed. Each one fails its job with the loader error named in that script's docstring
 (`neg_texture_budget.glb` → `texture_budget_exceeded`).
+
+### Stage 8 glTF fixtures (`gltf_skin*.glb`, `gltf_morph*.glb`)
+
+All five are authored here by `tools/make_gltf_fixtures.py` (python3 standard library only,
+deterministic; rerunning reproduces the md5 below). They are the checked-in inputs of
+`smoke_gltf8.sh`.
+
+| file | md5 | content |
+| --- | --- | --- |
+| `gltf_skin.glb` | `56be34573e3ae5c3e396a453ff14891e` | 2-bone indexed two-quad strip, NORMAL +Z, `JOINTS_0` u16, `WEIGHTS_0` f32, 2 identity-at-rest IBM translations, 1 s LINEAR joint rotation (90° about Z around pivot x=0.5) |
+| `gltf_skin_flat.glb` | `62e85b328ed7045ee779d7b140160d0f` | same geometry/algorithm without NORMAL (flat-normal expansion) and non-indexed, `JOINTS_0` u16, normalized u8 `WEIGHTS_0` — the Fox path |
+| `gltf_morph.glb` | `e57c89457d82833827f64073fb8e1c3c` | quad with 2 morph targets (POSITION deltas +0.4 x / +0.4 y; NORMAL deltas [1,0,0] / [0,1,0] tilt +Z to normalize([1,1,1]) at weights [1,1]), mesh weights [0,0], 1 s LINEAR weights channel (keys [0,0] -> [1,1]) |
+| `gltf_morph_cubic.glb` | `37e5f20a9a353652d3af1496080ebf1c` | quad with 1 morph target (POSITION/NORMAL deltas), 2-key CUBICSPLINE weights `[in,value,out]` giving weight 0.625 at t=0.5 |
+| `gltf_morph_skin.glb` | `a4ccfc77d6e11adba8835251102caa6e` | static combined fixture: node weights [1] override mesh weights [0], local morph (+0.4 x) then 90° Z single-bone skin |
+
+The Stage 8 negative fixtures (10: `neg_skin_joints1.glb` `JOINTS_1`/`WEIGHTS_1`,
+`neg_skin_bad_ibm_count.glb` IBM count, `neg_skin_joint_oob.glb` joint index,
+`neg_skin_weight_negative.glb`, `neg_skin_weights_count.glb`,
+`neg_morph_target_count_mismatch.glb`, `neg_morph_weights_scalar_count.glb`,
+`neg_morph_weights_cubic_count.glb`, `neg_morph_node_weights_len.glb`,
+`neg_skin_multi_instance_conflict.glb`) are generated on demand into `run/gltf8_neg/` by
+`python3 tools/make_gltf_fixtures.py --negatives run/gltf8_neg`; they are not committed.

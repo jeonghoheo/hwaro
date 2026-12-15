@@ -2,9 +2,9 @@
 
 에이전트 구동형 헤드리스 WebGPU 렌더 데몬. 설계 정본: `docs/design/webgpu-daemon-design.md` (§0~§10). 조사 코퍼스: `docs/research/`.
 
-## 현재 상태 (2026-12-14)
+## 현재 상태 (2026-12-15)
 
-Stage 0~7 + 증분 완료(2026-12-14, 전 단계 검수 합격; Stage 7 Khronos glTF 10종 중 8/10 렌더, MCP E2E `smoke_mcp.sh`) — 설계 §5, Stage 4 `docs/design/stage4-plan.md`, Stage 5 `docs/design/stage5-plan.md`, Stage 6 `docs/design/stage6-plan.md`, Stage 7 `docs/design/stage7-plan.md`, 검수 `docs/review/stage{0..7}.md`. 빌드·검증 명령은 `README.md`·`stage3/README.md`.
+Stage 0~8 + 증분 완료(2026-12-15, 전 단계 검수 합격; Stage 8 Khronos glTF 10종 재프로브 **10/10** — skins·morph targets/weights CPU 지원, MCP E2E `smoke_mcp.sh`) — 설계 §5, Stage 4 `docs/design/stage4-plan.md`, Stage 5 `docs/design/stage5-plan.md`, Stage 6 `docs/design/stage6-plan.md`, Stage 7 `docs/design/stage7-plan.md`, Stage 8 `docs/design/stage8-plan.md`, 검수 `docs/review/stage{0..8}.md`. 빌드·검증 명령은 `README.md`·`stage3/README.md`.
 
 ## 작업 규칙
 

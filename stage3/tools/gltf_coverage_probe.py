@@ -265,11 +265,26 @@ def extract_features(path):
     feats["buffer_views_count"] = len(doc.get("bufferViews", []) or [])
 
     bbox = compute_mesh_bbox(doc)
+    # auto-fit must account for node TRS scales (e.g. AnimatedMorphCube node scale 100) so the
+    # probe's draw scale stays inside hw.kit.draw's 0..1000 range.
+    node_scale_max = 1.0
+    for n in doc.get("nodes", []) or []:
+        sc = n.get("scale")
+        if isinstance(sc, list) and len(sc) >= 3:
+            for v in sc[:3]:
+                try:
+                    av = abs(float(v))
+                except (TypeError, ValueError):
+                    continue
+                if av > node_scale_max:
+                    node_scale_max = av
+    feats["node_scale_max"] = node_scale_max
     feats["bbox_center"] = bbox["center"]
     feats["bbox_extent"] = bbox["extent"]
     feats["bbox_max_extent"] = bbox["max_extent"]
     feats["bbox_primitives"] = bbox["primitive_count"]
-    feats["fit_scale"] = fit_scale_for(bbox["max_extent"])
+    feats["bbox_world_max_extent"] = bbox["max_extent"] * node_scale_max
+    feats["fit_scale"] = fit_scale_for(bbox["max_extent"] * node_scale_max)
     return feats
 
 

@@ -12,6 +12,7 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
     bash stage3/smoke_gltfext.sh # Stage 6: glTF embedded textures / samplers / node animation (17 frames) -> GLTFEXT SMOKE OK
     bash stage3/smoke_gltfhard.sh # Stage 6 hardening: external Khronos glTF / mipmap render (5 frames) -> GLTFHARD SMOKE OK
     bash stage3/smoke_gltf7.sh # Stage 7: glTF JPEG / PBR texture slots / alpha MASK+BLEND / cameras (8 frames) -> GLTF7 SMOKE OK
+    bash stage3/smoke_gltf8.sh # Stage 8: glTF skins + morph targets/weights (9 frames, 10 negatives) -> GLTF8 SMOKE OK
     bash stage3/smoke_mcp.sh  # MCP stdio E2E (5 tools) x2 isolated roots, 48 frames @24fps -> MCP SMOKE OK pass=10 fail=0
     bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
 
@@ -115,19 +116,22 @@ into the geometry, node rotation converted to the engine's `rot` Euler triple `R
 cached per primitive+transform); files with `animations` keep the node hierarchy and local TRS,
 upload each primitive once unscaled, and `pose(t, anim)` composes parent*local, decomposes to
 `(pos, rot, scale)`, and requires a uniform world scale (non-uniform/zero/mirrored animated scale is
-an explicit error). Refused with an explicit error: skins, animation `weights`/morph targets, extensions, sparse
+an explicit error). Stage 8 adds CPU skins (`JOINTS_0`/`WEIGHTS_0`, IBM, up to 4 influences) and
+CPU morph targets/weights (`POSITION`/`NORMAL` deltas, `TANGENT` ignored, LINEAR/STEP/CUBICSPLINE
+weights). Refused with an explicit error: `JOINTS_1`/`WEIGHTS_1`, extensions, sparse
 accessors, external buffers/images (`uri`), WebP/KTX2 images, `TEXCOORD_1+`, non-triangle modes,
-mirrored transforms, non-uniform animated world scale. glTF cameras are no longer refused (ignored;
-see above).
+mirrored transforms, non-uniform animated world scale, and a deform primitive shared by multiple
+node instances. glTF cameras are accepted and ignored (see above).
 
 `assets/Box.glb` — Khronos glTF-Sample-Assets `Box`, © 2017 Cesium, CC BY 4.0; the Stage 6
 authored fixtures `assets/gltf_{tex,wrap,anim,anim_tex}.glb` and the Stage 7 authored fixtures
 `assets/gltf_{jpeg,camera,alpha_mask,alpha_blend,pbr_mr,pbr_occlusion,pbr_emissive,pbr_normal}.glb`
+and Stage 8 authored fixtures `assets/gltf_{skin,skin_flat,morph,morph_cubic,morph_skin}.glb`
 come from `tools/make_gltf_fixtures.py` (see `assets/README.md`). The hardening adds the unchanged
 Khronos samples `assets/BoxTextured.glb` and `assets/BoxAnimated.glb` (same source/licence) for
 `smoke_gltfhard.sh`; `scenes/gltf_scene.js` draws Box.glb, `scenes/gltfext_scene.js` drives the
 Stage 6 smoke, `scenes/gltfhard_scene.js` drives the hardening smoke, and
-`scenes/gltf7_scene.js` drives `smoke_gltf7.sh`.
+`scenes/gltf7_scene.js` drives `smoke_gltf7.sh`; `scenes/gltf8_scene.js` drives `smoke_gltf8.sh`.
 
 ## Engine choices
 
@@ -315,9 +319,9 @@ Stage 7 changes are opt-in by material features. Fixtures are authored by
   metallicRoughness/normal(+scale)/occlusion(+strength)/emissive texture uses, `alphaMode`
   (`OPAQUE`/`MASK`/`BLEND`), `alphaCutoff` and `doubleSided`. All `textureInfo` accepts only
   `texCoord` 0 and rejects extensions; a material with any texture slot requires `TEXCOORD_0`.
-  `cameras` is accepted and ignored (scene cameras come from `hw.kit.camera`). skins, morph
-  targets/weights, extensions, sparse accessors, external URIs, WebP/KTX2, `TEXCOORD_1+` and
-  non-TRIANGLES remain explicit errors.
+  `cameras` is accepted and ignored (scene cameras come from `hw.kit.camera`). Stage 8 skins,
+  morph targets/weights, `JOINTS_1`/`WEIGHTS_1`, extensions, sparse accessors, external URIs,
+  WebP/KTX2, `TEXCOORD_1+` and non-TRIANGLES are handled or rejected explicitly (see Stage 8).
 - **Engine / PBR paths** — 8 PBR pipeline variants: (target `Rgba8Unorm` / `Rgba16Float` HDR) ×
   (shadow / no shadow) × (opaque-mask / blend). Blend variants use `BlendState::ALPHA_BLENDING`,
   `depth_write_enabled=false`, `depth_compare=LessEqual`; all pipelines keep `cull_mode: None`, so
@@ -369,3 +373,57 @@ Stage 7 changes are opt-in by material features. Fixtures are authored by
   buffers, and generalized corner pixel self-check; the earlier intermediate runs (initial 2/10 and
   7 passing) are recorded in `docs/research/gltf-coverage.md`. GLBs stay in ignored `run/gltf_probe/samples/` and are not
   committed.
+
+## glTF skins + morph targets/weights (Stage 8)
+
+Plan: `docs/design/stage8-plan.md`. CPU skinning + CPU morph reuse the existing vertex buffer and
+pipeline; no WGSL/bind-group/new dependency. Fixtures are authored by `tools/make_gltf_fixtures.py`
+(python3 stdlib only, deterministic). Attachments without deform data keep the old path/logs/md5.
+
+- **Parser** — `skins` (non-empty joint node list, optional MAT4 IBM accessor, optional skeleton;
+  joint nodes must be reachable from scene 0; max 128 joints), `node.skin`, `JOINTS_0` VEC4
+  u8/u16 + `WEIGHTS_0` VEC4 f32 or normalized u8/u16 (together, count==vertices, joint index in
+  range, finite/non-negative/positive-sum weights normalized), `JOINTS_1`/`WEIGHTS_1` explicit
+  error, flat-normal expansion duplicates JOINTS/WEIGHTS/morph deltas by original vertex index.
+  Primitive `targets` allow POSITION/NORMAL VEC3 deltas (TANGENT accepted and ignored), all mesh
+  primitives must share target count, max 32; default weights `node.weights > mesh.weights > 0`
+  with length/finite/non-negative checks; animation path `weights` is SCALAR with LINEAR/STEP
+  `keys*T` or CUBICSPLINE `3*keys*T` layout `[in_t, value, out_t]` per key (Hermite, no
+  normalization); weights channel on a node without morph targets is rejected.
+- **Deform** — `jointMatrix_i = world(joint_i) * IBM_i` (column-vector, column-major); local morph
+  first then skin. Skinned nodes ignore their own world transform and emit world-space deformed
+  geometry with `Inst pos=0/rot=0/scale=1`; normals use inverse-transpose 3x3 (fallback upper 3x3)
+  and normalize; flat-normal meshes recompute face normals from deformed positions. Static files
+  apply rest-pose skin and default morph weights at load; animated files apply initial pose at load
+  and re-apply on every `pose(t, anim?)`. A deform primitive drawn by more than one node instance
+  is an explicit error.
+- **Engine** — `apply_gltf_deform` writes pos+normal to the existing `vbuf` and refreshes
+  `Mesh::tris` together; load applies initial deform, `gltfPose` re-applies pose deform. Existing
+  deform-less primitives keep their upload/draw/log path byte-identical.
+- **Logs** — `GLTF_SKIN path=<path> skins=<S> joints=<J> skinned_prims=<P> max_influences=4`
+  (J = total joint entries across skins) and
+  `GLTF_MORPH path=<path> morph_prims=<P> targets=<T> weight_channels=<C>` (T = max targets per
+  morph primitive, C = weights channels across animations), emitted once per load only when the
+  feature is present.
+- **Fixtures (5 authored positives)** — `gltf_skin.glb`, `gltf_skin_flat.glb`, `gltf_morph.glb`,
+  `gltf_morph_cubic.glb`, `gltf_morph_skin.glb` (md5s in `assets/README.md`); 10 negatives are
+  generated into `run/gltf8_neg/`.
+- **Smoke** — `bash smoke_gltf8.sh` (in `stage3`): 9 frames in one job, rendered twice for
+  determinism (9/9 PNG md5 equal, ffprobe frames=9), each frame names its light explicitly
+  (frames 0..7 ambient-only, frame 8 directional intensity 1 / ambient 0.25), skin t=0/t=1 rotation
+  pixel/position checks, flat-normal + normalized u8 weights md5-identical to the f32/NORMAL
+  fixture at t=0/t=1, morph t=0/t=1 and CUBICSPLINE Hermite mid 0.625 edge checks, static
+  morph-then-skin order check, frame 8 morphed NORMAL (`normalize([1,1,1])`) lambert pixel match,
+  `GLTF_SKIN`/`GLTF_MORPH` logs, 10 negative fixture errors with daemon survival; expected
+  output `GLTF8 SMOKE OK`. Unit tests cover 90° X skin normal inverse-transpose, non-uniform
+  scale joint normal inverse-transpose, morph NORMAL deltas, flat-normal recomputation, and a
+  scale=2 static morph normal.
+- **Deform transaction** — `apply_gltf_deform` validates every deform instance (duplicate prim,
+  buffer/mesh, vertex counts) in a first pass and only writes `vbuf`/`tris` in a second pass, so
+  a late error commits no partial deform.
+- **Probe status (2026-12-15)** — Khronos 10-sample re-probe passed **10/10** (`coverage.json`
+  `render_ok=10`, `failed=[]`); Fox (`skins=1 joints=24 skinned_prims=1`) and AnimatedMorphCube
+  (`morph_prims=1 targets=2 weight_channels=1`) are `status=done`/`result_status=done` with
+  PNG+MP4. Probe auto-fit now includes node TRS max scale (`fit_scale = 1.6/(max_extent*scale)`)
+  so AnimatedMorphCube's node scale 100 stays inside `hw.kit.draw` 0..1000; details in
+  `docs/research/gltf-coverage.md`.
