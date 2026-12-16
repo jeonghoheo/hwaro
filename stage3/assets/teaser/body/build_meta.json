@@ -1,0 +1,4001 @@
+{
+  "blender_version": "5.3.0",
+  "characters": {
+    "jeongho": {
+      "checks": [
+        {
+          "detail": "1.72000 vs 1.72±0.01",
+          "name": "nominal_height",
+          "ok": true
+        },
+        {
+          "detail": "min_y=0.000000",
+          "name": "min_y_zero",
+          "ok": true
+        },
+        {
+          "detail": "x_center=0.000000",
+          "name": "x_center_zero",
+          "ok": true
+        },
+        {
+          "detail": "7.2391",
+          "name": "heads_tall",
+          "ok": true
+        },
+        {
+          "detail": "2.3536 (range 2.20..2.50)",
+          "name": "shoulder_to_head_width",
+          "ok": true
+        },
+        {
+          "detail": "0.4398",
+          "name": "arm_ratio",
+          "ok": true
+        },
+        {
+          "detail": "0.4748",
+          "name": "leg_ratio",
+          "ok": true
+        },
+        {
+          "detail": "mesh_nan=0 target_nan=0",
+          "name": "integrity_finite",
+          "ok": true
+        },
+        {
+          "detail": "deg=0 min_area=2.163e-07",
+          "name": "degenerate_triangles",
+          "ok": true
+        },
+        {
+          "detail": "head_applied=9 body_applied=3 missing=[] oor=0 woor=0",
+          "name": "targets_ok",
+          "ok": true
+        },
+        {
+          "detail": "max_inf=4 min_inf=1 zero=0 sums=[1.000000,1.000000]",
+          "name": "skin_weights",
+          "ok": true
+        },
+        {
+          "detail": "finite=True max_disp=0.6822 stretch=[0.2452,2.6247] deg_tris=0 min_area_ratio=0.147",
+          "name": "test_pose_deform",
+          "ok": true
+        }
+      ],
+      "glb": {
+        "accessors": 283,
+        "animation_channels": [
+          312
+        ],
+        "animation_duration_s": 1.0,
+        "animation_names": [
+          "testpose"
+        ],
+        "animations": 1,
+        "bounds": {
+          "max": [
+            0.62736,
+            1.4761,
+            0.26032
+          ],
+          "min": [
+            -0.62736,
+            0.0,
+            -0.24027
+          ]
+        },
+        "buffers": 1,
+        "bytes": 844332,
+        "checks": [
+          {
+            "detail": "used=0 required=0 extension_keys=0",
+            "name": "extensions_zero",
+            "ok": true
+          },
+          {
+            "detail": "buffers=1 uri=False byteLength=752512 bin=752512",
+            "name": "single_embedded_buffer",
+            "ok": true
+          },
+          {
+            "detail": "images=1 [jeongho_skin:128x128:image/png]",
+            "name": "embedded_png_images",
+            "ok": true
+          },
+          {
+            "detail": "samplers=1 minFilter=[9729] magFilter=[9729]",
+            "name": "sampler_filter_9729",
+            "ok": true
+          },
+          {
+            "detail": "accessors=283 sparse=False",
+            "name": "no_sparse_accessors",
+            "ok": true
+          },
+          {
+            "detail": "prims=1 attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0'] indices=True",
+            "name": "primitive_attributes",
+            "ok": true
+          },
+          {
+            "detail": "forbidden_attr=False",
+            "name": "no_joints1_weights1",
+            "ok": true
+          },
+          {
+            "detail": "skins=1 joints=104 ibm=True",
+            "name": "skin_present",
+            "ok": true
+          },
+          {
+            "detail": "animations=['testpose'] channels=[312] duration=1.000",
+            "name": "animation_testpose",
+            "ok": true
+          },
+          {
+            "detail": "sum=[1.000000,1.000000] w=[0.00000,1.00000] max_joint=103 joints=104",
+            "name": "weights_normalized_joints_valid",
+            "ok": true
+          },
+          {
+            "detail": "min=[-0.62736, 0.0, -0.24027] max=[0.62736, 1.4761, 0.26032]",
+            "name": "position_finite_bounds",
+            "ok": true
+          },
+          {
+            "detail": "indices=55044 vertices=10146",
+            "name": "indices_valid",
+            "ok": true
+          }
+        ],
+        "extensions_required": 0,
+        "extensions_used": 0,
+        "image_desc": [
+          "jeongho_skin:128x128:image/png"
+        ],
+        "images": 1,
+        "joints": 104,
+        "materials": 1,
+        "md5": "e87d34fad0bad9459b57cc1b62e82ec4",
+        "meshes": 1,
+        "ok": true,
+        "path": "assets/teaser/body/jeongho_body.glb",
+        "post": {
+          "bin_bytes": 752512,
+          "json_bytes": 91792
+        },
+        "primitives": 1,
+        "samplers": 1,
+        "skins": 1,
+        "textures": 1,
+        "triangles": 18348,
+        "vertices": 10146,
+        "weight_min_max": [
+          0.0,
+          1.0
+        ],
+        "weight_sum_range": [
+          1.0,
+          1.0
+        ]
+      },
+      "height_fit": {
+        "body_below_cut_pre_m": 1.54562,
+        "k": 0.955017,
+        "method": "vertical scale about neck-cut plane (seam-pinned)",
+        "min_y_after_fit_pre_shift_m": -1.6103,
+        "min_y_pre_m": -1.67983
+      },
+      "integrity": {
+        "body": {
+          "empty_targets_skipped": [],
+          "max_target_displacement_dm": 0.249,
+          "missing_targets": [],
+          "nan_inf_vertices": 0,
+          "target_nonfinite": 0,
+          "target_out_of_range": 0,
+          "targets_applied": 3,
+          "weights_out_of_range": 0
+        },
+        "degenerate_triangles": 0,
+        "head": {
+          "empty_targets_skipped": [],
+          "missing_targets": [],
+          "nan_inf_vertices": 0,
+          "target_nonfinite": 0,
+          "target_out_of_range": 0,
+          "targets_applied": 9
+        },
+        "mesh_nan_inf": 0,
+        "min_triangle_area_m2": 2.163e-07
+      },
+      "label": "정호",
+      "name": "jeongho",
+      "normalization": {
+        "cut_morph_raw_dm": 5.9655,
+        "cut_plane_y_m": -0.13421,
+        "head_height_above_cut_m": 0.2439,
+        "head_skin_top_y_m": 0.1097,
+        "origin_raw_eye_mid_x": 0.0,
+        "origin_raw_eye_mid_y": 7.2596,
+        "origin_raw_eye_mid_z": 1.20715,
+        "scale_from_dm": 0.10876,
+        "scale_from_eye_sep": 0.10876
+      },
+      "ok": true,
+      "proportions": {
+        "arm_length_m": 0.7564,
+        "arm_ratio": 0.4398,
+        "body_aabb_height_m": 1.4761,
+        "face_h_m": 0.2376,
+        "front_axis": "+Z (glTF Y-up)",
+        "head_width_m": 0.188,
+        "heads_tall": 7.239,
+        "leg_length_m": 0.8166,
+        "leg_ratio": 0.4748,
+        "min_y_m": 0.0,
+        "nominal_height_m": 1.72,
+        "shoulder_joint_x_m": 0.2212,
+        "shoulder_to_head_width": 2.3536,
+        "shoulder_width_m": 0.4424,
+        "x_center_m": 0.0
+      },
+      "rig": {
+        "animation": {
+          "duration_s": 1.0,
+          "elbow_bend_rad": 1.5707963267948966,
+          "fps": 24,
+          "frames": [
+            0,
+            12,
+            24
+          ],
+          "left_knee_bend_rad": 1.1,
+          "name": "testpose",
+          "neck_tilt_rad": 0.08,
+          "neck_yaw_rad": [
+            0.2,
+            0.15,
+            0.1,
+            0.15
+          ],
+          "posed_bones": [
+            "head",
+            "lowerarm01.L",
+            "lowerarm01.R",
+            "lowerleg01.L",
+            "neck01",
+            "neck02",
+            "neck03"
+          ]
+        },
+        "excluded_face_bones": [
+          "eye.L",
+          "eye.R",
+          "jaw",
+          "levator02.L",
+          "levator02.R",
+          "levator03.L",
+          "levator03.R",
+          "levator04.L",
+          "levator04.R",
+          "levator05.L",
+          "levator05.R",
+          "levator06.L",
+          "levator06.R",
+          "oculi01.L",
+          "oculi01.R",
+          "oculi02.L",
+          "oculi02.R",
+          "orbicularis03.L",
+          "orbicularis03.R",
+          "orbicularis04.L",
+          "orbicularis04.R",
+          "oris01",
+          "oris02",
+          "oris03.L",
+          "oris03.R",
+          "oris04.L",
+          "oris04.R",
+          "oris05",
+          "oris06",
+          "oris06.L",
+          "oris06.R",
+          "oris07.L",
+          "oris07.R",
+          "risorius02.L",
+          "risorius02.R",
+          "risorius03.L",
+          "risorius03.R",
+          "special01",
+          "special03",
+          "special04",
+          "special05.L",
+          "special05.R",
+          "special06.L",
+          "special06.R",
+          "temporalis01.L",
+          "temporalis01.R",
+          "temporalis02.L",
+          "temporalis02.R",
+          "tongue00",
+          "tongue01",
+          "tongue02",
+          "tongue03",
+          "tongue04",
+          "tongue05.L",
+          "tongue05.R",
+          "tongue06.L",
+          "tongue06.R",
+          "tongue07.L",
+          "tongue07.R"
+        ],
+        "finger_chains": 15,
+        "fingers": {
+          "L": {
+            "1": [
+              "finger1-1-1",
+              "finger1-2-2",
+              "finger1-3-3"
+            ],
+            "2": [
+              "finger2-1-1",
+              "finger2-2-2",
+              "finger2-3-3"
+            ],
+            "3": [
+              "finger3-1-1",
+              "finger3-2-2",
+              "finger3-3-3"
+            ],
+            "4": [
+              "finger4-1-1",
+              "finger4-2-2",
+              "finger4-3-3"
+            ],
+            "5": [
+              "finger5-1-1",
+              "finger5-2-2",
+              "finger5-3-3"
+            ]
+          },
+          "R": {
+            "1": [
+              "finger1-1-1",
+              "finger1-2-2",
+              "finger1-3-3"
+            ],
+            "2": [
+              "finger2-1-1",
+              "finger2-2-2",
+              "finger2-3-3"
+            ],
+            "3": [
+              "finger3-1-1",
+              "finger3-2-2",
+              "finger3-3-3"
+            ],
+            "4": [
+              "finger4-1-1",
+              "finger4-2-2",
+              "finger4-3-3"
+            ],
+            "5": [
+              "finger5-1-1",
+              "finger5-2-2",
+              "finger5-3-3"
+            ]
+          }
+        },
+        "influence_histogram": {
+          "1": 1112,
+          "2": 3189,
+          "3": 2074,
+          "4": 2824
+        },
+        "joint_count": 104,
+        "joints": [
+          "breast.L",
+          "breast.R",
+          "clavicle.L",
+          "clavicle.R",
+          "finger1-1.L",
+          "finger1-1.R",
+          "finger1-2.L",
+          "finger1-2.R",
+          "finger1-3.L",
+          "finger1-3.R",
+          "finger2-1.L",
+          "finger2-1.R",
+          "finger2-2.L",
+          "finger2-2.R",
+          "finger2-3.L",
+          "finger2-3.R",
+          "finger3-1.L",
+          "finger3-1.R",
+          "finger3-2.L",
+          "finger3-2.R",
+          "finger3-3.L",
+          "finger3-3.R",
+          "finger4-1.L",
+          "finger4-1.R",
+          "finger4-2.L",
+          "finger4-2.R",
+          "finger4-3.L",
+          "finger4-3.R",
+          "finger5-1.L",
+          "finger5-1.R",
+          "finger5-2.L",
+          "finger5-2.R",
+          "finger5-3.L",
+          "finger5-3.R",
+          "foot.L",
+          "foot.R",
+          "head",
+          "lowerarm01.L",
+          "lowerarm01.R",
+          "lowerarm02.L",
+          "lowerarm02.R",
+          "lowerleg01.L",
+          "lowerleg01.R",
+          "lowerleg02.L",
+          "lowerleg02.R",
+          "metacarpal1.L",
+          "metacarpal1.R",
+          "metacarpal2.L",
+          "metacarpal2.R",
+          "metacarpal3.L",
+          "metacarpal3.R",
+          "metacarpal4.L",
+          "metacarpal4.R",
+          "neck01",
+          "neck02",
+          "neck03",
+          "pelvis.L",
+          "pelvis.R",
+          "root",
+          "shoulder01.L",
+          "shoulder01.R",
+          "spine01",
+          "spine02",
+          "spine03",
+          "spine04",
+          "spine05",
+          "toe1-1.L",
+          "toe1-1.R",
+          "toe1-2.L",
+          "toe1-2.R",
+          "toe2-1.L",
+          "toe2-1.R",
+          "toe2-2.L",
+          "toe2-2.R",
+          "toe2-3.L",
+          "toe2-3.R",
+          "toe3-1.L",
+          "toe3-1.R",
+          "toe3-2.L",
+          "toe3-2.R",
+          "toe3-3.L",
+          "toe3-3.R",
+          "toe4-1.L",
+          "toe4-1.R",
+          "toe4-2.L",
+          "toe4-2.R",
+          "toe4-3.L",
+          "toe4-3.R",
+          "toe5-1.L",
+          "toe5-1.R",
+          "toe5-2.L",
+          "toe5-2.R",
+          "toe5-3.L",
+          "toe5-3.R",
+          "upperarm01.L",
+          "upperarm01.R",
+          "upperarm02.L",
+          "upperarm02.R",
+          "upperleg01.L",
+          "upperleg01.R",
+          "upperleg02.L",
+          "upperleg02.R",
+          "wrist.L",
+          "wrist.R"
+        ],
+        "landmarks_m": {
+          "finger3-3.L": {
+            "head": [
+              0.6063,
+              0.9281,
+              0.2185
+            ],
+            "tail": [
+              0.6059,
+              0.9041,
+              0.2363
+            ]
+          },
+          "finger3-3.R": {
+            "head": [
+              -0.6063,
+              0.9281,
+              0.2185
+            ],
+            "tail": [
+              -0.6059,
+              0.9041,
+              0.2363
+            ]
+          },
+          "foot.L": {
+            "head": [
+              0.1996,
+              0.0702,
+              -0.1198
+            ],
+            "tail": [
+              0.2004,
+              0.0362,
+              -0.0591
+            ]
+          },
+          "lowerarm01.L": {
+            "head": [
+              0.403,
+              1.1613,
+              -0.1203
+            ],
+            "tail": [
+              0.4735,
+              1.0989,
+              -0.0172
+            ]
+          },
+          "lowerarm01.R": {
+            "head": [
+              -0.403,
+              1.1613,
+              -0.1203
+            ],
+            "tail": [
+              -0.4735,
+              1.0989,
+              -0.0172
+            ]
+          },
+          "lowerleg01.L": {
+            "head": [
+              0.1582,
+              0.4853,
+              -0.1089
+            ],
+            "tail": [
+              0.1809,
+              0.2826,
+              -0.1146
+            ]
+          },
+          "neck01": {
+            "head": [
+              0.0,
+              1.4636,
+              -0.1244
+            ],
+            "tail": [
+              0.0002,
+              1.4829,
+              -0.119
+            ]
+          },
+          "neck03": {
+            "head": [
+              0.0016,
+              1.5292,
+              -0.1031
+            ],
+            "tail": [
+              0.0,
+              1.5592,
+              -0.0803
+            ]
+          },
+          "root": {
+            "head": [
+              0.0,
+              0.897,
+              -0.206
+            ],
+            "tail": [
+              0.0,
+              0.907,
+              -0.1338
+            ]
+          },
+          "toe1-1.L": {
+            "head": [
+              0.1711,
+              0.0328,
+              0.0226
+            ],
+            "tail": [
+              0.1735,
+              0.0251,
+              0.05
+            ]
+          },
+          "upperarm01.L": {
+            "head": [
+              0.2212,
+              1.3586,
+              -0.118
+            ],
+            "tail": [
+              0.2679,
+              1.2997,
+              -0.1173
+            ]
+          },
+          "upperarm01.R": {
+            "head": [
+              -0.2212,
+              1.3586,
+              -0.118
+            ],
+            "tail": [
+              -0.2679,
+              1.2997,
+              -0.1173
+            ]
+          },
+          "upperleg01.L": {
+            "head": [
+              0.1125,
+              0.9027,
+              -0.1452
+            ],
+            "tail": [
+              0.1272,
+              0.8187,
+              -0.1188
+            ]
+          },
+          "wrist.L": {
+            "head": [
+              0.5447,
+              1.0312,
+              0.0836
+            ],
+            "tail": [
+              0.5566,
+              1.0149,
+              0.1143
+            ]
+          },
+          "wrist.R": {
+            "head": [
+              -0.5447,
+              1.0312,
+              0.0836
+            ],
+            "tail": [
+              -0.5566,
+              1.0149,
+              0.1143
+            ]
+          }
+        },
+        "max_influences": 4,
+        "min_influences": 1,
+        "pose_validation": {
+          "edges": 19315,
+          "edges_over_1p5": 44,
+          "edges_under_0p5": 11,
+          "finite": true,
+          "max_displacement_m": 0.68215,
+          "max_displacement_vertex": {
+            "rest_hw": [
+              -0.6087,
+              0.9062,
+              0.2371
+            ],
+            "v": 1044,
+            "weights": [
+              [
+                "finger3-3.R",
+                1.0
+              ]
+            ]
+          },
+          "max_edge_stretch": 2.6247,
+          "max_triangle_area_ratio": 2.6066,
+          "min_area_ratio_example": {
+            "area_posed_m2": 1.3291e-05,
+            "area_ratio": 0.1466,
+            "area_rest_m2": 9.0692e-05,
+            "dominant": "lowerarm01.L",
+            "mid_hw": [
+              0.4225,
+              1.198,
+              -0.0968
+            ],
+            "tri_verts": [
+              7338,
+              7330,
+              7316
+            ]
+          },
+          "min_edge_stretch": 0.2452,
+          "min_triangle_area_ratio": 0.1466,
+          "posed_degenerate_triangles": 0,
+          "posed_min_triangle_area_m2": 2.163e-07,
+          "top_max_edges": [
+            {
+              "a": {
+                "rest_hw": [
+                  -0.0391,
+                  1.4761,
+                  -0.0665
+                ],
+                "v": 65,
+                "weights": [
+                  [
+                    "neck02",
+                    0.438
+                  ],
+                  [
+                    "spine01",
+                    0.219
+                  ],
+                  [
+                    "neck01",
+                    0.216
+                  ],
+                  [
+                    "head",
+                    0.126
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.039,
+                  1.4761,
+                  -0.065
+                ],
+                "v": 2659,
+                "weights": [
+                  [
+                    "neck02",
+                    0.449
+                  ],
+                  [
+                    "head",
+                    0.209
+                  ],
+                  [
+                    "neck01",
+                    0.18
+                  ],
+                  [
+                    "spine01",
+                    0.162
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.0391,
+                1.4761,
+                -0.0658
+              ],
+              "posed_len_m": 0.00399,
+              "ratio": 2.6247,
+              "rest_len_m": 0.00152
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.3943,
+                  1.181,
+                  -0.0653
+                ],
+                "v": 2257,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.558
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.442
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.4005,
+                  1.1763,
+                  -0.0629
+                ],
+                "v": 2278,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.832
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.168
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.3974,
+                1.1786,
+                -0.0641
+              ],
+              "posed_len_m": 0.01737,
+              "ratio": 2.1411,
+              "rest_len_m": 0.00811
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.3943,
+                  1.181,
+                  -0.0653
+                ],
+                "v": 7332,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.558
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.442
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.4005,
+                  1.1763,
+                  -0.0629
+                ],
+                "v": 7354,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.832
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.168
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.3974,
+                1.1786,
+                -0.0641
+              ],
+              "posed_len_m": 0.01737,
+              "ratio": 2.1411,
+              "rest_len_m": 0.00811
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.4048,
+                  1.1901,
+                  -0.0665
+                ],
+                "v": 2256,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.598
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.402
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.4115,
+                  1.1851,
+                  -0.063
+                ],
+                "v": 2274,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.882
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.118
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.4081,
+                1.1876,
+                -0.0647
+              ],
+              "posed_len_m": 0.01847,
+              "ratio": 2.0321,
+              "rest_len_m": 0.00909
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.4048,
+                  1.1901,
+                  -0.0665
+                ],
+                "v": 7333,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.598
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.402
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.4115,
+                  1.1851,
+                  -0.063
+                ],
+                "v": 7350,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.882
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.118
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.4081,
+                1.1876,
+                -0.0647
+              ],
+              "posed_len_m": 0.01847,
+              "ratio": 2.0321,
+              "rest_len_m": 0.00909
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.3885,
+                  1.166,
+                  -0.0684
+                ],
+                "v": 2804,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.775
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.225
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.3828,
+                  1.1707,
+                  -0.071
+                ],
+                "v": 2805,
+                "weights": [
+                  [
+                    "upperarm02.R",
+                    0.502
+                  ],
+                  [
+                    "lowerarm01.R",
+                    0.498
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.3857,
+                1.1683,
+                -0.0697
+              ],
+              "posed_len_m": 0.01526,
+              "ratio": 1.9632,
+              "rest_len_m": 0.00777
+            }
+          ],
+          "top_min_edges": [
+            {
+              "a": {
+                "rest_hw": [
+                  -0.4187,
+                  1.2014,
+                  -0.1049
+                ],
+                "v": 2240,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.546
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.454
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.4262,
+                  1.1945,
+                  -0.1006
+                ],
+                "v": 2254,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.843
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.157
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.4225,
+                1.198,
+                -0.1028
+              ],
+              "posed_len_m": 0.00272,
+              "ratio": 0.2452,
+              "rest_len_m": 0.01109
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.4187,
+                  1.2014,
+                  -0.1049
+                ],
+                "v": 7316,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.546
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.454
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.4262,
+                  1.1945,
+                  -0.1006
+                ],
+                "v": 7330,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.843
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.157
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.4225,
+                1.198,
+                -0.1028
+              ],
+              "posed_len_m": 0.00272,
+              "ratio": 0.2452,
+              "rest_len_m": 0.01109
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.4079,
+                  1.2122,
+                  -0.092
+                ],
+                "v": 2223,
+                "weights": [
+                  [
+                    "upperarm02.R",
+                    0.578
+                  ],
+                  [
+                    "lowerarm01.R",
+                    0.422
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.4157,
+                  1.2045,
+                  -0.0888
+                ],
+                "v": 2237,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.514
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.486
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.4118,
+                1.2083,
+                -0.0904
+              ],
+              "posed_len_m": 0.0041,
+              "ratio": 0.36,
+              "rest_len_m": 0.01138
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.4079,
+                  1.2122,
+                  -0.092
+                ],
+                "v": 7299,
+                "weights": [
+                  [
+                    "upperarm02.L",
+                    0.578
+                  ],
+                  [
+                    "lowerarm01.L",
+                    0.422
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.4157,
+                  1.2045,
+                  -0.0888
+                ],
+                "v": 7313,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.514
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.486
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.4118,
+                1.2083,
+                -0.0904
+              ],
+              "posed_len_m": 0.0041,
+              "ratio": 0.36,
+              "rest_len_m": 0.01138
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1944,
+                  0.5037,
+                  -0.1606
+                ],
+                "v": 8576,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.615
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.385
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1963,
+                  0.4908,
+                  -0.1701
+                ],
+                "v": 8604,
+                "weights": [
+                  [
+                    "lowerleg01.L",
+                    0.538
+                  ],
+                  [
+                    "upperleg02.L",
+                    0.462
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1953,
+                0.4972,
+                -0.1654
+              ],
+              "posed_len_m": 0.00645,
+              "ratio": 0.3985,
+              "rest_len_m": 0.01619
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1734,
+                  0.5271,
+                  -0.1667
+                ],
+                "v": 8570,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.754
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.246
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1752,
+                  0.5063,
+                  -0.1706
+                ],
+                "v": 8581,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.53
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.47
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1743,
+                0.5167,
+                -0.1686
+              ],
+              "posed_len_m": 0.00852,
+              "ratio": 0.4009,
+              "rest_len_m": 0.02125
+            }
+          ],
+          "triangles": 18348,
+          "triangles_area_ratio_above_3": 0,
+          "triangles_area_ratio_below_0p1": 0,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0391,
+              1.4761,
+              -0.0658
+            ],
+            "ratio": 2.6247
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.4225,
+              1.198,
+              -0.1028
+            ],
+            "ratio": 0.2452
+          }
+        },
+        "source": "rigs/standard/rig.default.json + rigs/standard/weights.default.json",
+        "toe_chains": 14,
+        "toes": {
+          "L": {
+            "1": [
+              "toe1-1-1",
+              "toe1-2-2"
+            ],
+            "2": [
+              "toe2-1-1",
+              "toe2-2-2",
+              "toe2-3-3"
+            ],
+            "3": [
+              "toe3-1-1",
+              "toe3-2-2",
+              "toe3-3-3"
+            ],
+            "4": [
+              "toe4-1-1",
+              "toe4-2-2",
+              "toe4-3-3"
+            ],
+            "5": [
+              "toe5-1-1",
+              "toe5-2-2",
+              "toe5-3-3"
+            ]
+          },
+          "R": {
+            "1": [
+              "toe1-1-1",
+              "toe1-2-2"
+            ],
+            "2": [
+              "toe2-1-1",
+              "toe2-2-2",
+              "toe2-3-3"
+            ],
+            "3": [
+              "toe3-1-1",
+              "toe3-2-2",
+              "toe3-3-3"
+            ],
+            "4": [
+              "toe4-1-1",
+              "toe4-2-2",
+              "toe4-3-3"
+            ],
+            "5": [
+              "toe5-1-1",
+              "toe5-2-2",
+              "toe5-3-3"
+            ]
+          }
+        },
+        "weight_sum_max": 1.0,
+        "weight_sum_min": 1.0,
+        "zero_weight_vertices": 0
+      },
+      "seam": {
+        "body_perimeter_m": 0.4021,
+        "body_seam_y_m": 1.4761,
+        "center_x_m": 0.0,
+        "center_z_m": -0.09919,
+        "head_mean_radius_m": 0.0618,
+        "head_offset_x_m": 0.0,
+        "head_offset_y_m": 1.6103,
+        "head_offset_z_m": 0.0,
+        "head_perimeter_m": 0.4092,
+        "head_ring_center_x_m": 0.0,
+        "head_ring_center_z_m": -0.09724,
+        "head_ring_vertices": 50,
+        "mean_radius_m": 0.0611,
+        "neck_cut_y_m": -0.13421,
+        "radius_min_max_m": [
+          0.051,
+          0.0748
+        ],
+        "ring_vertices": 48
+      },
+      "targets": {
+        "body": [
+          {
+            "name": "torso/measure-shoulder-dist-incr",
+            "weight": 1.0
+          },
+          {
+            "name": "arms/measure-upperarm-length-incr",
+            "weight": 0.17
+          },
+          {
+            "name": "arms/measure-lowerarm-length-incr",
+            "weight": 0.17
+          }
+        ],
+        "head": [
+          {
+            "name": "macrodetails/asian-male-young",
+            "weight": 0.8
+          },
+          {
+            "name": "macrodetails/caucasian-male-young",
+            "weight": 0.2
+          },
+          {
+            "name": "head/head-square",
+            "weight": 0.6
+          },
+          {
+            "name": "head/head-rectangular",
+            "weight": 0.1
+          },
+          {
+            "name": "chin/chin-bones-incr",
+            "weight": 0.7
+          },
+          {
+            "name": "eyes/l-eye-height3-incr",
+            "weight": 0.45
+          },
+          {
+            "name": "eyes/r-eye-height3-incr",
+            "weight": 0.45
+          },
+          {
+            "name": "eyes/l-eye-scale-incr",
+            "weight": 0.2
+          },
+          {
+            "name": "eyes/r-eye-scale-incr",
+            "weight": 0.2
+          }
+        ]
+      },
+      "targets_used": {
+        "body": [
+          {
+            "deltas": 5568,
+            "exists": true,
+            "name": "torso/measure-shoulder-dist-incr",
+            "weight": 1.0
+          },
+          {
+            "deltas": 4960,
+            "exists": true,
+            "name": "arms/measure-upperarm-length-incr",
+            "weight": 0.17
+          },
+          {
+            "deltas": 4108,
+            "exists": true,
+            "name": "arms/measure-lowerarm-length-incr",
+            "weight": 0.17
+          }
+        ],
+        "head": [
+          {
+            "deltas": 19150,
+            "exists": true,
+            "name": "macrodetails/asian-male-young",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.8
+          },
+          {
+            "deltas": 19150,
+            "exists": true,
+            "name": "macrodetails/caucasian-male-young",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.2
+          },
+          {
+            "deltas": 693,
+            "exists": true,
+            "name": "head/head-square",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.6
+          },
+          {
+            "deltas": 585,
+            "exists": true,
+            "name": "head/head-rectangular",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.1
+          },
+          {
+            "deltas": 805,
+            "exists": true,
+            "name": "chin/chin-bones-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.7
+          },
+          {
+            "deltas": 536,
+            "exists": true,
+            "name": "eyes/l-eye-height3-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.45
+          },
+          {
+            "deltas": 536,
+            "exists": true,
+            "name": "eyes/r-eye-height3-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.45
+          },
+          {
+            "deltas": 627,
+            "exists": true,
+            "name": "eyes/l-eye-scale-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.2
+          },
+          {
+            "deltas": 594,
+            "exists": true,
+            "name": "eyes/r-eye-scale-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.2
+          }
+        ]
+      }
+    },
+    "lena": {
+      "checks": [
+        {
+          "detail": "1.57000 vs 1.57±0.01",
+          "name": "nominal_height",
+          "ok": true
+        },
+        {
+          "detail": "min_y=0.000000",
+          "name": "min_y_zero",
+          "ok": true
+        },
+        {
+          "detail": "x_center=0.000000",
+          "name": "x_center_zero",
+          "ok": true
+        },
+        {
+          "detail": "7.1494",
+          "name": "heads_tall",
+          "ok": true
+        },
+        {
+          "detail": "2.1458 (range 2.00..2.30)",
+          "name": "shoulder_to_head_width",
+          "ok": true
+        },
+        {
+          "detail": "0.4418",
+          "name": "arm_ratio",
+          "ok": true
+        },
+        {
+          "detail": "0.4744",
+          "name": "leg_ratio",
+          "ok": true
+        },
+        {
+          "detail": "mesh_nan=0 target_nan=0",
+          "name": "integrity_finite",
+          "ok": true
+        },
+        {
+          "detail": "deg=0 min_area=1.504e-07",
+          "name": "degenerate_triangles",
+          "ok": true
+        },
+        {
+          "detail": "head_applied=10 body_applied=5 missing=[] oor=0 woor=0",
+          "name": "targets_ok",
+          "ok": true
+        },
+        {
+          "detail": "max_inf=4 min_inf=1 zero=0 sums=[1.000000,1.000000]",
+          "name": "skin_weights",
+          "ok": true
+        },
+        {
+          "detail": "finite=True max_disp=0.5838 stretch=[0.1951,2.3876] deg_tris=0 min_area_ratio=0.127",
+          "name": "test_pose_deform",
+          "ok": true
+        }
+      ],
+      "glb": {
+        "accessors": 286,
+        "animation_channels": [
+          312
+        ],
+        "animation_duration_s": 1.0,
+        "animation_names": [
+          "testpose"
+        ],
+        "animations": 1,
+        "bounds": {
+          "max": [
+            0.59296,
+            1.33589,
+            0.21272
+          ],
+          "min": [
+            -0.59296,
+            0.0,
+            -0.21322
+          ]
+        },
+        "buffers": 1,
+        "bytes": 841368,
+        "checks": [
+          {
+            "detail": "used=0 required=0 extension_keys=0",
+            "name": "extensions_zero",
+            "ok": true
+          },
+          {
+            "detail": "buffers=1 uri=False byteLength=748976 bin=748976",
+            "name": "single_embedded_buffer",
+            "ok": true
+          },
+          {
+            "detail": "images=1 [lena_skin:128x128:image/png]",
+            "name": "embedded_png_images",
+            "ok": true
+          },
+          {
+            "detail": "samplers=1 minFilter=[9729] magFilter=[9729]",
+            "name": "sampler_filter_9729",
+            "ok": true
+          },
+          {
+            "detail": "accessors=286 sparse=False",
+            "name": "no_sparse_accessors",
+            "ok": true
+          },
+          {
+            "detail": "prims=1 attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0'] indices=True",
+            "name": "primitive_attributes",
+            "ok": true
+          },
+          {
+            "detail": "forbidden_attr=False",
+            "name": "no_joints1_weights1",
+            "ok": true
+          },
+          {
+            "detail": "skins=1 joints=104 ibm=True",
+            "name": "skin_present",
+            "ok": true
+          },
+          {
+            "detail": "animations=['testpose'] channels=[312] duration=1.000",
+            "name": "animation_testpose",
+            "ok": true
+          },
+          {
+            "detail": "sum=[1.000000,1.000000] w=[0.00000,1.00000] max_joint=103 joints=104",
+            "name": "weights_normalized_joints_valid",
+            "ok": true
+          },
+          {
+            "detail": "min=[-0.59296, 0.0, -0.21322] max=[0.59296, 1.33589, 0.21272]",
+            "name": "position_finite_bounds",
+            "ok": true
+          },
+          {
+            "detail": "indices=54612 vertices=10075",
+            "name": "indices_valid",
+            "ok": true
+          }
+        ],
+        "extensions_required": 0,
+        "extensions_used": 0,
+        "image_desc": [
+          "lena_skin:128x128:image/png"
+        ],
+        "images": 1,
+        "joints": 104,
+        "materials": 1,
+        "md5": "5655e617758b0d23111b762c2455a685",
+        "meshes": 1,
+        "ok": true,
+        "path": "assets/teaser/body/lena_body.glb",
+        "post": {
+          "bin_bytes": 748976,
+          "json_bytes": 92364
+        },
+        "primitives": 1,
+        "samplers": 1,
+        "skins": 1,
+        "textures": 1,
+        "triangles": 18204,
+        "vertices": 10075,
+        "weight_min_max": [
+          0.0,
+          1.0
+        ],
+        "weight_sum_range": [
+          1.0,
+          1.0
+        ]
+      },
+      "height_fit": {
+        "body_below_cut_pre_m": 1.43686,
+        "k": 0.929727,
+        "method": "vertical scale about neck-cut plane (seam-pinned)",
+        "min_y_after_fit_pre_shift_m": -1.46761,
+        "min_y_pre_m": -1.56859
+      },
+      "integrity": {
+        "body": {
+          "empty_targets_skipped": [],
+          "max_target_displacement_dm": 0.48098,
+          "missing_targets": [],
+          "nan_inf_vertices": 0,
+          "target_nonfinite": 0,
+          "target_out_of_range": 0,
+          "targets_applied": 5,
+          "weights_out_of_range": 0
+        },
+        "degenerate_triangles": 0,
+        "head": {
+          "empty_targets_skipped": [],
+          "missing_targets": [],
+          "nan_inf_vertices": 0,
+          "target_nonfinite": 0,
+          "target_out_of_range": 0,
+          "targets_applied": 10
+        },
+        "mesh_nan_inf": 0,
+        "min_triangle_area_m2": 1.50381e-07
+      },
+      "label": "레나",
+      "name": "lena",
+      "normalization": {
+        "cut_morph_raw_dm": 4.534,
+        "cut_plane_y_m": -0.13172,
+        "head_height_above_cut_m": 0.23411,
+        "head_skin_top_y_m": 0.10239,
+        "origin_raw_eye_mid_x": 0.0,
+        "origin_raw_eye_mid_y": 5.7929,
+        "origin_raw_eye_mid_z": 1.10122,
+        "scale_from_dm": 0.10876,
+        "scale_from_eye_sep": 0.108745
+      },
+      "ok": true,
+      "proportions": {
+        "arm_length_m": 0.6937,
+        "arm_ratio": 0.4418,
+        "body_aabb_height_m": 1.33589,
+        "face_h_m": 0.2196,
+        "front_axis": "+Z (glTF Y-up)",
+        "head_width_m": 0.1901,
+        "heads_tall": 7.149,
+        "leg_length_m": 0.7448,
+        "leg_ratio": 0.4744,
+        "min_y_m": 0.0,
+        "nominal_height_m": 1.57,
+        "shoulder_joint_x_m": 0.2039,
+        "shoulder_to_head_width": 2.1458,
+        "shoulder_width_m": 0.4078,
+        "x_center_m": 0.0
+      },
+      "rig": {
+        "animation": {
+          "duration_s": 1.0,
+          "elbow_bend_rad": 1.5707963267948966,
+          "fps": 24,
+          "frames": [
+            0,
+            12,
+            24
+          ],
+          "left_knee_bend_rad": 1.1,
+          "name": "testpose",
+          "neck_tilt_rad": 0.08,
+          "neck_yaw_rad": [
+            0.2,
+            0.15,
+            0.1,
+            0.15
+          ],
+          "posed_bones": [
+            "head",
+            "lowerarm01.L",
+            "lowerarm01.R",
+            "lowerleg01.L",
+            "neck01",
+            "neck02",
+            "neck03"
+          ]
+        },
+        "excluded_face_bones": [
+          "eye.L",
+          "eye.R",
+          "jaw",
+          "levator02.L",
+          "levator02.R",
+          "levator03.L",
+          "levator03.R",
+          "levator04.L",
+          "levator04.R",
+          "levator05.L",
+          "levator05.R",
+          "levator06.L",
+          "levator06.R",
+          "oculi01.L",
+          "oculi01.R",
+          "oculi02.L",
+          "oculi02.R",
+          "orbicularis03.L",
+          "orbicularis03.R",
+          "orbicularis04.L",
+          "orbicularis04.R",
+          "oris01",
+          "oris02",
+          "oris03.L",
+          "oris03.R",
+          "oris04.L",
+          "oris04.R",
+          "oris05",
+          "oris06",
+          "oris06.L",
+          "oris06.R",
+          "oris07.L",
+          "oris07.R",
+          "risorius02.L",
+          "risorius02.R",
+          "risorius03.L",
+          "risorius03.R",
+          "special01",
+          "special03",
+          "special04",
+          "special05.L",
+          "special05.R",
+          "special06.L",
+          "special06.R",
+          "temporalis01.L",
+          "temporalis01.R",
+          "temporalis02.L",
+          "temporalis02.R",
+          "tongue00",
+          "tongue01",
+          "tongue02",
+          "tongue03",
+          "tongue04",
+          "tongue05.L",
+          "tongue05.R",
+          "tongue06.L",
+          "tongue06.R",
+          "tongue07.L",
+          "tongue07.R"
+        ],
+        "finger_chains": 15,
+        "fingers": {
+          "L": {
+            "1": [
+              "finger1-1-1",
+              "finger1-2-2",
+              "finger1-3-3"
+            ],
+            "2": [
+              "finger2-1-1",
+              "finger2-2-2",
+              "finger2-3-3"
+            ],
+            "3": [
+              "finger3-1-1",
+              "finger3-2-2",
+              "finger3-3-3"
+            ],
+            "4": [
+              "finger4-1-1",
+              "finger4-2-2",
+              "finger4-3-3"
+            ],
+            "5": [
+              "finger5-1-1",
+              "finger5-2-2",
+              "finger5-3-3"
+            ]
+          },
+          "R": {
+            "1": [
+              "finger1-1-1",
+              "finger1-2-2",
+              "finger1-3-3"
+            ],
+            "2": [
+              "finger2-1-1",
+              "finger2-2-2",
+              "finger2-3-3"
+            ],
+            "3": [
+              "finger3-1-1",
+              "finger3-2-2",
+              "finger3-3-3"
+            ],
+            "4": [
+              "finger4-1-1",
+              "finger4-2-2",
+              "finger4-3-3"
+            ],
+            "5": [
+              "finger5-1-1",
+              "finger5-2-2",
+              "finger5-3-3"
+            ]
+          }
+        },
+        "influence_histogram": {
+          "1": 1112,
+          "2": 3189,
+          "3": 2074,
+          "4": 2754
+        },
+        "joint_count": 104,
+        "joints": [
+          "breast.L",
+          "breast.R",
+          "clavicle.L",
+          "clavicle.R",
+          "finger1-1.L",
+          "finger1-1.R",
+          "finger1-2.L",
+          "finger1-2.R",
+          "finger1-3.L",
+          "finger1-3.R",
+          "finger2-1.L",
+          "finger2-1.R",
+          "finger2-2.L",
+          "finger2-2.R",
+          "finger2-3.L",
+          "finger2-3.R",
+          "finger3-1.L",
+          "finger3-1.R",
+          "finger3-2.L",
+          "finger3-2.R",
+          "finger3-3.L",
+          "finger3-3.R",
+          "finger4-1.L",
+          "finger4-1.R",
+          "finger4-2.L",
+          "finger4-2.R",
+          "finger4-3.L",
+          "finger4-3.R",
+          "finger5-1.L",
+          "finger5-1.R",
+          "finger5-2.L",
+          "finger5-2.R",
+          "finger5-3.L",
+          "finger5-3.R",
+          "foot.L",
+          "foot.R",
+          "head",
+          "lowerarm01.L",
+          "lowerarm01.R",
+          "lowerarm02.L",
+          "lowerarm02.R",
+          "lowerleg01.L",
+          "lowerleg01.R",
+          "lowerleg02.L",
+          "lowerleg02.R",
+          "metacarpal1.L",
+          "metacarpal1.R",
+          "metacarpal2.L",
+          "metacarpal2.R",
+          "metacarpal3.L",
+          "metacarpal3.R",
+          "metacarpal4.L",
+          "metacarpal4.R",
+          "neck01",
+          "neck02",
+          "neck03",
+          "pelvis.L",
+          "pelvis.R",
+          "root",
+          "shoulder01.L",
+          "shoulder01.R",
+          "spine01",
+          "spine02",
+          "spine03",
+          "spine04",
+          "spine05",
+          "toe1-1.L",
+          "toe1-1.R",
+          "toe1-2.L",
+          "toe1-2.R",
+          "toe2-1.L",
+          "toe2-1.R",
+          "toe2-2.L",
+          "toe2-2.R",
+          "toe2-3.L",
+          "toe2-3.R",
+          "toe3-1.L",
+          "toe3-1.R",
+          "toe3-2.L",
+          "toe3-2.R",
+          "toe3-3.L",
+          "toe3-3.R",
+          "toe4-1.L",
+          "toe4-1.R",
+          "toe4-2.L",
+          "toe4-2.R",
+          "toe4-3.L",
+          "toe4-3.R",
+          "toe5-1.L",
+          "toe5-1.R",
+          "toe5-2.L",
+          "toe5-2.R",
+          "toe5-3.L",
+          "toe5-3.R",
+          "upperarm01.L",
+          "upperarm01.R",
+          "upperarm02.L",
+          "upperarm02.R",
+          "upperleg01.L",
+          "upperleg01.R",
+          "upperleg02.L",
+          "upperleg02.R",
+          "wrist.L",
+          "wrist.R"
+        ],
+        "landmarks_m": {
+          "finger3-3.L": {
+            "head": [
+              0.576,
+              0.8255,
+              0.1778
+            ],
+            "tail": [
+              0.5756,
+              0.8056,
+              0.1905
+            ]
+          },
+          "finger3-3.R": {
+            "head": [
+              -0.576,
+              0.8255,
+              0.1778
+            ],
+            "tail": [
+              -0.5756,
+              0.8056,
+              0.1905
+            ]
+          },
+          "foot.L": {
+            "head": [
+              0.1773,
+              0.0649,
+              -0.0874
+            ],
+            "tail": [
+              0.1799,
+              0.0397,
+              -0.027
+            ]
+          },
+          "lowerarm01.L": {
+            "head": [
+              0.4003,
+              1.0498,
+              -0.0938
+            ],
+            "tail": [
+              0.4557,
+              0.9855,
+              -0.0139
+            ]
+          },
+          "lowerarm01.R": {
+            "head": [
+              -0.4003,
+              1.0498,
+              -0.0938
+            ],
+            "tail": [
+              -0.4557,
+              0.9855,
+              -0.0139
+            ]
+          },
+          "lowerleg01.L": {
+            "head": [
+              0.1484,
+              0.4244,
+              -0.0701
+            ],
+            "tail": [
+              0.163,
+              0.2416,
+              -0.0802
+            ]
+          },
+          "neck01": {
+            "head": [
+              0.0,
+              1.325,
+              -0.1215
+            ],
+            "tail": [
+              0.0002,
+              1.3491,
+              -0.1031
+            ]
+          },
+          "neck03": {
+            "head": [
+              -0.0012,
+              1.3939,
+              -0.0908
+            ],
+            "tail": [
+              0.0,
+              1.426,
+              -0.0744
+            ]
+          },
+          "root": {
+            "head": [
+              0.0,
+              0.8323,
+              -0.1829
+            ],
+            "tail": [
+              0.0,
+              0.8292,
+              -0.0952
+            ]
+          },
+          "toe1-1.L": {
+            "head": [
+              0.155,
+              0.0253,
+              0.0388
+            ],
+            "tail": [
+              0.157,
+              0.02,
+              0.061
+            ]
+          },
+          "upperarm01.L": {
+            "head": [
+              0.2039,
+              1.2451,
+              -0.0982
+            ],
+            "tail": [
+              0.2713,
+              1.1823,
+              -0.1004
+            ]
+          },
+          "upperarm01.R": {
+            "head": [
+              -0.2039,
+              1.2451,
+              -0.0982
+            ],
+            "tail": [
+              -0.2713,
+              1.1823,
+              -0.1004
+            ]
+          },
+          "upperleg01.L": {
+            "head": [
+              0.0958,
+              0.8195,
+              -0.1019
+            ],
+            "tail": [
+              0.0947,
+              0.7263,
+              -0.0748
+            ]
+          },
+          "wrist.L": {
+            "head": [
+              0.526,
+              0.9156,
+              0.0772
+            ],
+            "tail": [
+              0.5358,
+              0.9012,
+              0.1001
+            ]
+          },
+          "wrist.R": {
+            "head": [
+              -0.526,
+              0.9156,
+              0.0772
+            ],
+            "tail": [
+              -0.5358,
+              0.9012,
+              0.1001
+            ]
+          }
+        },
+        "max_influences": 4,
+        "min_influences": 1,
+        "pose_validation": {
+          "edges": 19172,
+          "edges_over_1p5": 67,
+          "edges_under_0p5": 13,
+          "finite": true,
+          "max_displacement_m": 0.58377,
+          "max_displacement_vertex": {
+            "rest_hw": [
+              -0.579,
+              0.8082,
+              0.1913
+            ],
+            "v": 1011,
+            "weights": [
+              [
+                "finger3-3.R",
+                1.0
+              ]
+            ]
+          },
+          "max_edge_stretch": 2.3876,
+          "max_triangle_area_ratio": 2.209,
+          "min_area_ratio_example": {
+            "area_posed_m2": 7.328e-06,
+            "area_ratio": 0.1274,
+            "area_rest_m2": 5.7535e-05,
+            "dominant": "lowerarm01.L",
+            "mid_hw": [
+              0.4134,
+              1.0758,
+              -0.0802
+            ],
+            "tri_verts": [
+              7269,
+              7247,
+              7244
+            ]
+          },
+          "min_edge_stretch": 0.1951,
+          "min_triangle_area_ratio": 0.1274,
+          "posed_degenerate_triangles": 0,
+          "posed_min_triangle_area_m2": 1.50329e-07,
+          "top_max_edges": [
+            {
+              "a": {
+                "rest_hw": [
+                  -0.0158,
+                  1.3359,
+                  -0.0527
+                ],
+                "v": 6,
+                "weights": [
+                  [
+                    "neck02",
+                    0.475
+                  ],
+                  [
+                    "spine01",
+                    0.425
+                  ],
+                  [
+                    "neck01",
+                    0.05
+                  ],
+                  [
+                    "clavicle.R",
+                    0.049
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.0153,
+                  1.3359,
+                  -0.0506
+                ],
+                "v": 14,
+                "weights": [
+                  [
+                    "neck02",
+                    0.534
+                  ],
+                  [
+                    "spine01",
+                    0.335
+                  ],
+                  [
+                    "head",
+                    0.084
+                  ],
+                  [
+                    "neck01",
+                    0.047
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.0156,
+                1.3359,
+                -0.0516
+              ],
+              "posed_len_m": 0.00534,
+              "ratio": 2.3876,
+              "rest_len_m": 0.00224
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.3635,
+                  1.0459,
+                  -0.1277
+                ],
+                "v": 2201,
+                "weights": [
+                  [
+                    "upperarm02.R",
+                    0.736
+                  ],
+                  [
+                    "lowerarm01.R",
+                    0.264
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.3718,
+                  1.0393,
+                  -0.1262
+                ],
+                "v": 2218,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.57
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.43
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.3677,
+                1.0426,
+                -0.127
+              ],
+              "posed_len_m": 0.02295,
+              "ratio": 2.139,
+              "rest_len_m": 0.01073
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.3635,
+                  1.0459,
+                  -0.1277
+                ],
+                "v": 7242,
+                "weights": [
+                  [
+                    "upperarm02.L",
+                    0.736
+                  ],
+                  [
+                    "lowerarm01.L",
+                    0.264
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.3718,
+                  1.0393,
+                  -0.1262
+                ],
+                "v": 7259,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.57
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.43
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.3677,
+                1.0426,
+                -0.127
+              ],
+              "posed_len_m": 0.02295,
+              "ratio": 2.139,
+              "rest_len_m": 0.01073
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.3662,
+                  1.0576,
+                  -0.1352
+                ],
+                "v": 2669,
+                "weights": [
+                  [
+                    "upperarm02.R",
+                    0.845
+                  ],
+                  [
+                    "lowerarm01.R",
+                    0.155
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.3765,
+                  1.0496,
+                  -0.133
+                ],
+                "v": 2670,
+                "weights": [
+                  [
+                    "upperarm02.R",
+                    0.571
+                  ],
+                  [
+                    "lowerarm01.R",
+                    0.429
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.3714,
+                1.0536,
+                -0.1341
+              ],
+              "posed_len_m": 0.02765,
+              "ratio": 2.0767,
+              "rest_len_m": 0.01331
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.3662,
+                  1.0576,
+                  -0.1352
+                ],
+                "v": 7710,
+                "weights": [
+                  [
+                    "upperarm02.L",
+                    0.845
+                  ],
+                  [
+                    "lowerarm01.L",
+                    0.155
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.3765,
+                  1.0496,
+                  -0.133
+                ],
+                "v": 7711,
+                "weights": [
+                  [
+                    "upperarm02.L",
+                    0.571
+                  ],
+                  [
+                    "lowerarm01.L",
+                    0.429
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.3714,
+                1.0536,
+                -0.1341
+              ],
+              "posed_len_m": 0.02765,
+              "ratio": 2.0767,
+              "rest_len_m": 0.01331
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1102,
+                  0.3642,
+                  -0.0886
+                ],
+                "v": 8538,
+                "weights": [
+                  [
+                    "lowerleg01.L",
+                    0.676
+                  ],
+                  [
+                    "upperleg02.L",
+                    0.303
+                  ],
+                  [
+                    "lowerleg02.L",
+                    0.021
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1101,
+                  0.3662,
+                  -0.0999
+                ],
+                "v": 10040,
+                "weights": [
+                  [
+                    "lowerleg01.L",
+                    0.874
+                  ],
+                  [
+                    "upperleg02.L",
+                    0.106
+                  ],
+                  [
+                    "lowerleg02.L",
+                    0.02
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1101,
+                0.3652,
+                -0.0942
+              ],
+              "posed_len_m": 0.02351,
+              "ratio": 2.0484,
+              "rest_len_m": 0.01148
+            }
+          ],
+          "top_min_edges": [
+            {
+              "a": {
+                "rest_hw": [
+                  -0.4105,
+                  1.0781,
+                  -0.0768
+                ],
+                "v": 2203,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.514
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.486
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.4165,
+                  1.0726,
+                  -0.0738
+                ],
+                "v": 2228,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.784
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.216
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.4135,
+                1.0753,
+                -0.0753
+              ],
+              "posed_len_m": 0.00169,
+              "ratio": 0.1951,
+              "rest_len_m": 0.00864
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.4105,
+                  1.0781,
+                  -0.0768
+                ],
+                "v": 7244,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.514
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.486
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.4165,
+                  1.0726,
+                  -0.0738
+                ],
+                "v": 7269,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.784
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.216
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.4135,
+                1.0753,
+                -0.0753
+              ],
+              "posed_len_m": 0.00169,
+              "ratio": 0.1951,
+              "rest_len_m": 0.00864
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1552,
+                  0.4432,
+                  -0.119
+                ],
+                "v": 8499,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.754
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.246
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1554,
+                  0.4304,
+                  -0.1212
+                ],
+                "v": 8510,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.53
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.47
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1553,
+                0.4368,
+                -0.1201
+              ],
+              "posed_len_m": 0.00302,
+              "ratio": 0.2317,
+              "rest_len_m": 0.01304
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1338,
+                  0.4384,
+                  -0.1189
+                ],
+                "v": 8486,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.748
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.252
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1354,
+                  0.4272,
+                  -0.1198
+                ],
+                "v": 8511,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.562
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.438
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1346,
+                0.4328,
+                -0.1193
+              ],
+              "posed_len_m": 0.00314,
+              "ratio": 0.2767,
+              "rest_len_m": 0.01134
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1736,
+                  0.4453,
+                  -0.1126
+                ],
+                "v": 8497,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.766
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.234
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1747,
+                  0.4337,
+                  -0.1163
+                ],
+                "v": 8505,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.615
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.385
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1742,
+                0.4395,
+                -0.1145
+              ],
+              "posed_len_m": 0.00414,
+              "ratio": 0.3384,
+              "rest_len_m": 0.01223
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1747,
+                  0.4337,
+                  -0.1163
+                ],
+                "v": 8505,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.615
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.385
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1772,
+                  0.4189,
+                  -0.1208
+                ],
+                "v": 8533,
+                "weights": [
+                  [
+                    "lowerleg01.L",
+                    0.538
+                  ],
+                  [
+                    "upperleg02.L",
+                    0.462
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1759,
+                0.4263,
+                -0.1185
+              ],
+              "posed_len_m": 0.00637,
+              "ratio": 0.4063,
+              "rest_len_m": 0.01567
+            }
+          ],
+          "triangles": 18204,
+          "triangles_area_ratio_above_3": 0,
+          "triangles_area_ratio_below_0p1": 0,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0156,
+              1.3359,
+              -0.0516
+            ],
+            "ratio": 2.3876
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.4135,
+              1.0753,
+              -0.0753
+            ],
+            "ratio": 0.1951
+          }
+        },
+        "source": "rigs/standard/rig.default.json + rigs/standard/weights.default.json",
+        "toe_chains": 14,
+        "toes": {
+          "L": {
+            "1": [
+              "toe1-1-1",
+              "toe1-2-2"
+            ],
+            "2": [
+              "toe2-1-1",
+              "toe2-2-2",
+              "toe2-3-3"
+            ],
+            "3": [
+              "toe3-1-1",
+              "toe3-2-2",
+              "toe3-3-3"
+            ],
+            "4": [
+              "toe4-1-1",
+              "toe4-2-2",
+              "toe4-3-3"
+            ],
+            "5": [
+              "toe5-1-1",
+              "toe5-2-2",
+              "toe5-3-3"
+            ]
+          },
+          "R": {
+            "1": [
+              "toe1-1-1",
+              "toe1-2-2"
+            ],
+            "2": [
+              "toe2-1-1",
+              "toe2-2-2",
+              "toe2-3-3"
+            ],
+            "3": [
+              "toe3-1-1",
+              "toe3-2-2",
+              "toe3-3-3"
+            ],
+            "4": [
+              "toe4-1-1",
+              "toe4-2-2",
+              "toe4-3-3"
+            ],
+            "5": [
+              "toe5-1-1",
+              "toe5-2-2",
+              "toe5-3-3"
+            ]
+          }
+        },
+        "weight_sum_max": 1.0,
+        "weight_sum_min": 1.0,
+        "zero_weight_vertices": 0
+      },
+      "seam": {
+        "body_perimeter_m": 0.3701,
+        "body_seam_y_m": 1.33589,
+        "center_x_m": 0.0,
+        "center_z_m": -0.09321,
+        "head_mean_radius_m": 0.0518,
+        "head_offset_x_m": 0.0,
+        "head_offset_y_m": 1.46761,
+        "head_offset_z_m": 0.0,
+        "head_perimeter_m": 0.3573,
+        "head_ring_center_x_m": 0.0,
+        "head_ring_center_z_m": -0.09269,
+        "head_ring_vertices": 52,
+        "mean_radius_m": 0.0536,
+        "neck_cut_y_m": -0.13172,
+        "radius_min_max_m": [
+          0.0434,
+          0.073
+        ],
+        "ring_vertices": 52
+      },
+      "targets": {
+        "body": [
+          {
+            "name": "torso/measure-shoulder-dist-incr",
+            "weight": 1.0
+          },
+          {
+            "name": "torso/torso-scale-horiz-incr",
+            "weight": 0.55
+          },
+          {
+            "name": "legs/measure-upperleg-height-incr",
+            "weight": 0.45
+          },
+          {
+            "name": "arms/measure-upperarm-length-incr",
+            "weight": 0.65
+          },
+          {
+            "name": "arms/measure-lowerarm-length-incr",
+            "weight": 0.6
+          }
+        ],
+        "head": [
+          {
+            "name": "macrodetails/asian-female-young",
+            "weight": 1.0
+          },
+          {
+            "name": "head/head-round",
+            "weight": 0.7
+          },
+          {
+            "name": "chin/chin-triangle",
+            "weight": 1.0
+          },
+          {
+            "name": "chin/chin-width-incr",
+            "weight": 0.85
+          },
+          {
+            "name": "eyes/l-eye-height2-incr",
+            "weight": 1.0
+          },
+          {
+            "name": "eyes/r-eye-height2-incr",
+            "weight": 1.0
+          },
+          {
+            "name": "eyes/l-eye-height3-incr",
+            "weight": 1.0
+          },
+          {
+            "name": "eyes/r-eye-height3-incr",
+            "weight": 1.0
+          },
+          {
+            "name": "eyes/l-eye-scale-incr",
+            "weight": 0.6
+          },
+          {
+            "name": "eyes/r-eye-scale-incr",
+            "weight": 0.6
+          }
+        ]
+      },
+      "targets_used": {
+        "body": [
+          {
+            "deltas": 5568,
+            "exists": true,
+            "name": "torso/measure-shoulder-dist-incr",
+            "weight": 1.0
+          },
+          {
+            "deltas": 7196,
+            "exists": true,
+            "name": "torso/torso-scale-horiz-incr",
+            "weight": 0.55
+          },
+          {
+            "deltas": 5340,
+            "exists": true,
+            "name": "legs/measure-upperleg-height-incr",
+            "weight": 0.45
+          },
+          {
+            "deltas": 4960,
+            "exists": true,
+            "name": "arms/measure-upperarm-length-incr",
+            "weight": 0.65
+          },
+          {
+            "deltas": 4108,
+            "exists": true,
+            "name": "arms/measure-lowerarm-length-incr",
+            "weight": 0.6
+          }
+        ],
+        "head": [
+          {
+            "deltas": 19150,
+            "exists": true,
+            "name": "macrodetails/asian-female-young",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 1.0
+          },
+          {
+            "deltas": 1974,
+            "exists": true,
+            "name": "head/head-round",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.7
+          },
+          {
+            "deltas": 432,
+            "exists": true,
+            "name": "chin/chin-triangle",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 1.0
+          },
+          {
+            "deltas": 266,
+            "exists": true,
+            "name": "chin/chin-width-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.85
+          },
+          {
+            "deltas": 426,
+            "exists": true,
+            "name": "eyes/l-eye-height2-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 1.0
+          },
+          {
+            "deltas": 358,
+            "exists": true,
+            "name": "eyes/r-eye-height2-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 1.0
+          },
+          {
+            "deltas": 536,
+            "exists": true,
+            "name": "eyes/l-eye-height3-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 1.0
+          },
+          {
+            "deltas": 536,
+            "exists": true,
+            "name": "eyes/r-eye-height3-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 1.0
+          },
+          {
+            "deltas": 627,
+            "exists": true,
+            "name": "eyes/l-eye-scale-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.6
+          },
+          {
+            "deltas": 594,
+            "exists": true,
+            "name": "eyes/r-eye-scale-incr",
+            "nonfinite": 0,
+            "out_of_range": 0,
+            "weight": 0.6
+          }
+        ]
+      }
+    }
+  },
+  "date": "2026-12-16",
+  "generator": "blender headless bpy (stage3/tools/blender/build_teaser_body.py)",
+  "normalization": {
+    "head_contract": "same base + head targets + eye-midpoint origin as head session; neck cut plane joint-neck + 0.06 dm with boundary ring clamped",
+    "head_note": "body uses fixed scale_from_dm=0.10876 per plan (head session lena stored 0.108745; delta 0.014%, seam plane/offset contract recorded in characters.<name>.seam)",
+    "head_reference_meta": "stage3/run/teaser_body_ref/heads/build_meta.json",
+    "scale_from_dm": 0.10876
+  },
+  "ok": true,
+  "outputs": {
+    "jeongho": {
+      "bytes": 844332,
+      "file": "jeongho_body.glb",
+      "joints": 104,
+      "md5": "e87d34fad0bad9459b57cc1b62e82ec4",
+      "ok": true,
+      "triangles": 18348,
+      "vertices": 10146
+    },
+    "lena": {
+      "bytes": 841368,
+      "file": "lena_body.glb",
+      "joints": 104,
+      "md5": "5655e617758b0d23111b762c2455a685",
+      "ok": true,
+      "triangles": 18204,
+      "vertices": 10075
+    }
+  },
+  "rig": {
+    "animation": "testpose",
+    "excluded_face_bones": [
+      "eye.L",
+      "eye.R",
+      "jaw",
+      "levator02.L",
+      "levator02.R",
+      "levator03.L",
+      "levator03.R",
+      "levator04.L",
+      "levator04.R",
+      "levator05.L",
+      "levator05.R",
+      "levator06.L",
+      "levator06.R",
+      "oculi01.L",
+      "oculi01.R",
+      "oculi02.L",
+      "oculi02.R",
+      "orbicularis03.L",
+      "orbicularis03.R",
+      "orbicularis04.L",
+      "orbicularis04.R",
+      "oris01",
+      "oris02",
+      "oris03.L",
+      "oris03.R",
+      "oris04.L",
+      "oris04.R",
+      "oris05",
+      "oris06",
+      "oris06.L",
+      "oris06.R",
+      "oris07.L",
+      "oris07.R",
+      "risorius02.L",
+      "risorius02.R",
+      "risorius03.L",
+      "risorius03.R",
+      "special01",
+      "special03",
+      "special04",
+      "special05.L",
+      "special05.R",
+      "special06.L",
+      "special06.R",
+      "temporalis01.L",
+      "temporalis01.R",
+      "temporalis02.L",
+      "temporalis02.R",
+      "tongue00",
+      "tongue01",
+      "tongue02",
+      "tongue03",
+      "tongue04",
+      "tongue05.L",
+      "tongue05.R",
+      "tongue06.L",
+      "tongue06.R",
+      "tongue07.L",
+      "tongue07.R"
+    ],
+    "finger_chains_per_side": 5,
+    "joint_count": 104,
+    "joints": [
+      "breast.L",
+      "breast.R",
+      "clavicle.L",
+      "clavicle.R",
+      "finger1-1.L",
+      "finger1-1.R",
+      "finger1-2.L",
+      "finger1-2.R",
+      "finger1-3.L",
+      "finger1-3.R",
+      "finger2-1.L",
+      "finger2-1.R",
+      "finger2-2.L",
+      "finger2-2.R",
+      "finger2-3.L",
+      "finger2-3.R",
+      "finger3-1.L",
+      "finger3-1.R",
+      "finger3-2.L",
+      "finger3-2.R",
+      "finger3-3.L",
+      "finger3-3.R",
+      "finger4-1.L",
+      "finger4-1.R",
+      "finger4-2.L",
+      "finger4-2.R",
+      "finger4-3.L",
+      "finger4-3.R",
+      "finger5-1.L",
+      "finger5-1.R",
+      "finger5-2.L",
+      "finger5-2.R",
+      "finger5-3.L",
+      "finger5-3.R",
+      "foot.L",
+      "foot.R",
+      "head",
+      "lowerarm01.L",
+      "lowerarm01.R",
+      "lowerarm02.L",
+      "lowerarm02.R",
+      "lowerleg01.L",
+      "lowerleg01.R",
+      "lowerleg02.L",
+      "lowerleg02.R",
+      "metacarpal1.L",
+      "metacarpal1.R",
+      "metacarpal2.L",
+      "metacarpal2.R",
+      "metacarpal3.L",
+      "metacarpal3.R",
+      "metacarpal4.L",
+      "metacarpal4.R",
+      "neck01",
+      "neck02",
+      "neck03",
+      "pelvis.L",
+      "pelvis.R",
+      "root",
+      "shoulder01.L",
+      "shoulder01.R",
+      "spine01",
+      "spine02",
+      "spine03",
+      "spine04",
+      "spine05",
+      "toe1-1.L",
+      "toe1-1.R",
+      "toe1-2.L",
+      "toe1-2.R",
+      "toe2-1.L",
+      "toe2-1.R",
+      "toe2-2.L",
+      "toe2-2.R",
+      "toe2-3.L",
+      "toe2-3.R",
+      "toe3-1.L",
+      "toe3-1.R",
+      "toe3-2.L",
+      "toe3-2.R",
+      "toe3-3.L",
+      "toe3-3.R",
+      "toe4-1.L",
+      "toe4-1.R",
+      "toe4-2.L",
+      "toe4-2.R",
+      "toe4-3.L",
+      "toe4-3.R",
+      "toe5-1.L",
+      "toe5-1.R",
+      "toe5-2.L",
+      "toe5-2.R",
+      "toe5-3.L",
+      "toe5-3.R",
+      "upperarm01.L",
+      "upperarm01.R",
+      "upperarm02.L",
+      "upperarm02.R",
+      "upperleg01.L",
+      "upperleg01.R",
+      "upperleg02.L",
+      "upperleg02.R",
+      "wrist.L",
+      "wrist.R"
+    ],
+    "max_influences": 4,
+    "min_influences": 1,
+    "pose_validation": {
+      "edges": 19315,
+      "edges_over_1p5": 44,
+      "edges_under_0p5": 11,
+      "finite": true,
+      "max_displacement_m": 0.68215,
+      "max_displacement_vertex": {
+        "rest_hw": [
+          -0.6087,
+          0.9062,
+          0.2371
+        ],
+        "v": 1044,
+        "weights": [
+          [
+            "finger3-3.R",
+            1.0
+          ]
+        ]
+      },
+      "max_edge_stretch": 2.6247,
+      "max_triangle_area_ratio": 2.6066,
+      "min_area_ratio_example": {
+        "area_posed_m2": 1.3291e-05,
+        "area_ratio": 0.1466,
+        "area_rest_m2": 9.0692e-05,
+        "dominant": "lowerarm01.L",
+        "mid_hw": [
+          0.4225,
+          1.198,
+          -0.0968
+        ],
+        "tri_verts": [
+          7338,
+          7330,
+          7316
+        ]
+      },
+      "min_edge_stretch": 0.2452,
+      "min_triangle_area_ratio": 0.1466,
+      "posed_degenerate_triangles": 0,
+      "posed_min_triangle_area_m2": 2.163e-07,
+      "top_max_edges": [
+        {
+          "a": {
+            "rest_hw": [
+              -0.0391,
+              1.4761,
+              -0.0665
+            ],
+            "v": 65,
+            "weights": [
+              [
+                "neck02",
+                0.438
+              ],
+              [
+                "spine01",
+                0.219
+              ],
+              [
+                "neck01",
+                0.216
+              ],
+              [
+                "head",
+                0.126
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.039,
+              1.4761,
+              -0.065
+            ],
+            "v": 2659,
+            "weights": [
+              [
+                "neck02",
+                0.449
+              ],
+              [
+                "head",
+                0.209
+              ],
+              [
+                "neck01",
+                0.18
+              ],
+              [
+                "spine01",
+                0.162
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.0391,
+            1.4761,
+            -0.0658
+          ],
+          "posed_len_m": 0.00399,
+          "ratio": 2.6247,
+          "rest_len_m": 0.00152
+        },
+        {
+          "a": {
+            "rest_hw": [
+              -0.3943,
+              1.181,
+              -0.0653
+            ],
+            "v": 2257,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.558
+              ],
+              [
+                "upperarm02.R",
+                0.442
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.4005,
+              1.1763,
+              -0.0629
+            ],
+            "v": 2278,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.832
+              ],
+              [
+                "upperarm02.R",
+                0.168
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.3974,
+            1.1786,
+            -0.0641
+          ],
+          "posed_len_m": 0.01737,
+          "ratio": 2.1411,
+          "rest_len_m": 0.00811
+        },
+        {
+          "a": {
+            "rest_hw": [
+              0.3943,
+              1.181,
+              -0.0653
+            ],
+            "v": 7332,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.558
+              ],
+              [
+                "upperarm02.L",
+                0.442
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              0.4005,
+              1.1763,
+              -0.0629
+            ],
+            "v": 7354,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.832
+              ],
+              [
+                "upperarm02.L",
+                0.168
+              ]
+            ]
+          },
+          "mid_hw": [
+            0.3974,
+            1.1786,
+            -0.0641
+          ],
+          "posed_len_m": 0.01737,
+          "ratio": 2.1411,
+          "rest_len_m": 0.00811
+        },
+        {
+          "a": {
+            "rest_hw": [
+              -0.4048,
+              1.1901,
+              -0.0665
+            ],
+            "v": 2256,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.598
+              ],
+              [
+                "upperarm02.R",
+                0.402
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.4115,
+              1.1851,
+              -0.063
+            ],
+            "v": 2274,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.882
+              ],
+              [
+                "upperarm02.R",
+                0.118
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.4081,
+            1.1876,
+            -0.0647
+          ],
+          "posed_len_m": 0.01847,
+          "ratio": 2.0321,
+          "rest_len_m": 0.00909
+        },
+        {
+          "a": {
+            "rest_hw": [
+              0.4048,
+              1.1901,
+              -0.0665
+            ],
+            "v": 7333,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.598
+              ],
+              [
+                "upperarm02.L",
+                0.402
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              0.4115,
+              1.1851,
+              -0.063
+            ],
+            "v": 7350,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.882
+              ],
+              [
+                "upperarm02.L",
+                0.118
+              ]
+            ]
+          },
+          "mid_hw": [
+            0.4081,
+            1.1876,
+            -0.0647
+          ],
+          "posed_len_m": 0.01847,
+          "ratio": 2.0321,
+          "rest_len_m": 0.00909
+        },
+        {
+          "a": {
+            "rest_hw": [
+              -0.3885,
+              1.166,
+              -0.0684
+            ],
+            "v": 2804,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.775
+              ],
+              [
+                "upperarm02.R",
+                0.225
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.3828,
+              1.1707,
+              -0.071
+            ],
+            "v": 2805,
+            "weights": [
+              [
+                "upperarm02.R",
+                0.502
+              ],
+              [
+                "lowerarm01.R",
+                0.498
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.3857,
+            1.1683,
+            -0.0697
+          ],
+          "posed_len_m": 0.01526,
+          "ratio": 1.9632,
+          "rest_len_m": 0.00777
+        }
+      ],
+      "top_min_edges": [
+        {
+          "a": {
+            "rest_hw": [
+              -0.4187,
+              1.2014,
+              -0.1049
+            ],
+            "v": 2240,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.546
+              ],
+              [
+                "upperarm02.R",
+                0.454
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.4262,
+              1.1945,
+              -0.1006
+            ],
+            "v": 2254,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.843
+              ],
+              [
+                "upperarm02.R",
+                0.157
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.4225,
+            1.198,
+            -0.1028
+          ],
+          "posed_len_m": 0.00272,
+          "ratio": 0.2452,
+          "rest_len_m": 0.01109
+        },
+        {
+          "a": {
+            "rest_hw": [
+              0.4187,
+              1.2014,
+              -0.1049
+            ],
+            "v": 7316,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.546
+              ],
+              [
+                "upperarm02.L",
+                0.454
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              0.4262,
+              1.1945,
+              -0.1006
+            ],
+            "v": 7330,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.843
+              ],
+              [
+                "upperarm02.L",
+                0.157
+              ]
+            ]
+          },
+          "mid_hw": [
+            0.4225,
+            1.198,
+            -0.1028
+          ],
+          "posed_len_m": 0.00272,
+          "ratio": 0.2452,
+          "rest_len_m": 0.01109
+        },
+        {
+          "a": {
+            "rest_hw": [
+              -0.4079,
+              1.2122,
+              -0.092
+            ],
+            "v": 2223,
+            "weights": [
+              [
+                "upperarm02.R",
+                0.578
+              ],
+              [
+                "lowerarm01.R",
+                0.422
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.4157,
+              1.2045,
+              -0.0888
+            ],
+            "v": 2237,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.514
+              ],
+              [
+                "upperarm02.R",
+                0.486
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.4118,
+            1.2083,
+            -0.0904
+          ],
+          "posed_len_m": 0.0041,
+          "ratio": 0.36,
+          "rest_len_m": 0.01138
+        },
+        {
+          "a": {
+            "rest_hw": [
+              0.4079,
+              1.2122,
+              -0.092
+            ],
+            "v": 7299,
+            "weights": [
+              [
+                "upperarm02.L",
+                0.578
+              ],
+              [
+                "lowerarm01.L",
+                0.422
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              0.4157,
+              1.2045,
+              -0.0888
+            ],
+            "v": 7313,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.514
+              ],
+              [
+                "upperarm02.L",
+                0.486
+              ]
+            ]
+          },
+          "mid_hw": [
+            0.4118,
+            1.2083,
+            -0.0904
+          ],
+          "posed_len_m": 0.0041,
+          "ratio": 0.36,
+          "rest_len_m": 0.01138
+        },
+        {
+          "a": {
+            "rest_hw": [
+              0.1944,
+              0.5037,
+              -0.1606
+            ],
+            "v": 8576,
+            "weights": [
+              [
+                "upperleg02.L",
+                0.615
+              ],
+              [
+                "lowerleg01.L",
+                0.385
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              0.1963,
+              0.4908,
+              -0.1701
+            ],
+            "v": 8604,
+            "weights": [
+              [
+                "lowerleg01.L",
+                0.538
+              ],
+              [
+                "upperleg02.L",
+                0.462
+              ]
+            ]
+          },
+          "mid_hw": [
+            0.1953,
+            0.4972,
+            -0.1654
+          ],
+          "posed_len_m": 0.00645,
+          "ratio": 0.3985,
+          "rest_len_m": 0.01619
+        },
+        {
+          "a": {
+            "rest_hw": [
+              0.1734,
+              0.5271,
+              -0.1667
+            ],
+            "v": 8570,
+            "weights": [
+              [
+                "upperleg02.L",
+                0.754
+              ],
+              [
+                "lowerleg01.L",
+                0.246
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              0.1752,
+              0.5063,
+              -0.1706
+            ],
+            "v": 8581,
+            "weights": [
+              [
+                "upperleg02.L",
+                0.53
+              ],
+              [
+                "lowerleg01.L",
+                0.47
+              ]
+            ]
+          },
+          "mid_hw": [
+            0.1743,
+            0.5167,
+            -0.1686
+          ],
+          "posed_len_m": 0.00852,
+          "ratio": 0.4009,
+          "rest_len_m": 0.02125
+        }
+      ],
+      "triangles": 18348,
+      "triangles_area_ratio_above_3": 0,
+      "triangles_area_ratio_below_0p1": 0,
+      "worst_max_edge": {
+        "mid_hw": [
+          -0.0391,
+          1.4761,
+          -0.0658
+        ],
+        "ratio": 2.6247
+      },
+      "worst_min_edge": {
+        "mid_hw": [
+          -0.4225,
+          1.198,
+          -0.1028
+        ],
+        "ratio": 0.2452
+      }
+    },
+    "source": "rigs/standard/rig.default.json + weights.default.json",
+    "toe_chains_per_side": 5,
+    "weight_sum_max": 1.0,
+    "weight_sum_min": 1.0
+  },
+  "source": {
+    "addon_code_executed": false,
+    "commit": "232321450cb8f1090efb30dd70465c6749dc94d6",
+    "data_files": [
+      "src/mpfb/data/3dobjs/base.obj",
+      "src/mpfb/data/targets/** (head targets, body targets listed per character)",
+      "src/mpfb/data/mesh_metadata/basemesh_vertex_groups.json",
+      "src/mpfb/data/rigs/standard/rig.default.json",
+      "src/mpfb/data/rigs/standard/weights.default.json"
+    ],
+    "license": "CC0 1.0 (assets: base.obj, targets/**, mesh_metadata/**, rigs/standard/rig.default.json + weights.default.json)",
+    "url": "https://github.com/makehumancommunity/mpfb2"
+  }
+}
