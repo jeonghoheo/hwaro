@@ -298,6 +298,14 @@ pub struct AnimData {
     pub skins: Vec<Skin>,
 }
 
+/// One clip sample in a multi-clip pose blend (S10-B).
+#[derive(Clone, Copy, Debug)]
+pub struct ClipRef {
+    pub anim: usize,
+    pub time: f32,
+    pub weight: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Scene {
     pub file: String,
@@ -328,6 +336,24 @@ impl Scene {
             None => Ok(self.nodes.clone()),
             Some(data) => data.pose(anim_idx, time, &self.prims),
         }
+    }
+
+    /// S10-B: blend 1..=8 clips into one pose. A single clip delegates to `pose` (bit identical).
+    /// Translation/scale/morph weights are weighted linear averages, rotations are weighted nlerp
+    /// after shortest-path sign alignment against the first non-zero-weight clip, normalized.
+    pub fn pose_blend(&self, clips: &[ClipRef]) -> Result<Vec<Inst>, String> {
+        let data = match &self.anim {
+            None => {
+                return Err("pose_blend: glb is static (no animations); static files cannot poseBlend"
+                    .to_string())
+            }
+            Some(data) => data,
+        };
+        let sum = data.validate_clips(clips)?;
+        if clips.len() == 1 {
+            return self.pose(clips[0].anim, clips[0].time);
+        }
+        data.pose_blend(clips, sum, &self.prims)
     }
 }
 
@@ -2206,14 +2232,25 @@ fn node_local(node: &Value, idx: usize) -> Result<(Option<[f32; 16]>, [f32; 3], 
     Ok((None, t, q, s))
 }
 
+fn quat_dot(a: [f32; 4], b: [f32; 4]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+}
+
+fn quat_normalized(q: [f32; 4]) -> [f32; 4] {
+    let len2 = quat_dot(q, q);
+    if !len2.is_finite() || len2 <= 1e-24 {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+    let inv = 1.0 / len2.sqrt();
+    [q[0] * inv, q[1] * inv, q[2] * inv, q[3] * inv]
+}
+
 impl AnimData {
-    pub fn pose(&self, anim_idx: usize, time: f32, prims: &[Prim]) -> Result<Vec<Inst>, String> {
-        if anim_idx >= self.animations.len() {
-            return Err(format!(
-                "glb animation index {anim_idx} is out of range ({} animation(s))",
-                self.animations.len()
-            ));
-        }
+    fn sample_channels(
+        &self,
+        anim_idx: usize,
+        time: f32,
+    ) -> (Vec<[f32; 3]>, Vec<[f32; 4]>, Vec<[f32; 3]>, Vec<Vec<f32>>) {
         let anim = &self.animations[anim_idx];
         let mut ts: Vec<[f32; 3]> = self.nodes.iter().map(|n| n.translation).collect();
         let mut rs: Vec<[f32; 4]> = self.nodes.iter().map(|n| n.rotation).collect();
@@ -2238,6 +2275,126 @@ impl AnimData {
                 }
             }
         }
+        (ts, rs, ss, weights)
+    }
+
+    /// Validate a ClipRef list and return the raw positive finite weight sum.
+    pub fn validate_clips(&self, clips: &[ClipRef]) -> Result<f32, String> {
+        if clips.is_empty() || clips.len() > 8 {
+            return Err(format!("pose_blend needs 1..=8 clips (got {})", clips.len()));
+        }
+        let mut sum = 0.0f32;
+        for (i, c) in clips.iter().enumerate() {
+            if c.anim >= self.animations.len() {
+                return Err(format!(
+                    "pose_blend animation index {} is out of range ({} animation(s))",
+                    c.anim,
+                    self.animations.len()
+                ));
+            }
+            if !c.time.is_finite() {
+                return Err(format!("pose_blend clip {i} time must be a finite number (seconds)"));
+            }
+            if !c.weight.is_finite() || c.weight < 0.0 {
+                return Err(format!("pose_blend clip {i} weight must be a finite number >= 0"));
+            }
+            sum += c.weight;
+        }
+        if !sum.is_finite() || sum <= 0.0 {
+            return Err(format!("pose_blend clips need a positive finite weight sum (got {sum})"));
+        }
+        Ok(sum)
+    }
+
+    pub fn pose(&self, anim_idx: usize, time: f32, prims: &[Prim]) -> Result<Vec<Inst>, String> {
+        if anim_idx >= self.animations.len() {
+            return Err(format!(
+                "glb animation index {anim_idx} is out of range ({} animation(s))",
+                self.animations.len()
+            ));
+        }
+        let (ts, rs, ss, weights) = self.sample_channels(anim_idx, time);
+        self.assemble(&ts, &rs, &ss, &weights, prims)
+    }
+
+    fn pose_blend(&self, clips: &[ClipRef], sum: f32, prims: &[Prim]) -> Result<Vec<Inst>, String> {
+        let n = self.nodes.len();
+        let mut samples = Vec::with_capacity(clips.len());
+        for clip in clips.iter() {
+            samples.push(self.sample_channels(clip.anim, clip.time));
+        }
+        let wnorm: Vec<f32> = clips.iter().map(|c| c.weight / sum).collect();
+        let ref_ci = clips.iter().position(|c| c.weight > 0.0).unwrap_or(0);
+        let mut ts: Vec<[f32; 3]> = vec![[0.0; 3]; n];
+        let mut rs: Vec<[f32; 4]> = vec![[0.0, 0.0, 0.0, 1.0]; n];
+        let mut ss: Vec<[f32; 3]> = vec![[0.0; 3]; n];
+        let mut weights: Vec<Vec<f32>> = vec![Vec::new(); n];
+        for ni in 0..n {
+            let mut t = [0.0f32; 3];
+            let mut s = [0.0f32; 3];
+            for (ci, sample) in samples.iter().enumerate() {
+                let w = wnorm[ci];
+                let (sts, _, sss, _) = sample;
+                for c in 0..3 {
+                    t[c] += sts[ni][c] * w;
+                    s[c] += sss[ni][c] * w;
+                }
+            }
+            ts[ni] = t;
+            ss[ni] = s;
+
+            let (_, ref_rs, _, _) = &samples[ref_ci];
+            let q_ref = quat_normalized(ref_rs[ni]);
+            let mut acc = [0.0f32; 4];
+            for (ci, sample) in samples.iter().enumerate() {
+                let w = wnorm[ci];
+                if w == 0.0 {
+                    continue;
+                }
+                let (_, srs, _, _) = sample;
+                let mut q = quat_normalized(srs[ni]);
+                if quat_dot(q, q_ref) < 0.0 {
+                    for c in 0..4 {
+                        q[c] = -q[c];
+                    }
+                }
+                for c in 0..4 {
+                    acc[c] += q[c] * w;
+                }
+            }
+            rs[ni] = if quat_dot(acc, acc) > 1e-12 { quat_normalized(acc) } else { q_ref };
+
+            let base_len = samples[0].3[ni].len();
+            for (ci, sample) in samples.iter().enumerate().skip(1) {
+                let got = sample.3[ni].len();
+                if got != base_len {
+                    return Err(format!(
+                        "pose_blend: morph weights length mismatch on node {:?} (clip {} has {}, clip 0 has {})",
+                        self.nodes[ni].name, ci, got, base_len
+                    ));
+                }
+            }
+            let mut wv = vec![0.0f32; base_len];
+            for (ci, sample) in samples.iter().enumerate() {
+                let w = wnorm[ci];
+                let (_, _, _, sws) = sample;
+                for k in 0..base_len {
+                    wv[k] += sws[ni][k] * w;
+                }
+            }
+            weights[ni] = wv;
+        }
+        self.assemble(&ts, &rs, &ss, &weights, prims)
+    }
+
+    fn assemble(
+        &self,
+        ts: &[[f32; 3]],
+        rs: &[[f32; 4]],
+        ss: &[[f32; 3]],
+        weights: &[Vec<f32>],
+        prims: &[Prim],
+    ) -> Result<Vec<Inst>, String> {
         let mut worlds: Vec<[f32; 16]> = Vec::with_capacity(self.nodes.len());
         for (ni, node) in self.nodes.iter().enumerate() {
             let local = match node.matrix {
@@ -4066,6 +4223,226 @@ mod tests {
         let ok_json = json.replace("18446744073709551615", "4096");
         let e2 = parse_container(&glb(&ok_json, &bin)).expect_err("huge stride must fail bounds");
         assert!(e2.contains("bufferView holds"), "{e2}");
+    }
+
+    #[test]
+    fn pose_blend_single_clip_matches_pose_bit_exact() {
+        let scene = load("assets/gltf_anim.glb").expect("anim");
+        for (anim, time, weight) in [(0usize, 0.37f32, 1.0f32), (0, 0.62, 3.5), (1, 0.5, 0.5), (2, 0.25, 2.0)] {
+            let a = scene.pose(anim, time).expect("pose");
+            let b = scene
+                .pose_blend(&[ClipRef { anim, time, weight }])
+                .expect("blend single");
+            assert_eq!(a.len(), b.len());
+            for (x, y) in a.iter().zip(b.iter()) {
+                assert_eq!(x.name, y.name);
+                assert_eq!(x.prim, y.prim);
+                assert_eq!(x.pos, y.pos);
+                assert_eq!(x.rot, y.rot);
+                assert_eq!(x.scale, y.scale);
+                match (&x.deform, &y.deform) {
+                    (None, None) => {}
+                    (Some(dx), Some(dy)) => {
+                        assert_eq!(dx.positions, dy.positions);
+                        assert_eq!(dx.normals, dy.normals);
+                    }
+                    _ => panic!("deform mismatch"),
+                }
+            }
+        }
+        // static files expose pose() nodes but refuse pose_blend
+        let stat = load("assets/Box.glb").expect("static");
+        let err = stat
+            .pose_blend(&[ClipRef { anim: 0, time: 0.0, weight: 1.0 }])
+            .expect_err("static blend");
+        assert!(err.contains("static"), "{err}");
+        assert_eq!(stat.pose(0, 0.0).expect("static pose").len(), stat.nodes.len());
+    }
+
+    #[test]
+    fn pose_blend_weighted_average_trs_and_morph() {
+        let anim = load("assets/gltf_anim.glb").expect("anim");
+        // Move 0/1 + Spin 0/1 + Pulse 0/1 all weight 1 => each pair averages 50/50 after normalization.
+        let clips = [
+            ClipRef { anim: 0, time: 0.0, weight: 1.0 },
+            ClipRef { anim: 0, time: 1.0, weight: 1.0 },
+            ClipRef { anim: 1, time: 0.0, weight: 1.0 },
+            ClipRef { anim: 1, time: 1.0, weight: 1.0 },
+            ClipRef { anim: 2, time: 0.0, weight: 1.0 },
+            ClipRef { anim: 2, time: 1.0, weight: 1.0 },
+        ];
+        let m = anim.pose_blend(&clips).expect("blend trs");
+        assert_eq!(m.len(), 1);
+        assert!(m[0].pos[0].abs() < 1e-5, "pos={:?}", m[0].pos);
+        // every clip contributes its whole pose: 5 identity rotations + 1 90deg rotation at weight 1/6,
+        // normalized nlerp angle = 0.246542 rad; Pulse scale = (1+1.5+4*1)/6 = 1.083333
+        assert!((m[0].rot[2] - 0.2465422).abs() < 1e-4, "rot={:?}", m[0].rot);
+        assert!((m[0].scale[0] - 6.5 / 6.0).abs() < 1e-5, "scale={:?}", m[0].scale);
+
+        let spin = anim
+            .pose_blend(&[
+                ClipRef { anim: 1, time: 0.0, weight: 1.0 },
+                ClipRef { anim: 1, time: 1.0, weight: 1.0 },
+            ])
+            .expect("spin pair");
+        assert!((spin[0].rot[2] - std::f32::consts::FRAC_PI_4).abs() < 1e-4, "spin rot={:?}", spin[0].rot);
+        let pulse = anim
+            .pose_blend(&[
+                ClipRef { anim: 2, time: 0.0, weight: 1.0 },
+                ClipRef { anim: 2, time: 1.0, weight: 1.0 },
+            ])
+            .expect("pulse pair");
+        assert!((pulse[0].scale[0] - 1.25).abs() < 1e-4, "pulse scale={:?}", pulse[0].scale);
+
+        // weights are normalized: (2,2) and (1,3) must average differently
+        let skewed = anim
+            .pose_blend(&[
+                ClipRef { anim: 0, time: 0.0, weight: 1.0 },
+                ClipRef { anim: 0, time: 1.0, weight: 3.0 },
+            ])
+            .expect("skewed");
+        assert!((skewed[0].pos[0] - 0.5).abs() < 1e-5, "x=-1*1/4 + 1*3/4 = 0.5, got {:?}", skewed[0].pos);
+
+        let morph = load("assets/gltf_morph.glb").expect("morph");
+        let mb = morph
+            .pose_blend(&[
+                ClipRef { anim: 0, time: 0.0, weight: 1.0 },
+                ClipRef { anim: 0, time: 1.0, weight: 1.0 },
+            ])
+            .expect("morph blend");
+        let d = mb[0].deform.as_ref().expect("morph deform");
+        let (lo, hi) = bounds_of(d);
+        assert!((lo[0] + 0.4).abs() < 1e-5 && (hi[0] - 0.8).abs() < 1e-5, "x {lo:?} {hi:?}");
+        assert!((lo[1] + 0.4).abs() < 1e-5 && (hi[1] - 0.8).abs() < 1e-5, "y {lo:?} {hi:?}");
+        // normalized weights (1,2) -> morph weights [2/3,2/3] -> shift 0.4*2/3
+        let ms = morph
+            .pose_blend(&[
+                ClipRef { anim: 0, time: 0.0, weight: 1.0 },
+                ClipRef { anim: 0, time: 1.0, weight: 2.0 },
+            ])
+            .expect("morph skew");
+        let (lo, hi) = bounds_of(ms[0].deform.as_ref().unwrap());
+        let shift = 0.4f32 * 2.0 / 3.0;
+        assert!((lo[0] - (-0.6 + shift)).abs() < 1e-5 && (hi[0] - (0.6 + shift)).abs() < 1e-5, "skew x {lo:?} {hi:?}");
+    }
+
+    #[test]
+    fn pose_blend_opposite_sign_quaternion_nlerp_takes_shortest_path() {
+        let spin_idx = {
+            let (doc, _) = asset_parts("gltf_anim.glb");
+            doc["animations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|a| a.get("name").and_then(|v| v.as_str()) == Some("Spin"))
+                .unwrap()
+        };
+        let scene = mutate_asset("gltf_anim.glb", |doc, bin| {
+            let spin = &doc["animations"][spin_idx];
+            let out_acc = spin["samplers"][0]["output"].as_u64().unwrap() as usize;
+            let acc = &doc["accessors"][out_acc];
+            let bv = acc["bufferView"].as_u64().unwrap() as usize;
+            let view = &doc["bufferViews"][bv];
+            let off = view["byteOffset"].as_u64().unwrap_or(0) as usize
+                + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+            // second key is [0,0,s,s]; negate z and w -> same rotation, opposite hemisphere
+            for byte_off in [off + 16 + 8, off + 16 + 12] {
+                let old = f32::from_le_bytes([
+                    bin[byte_off],
+                    bin[byte_off + 1],
+                    bin[byte_off + 2],
+                    bin[byte_off + 3],
+                ]);
+                bin[byte_off..byte_off + 4].copy_from_slice(&(-old).to_le_bytes());
+            }
+        })
+        .expect("mutated scene");
+        let m = scene
+            .pose_blend(&[
+                ClipRef { anim: spin_idx, time: 0.0, weight: 1.0 },
+                ClipRef { anim: spin_idx, time: 1.0, weight: 1.0 },
+            ])
+            .expect("opposite sign blend");
+        assert!(
+            (m[0].rot[2] - std::f32::consts::FRAC_PI_4).abs() < 1e-4,
+            "shortest-path nlerp should be +45deg about Z, got {:?}",
+            m[0].rot
+        );
+    }
+
+    #[test]
+    fn pose_blend_validation_and_normalization_errors() {
+        let scene = load("assets/gltf_anim.glb").expect("anim");
+        let ok = ClipRef { anim: 0, time: 0.0, weight: 1.0 };
+        let cases: Vec<(Vec<ClipRef>, &str)> = vec![
+            (vec![], "needs 1..=8"),
+            (vec![ok; 9], "needs 1..=8"),
+            (vec![ClipRef { anim: 9, ..ok }], "out of range"),
+            (vec![ClipRef { time: f32::NAN, ..ok }], "time must be a finite"),
+            (vec![ClipRef { time: f32::INFINITY, ..ok }], "time must be a finite"),
+            (vec![ClipRef { weight: -0.1, ..ok }], "weight must be a finite"),
+            (vec![ClipRef { weight: f32::NAN, ..ok }], "weight must be a finite"),
+            (vec![ClipRef { weight: 0.0, ..ok }, ClipRef { anim: 1, weight: 0.0, ..ok }], "weight sum"),
+        ];
+        for (clips, needle) in cases {
+            let err = scene.pose_blend(&clips).expect_err("must reject");
+            assert!(err.contains(needle), "want {needle:?} in {err:?}");
+        }
+        // zero-weight clip does not disturb a single positive clip
+        let m = scene
+            .pose_blend(&[ClipRef { anim: 0, time: 0.5, weight: 1.0 }, ClipRef { anim: 1, time: 0.0, weight: 0.0 }])
+            .expect("zero weight clip");
+        let refm = scene.pose(0, 0.5).expect("pose");
+        assert_eq!(m[0].pos, refm[0].pos);
+        assert_eq!(m[0].rot, refm[0].rot);
+    }
+
+    #[test]
+    fn pose_blend_skin_and_morph_deform_and_matrix_node() {
+        let skin = load("assets/gltf_skin.glb").expect("skin");
+        let sb = skin
+            .pose_blend(&[
+                ClipRef { anim: 0, time: 0.0, weight: 0.5 },
+                ClipRef { anim: 0, time: 1.0, weight: 0.5 },
+            ])
+            .expect("skin blend");
+        let d = sb[0].deform.as_ref().expect("skin deform");
+        let (lo, hi) = bounds_of(d);
+        // left rect x[-0.9,0.1]; right rect rotated 45deg about pivot x=0.5 ->
+        // x [0.5-0.4*.707-0.2*.707, 0.5+0.4*.707+0.2*.707] = [0.0757, 0.9243]
+        // y +-0.4*.707 +-0.2*.707 = +-0.4243
+        assert!((lo[0] + 0.9).abs() < 1e-4 && (hi[0] - 0.924264).abs() < 1e-4, "x {lo:?} {hi:?}");
+        assert!((lo[1] + 0.424264).abs() < 1e-4 && (hi[1] - 0.424264).abs() < 1e-4, "y {lo:?} {hi:?}");
+        for n in d.normals.chunks_exact(3) {
+            assert!((n[2] - 1.0).abs() < 1e-5, "normal {n:?}");
+        }
+
+        let morph = load("assets/gltf_morph.glb").expect("morph");
+        let mb = morph
+            .pose_blend(&[
+                ClipRef { anim: 0, time: 0.0, weight: 0.5 },
+                ClipRef { anim: 0, time: 1.0, weight: 0.5 },
+            ])
+            .expect("morph blend");
+        let (lo, hi) = bounds_of(mb[0].deform.as_ref().unwrap());
+        assert!((lo[0] + 0.4).abs() < 1e-5 && (hi[0] - 0.8).abs() < 1e-5);
+        assert!((lo[1] + 0.4).abs() < 1e-5 && (hi[1] - 0.8).abs() < 1e-5);
+
+        // matrix parent (not targeted by a channel) with a TRS child spin animation
+        let nodes = r#"[{"name":"parent","children":[1],"matrix":[2,0,0,0,0,2,0,0,0,0,2,0,0,0,0,1]},{"name":"child","mesh":0}]"#;
+        let anim = r#"[{"name":"Spin","channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}}],"samplers":[{"input":1,"output":3,"interpolation":"LINEAR"}]}]"#;
+        let sc = parse_container(&anim_glb(nodes, anim)).expect("matrix scene");
+        let b = sc
+            .pose_blend(&[
+                ClipRef { anim: 0, time: 0.0, weight: 1.0 },
+                ClipRef { anim: 0, time: 1.0, weight: 1.0 },
+            ])
+            .expect("matrix blend");
+        assert_eq!(b.len(), 1);
+        assert!((b[0].rot[2] - std::f32::consts::FRAC_PI_4).abs() < 1e-4, "rot={:?}", b[0].rot);
+        assert!((b[0].scale[0] - 2.0).abs() < 1e-5, "scale={:?}", b[0].scale);
+        let p = sc.pose(0, 0.5).expect("matrix pose");
+        assert_eq!(p[0].rot, sc.pose(0, 0.5).unwrap()[0].rot);
     }
 
     #[test]

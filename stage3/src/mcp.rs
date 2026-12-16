@@ -127,7 +127,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": requested,
         "capabilities": {"tools": {"listChanged": false}},
         "serverInfo": {"name": SERVER_NAME, "version": VERSION},
-        "instructions": "hwaro — warm WebGPU render daemon. hwaro_render runs a Psychoscript scene (code + seed + params) and returns a job id; hwaro_status reports progress; hwaro_result returns the MP4 path, frame count, bytes and wall time; hwaro_snapshot returns the data-only session snapshot file.",
+        "instructions": "hwaro — warm WebGPU render daemon. hwaro_render runs a Psychoscript scene (hw.kit.* helpers, hw.kit.gltf pose/poseBlend, hw.renderFramePng/hw.frames) with optional width/height/contact_sheet and returns a job id; hwaro_status reports progress; hwaro_result returns MP4, frames/frames_dir/artifacts_dir/frame_pattern/png_count, contact_sheet, js_log_lines/js_log_tail, texture_bytes and wall time (failed jobs return ok=false with isError=true and the terminal error); hwaro_snapshot returns the data-only session snapshot file.",
     })
 }
 
@@ -139,10 +139,22 @@ fn tool_defs() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "script": {"type": "string", "description": "Psychoscript (confined JS) scene source. Called ops: hw.canvas(w,h,clear), hw.reset(cv), hw.tri(cv, verts, color), hw.renderFramePng(cv, 'frame_%04d.png'), hw.frames()."},
+                    "script": {"type": "string", "description": "Psychoscript (confined JS) scene source. hw.kit.* helpers (camera/mesh/material/light/gltf/draw/postFX/tween) are available; hw.kit.gltf returns pose(time, animation, opts), wrapTime(animation, time, opts) and poseBlend(clips) for animated GLB; frames are emitted with hw.renderFramePng(cv, 'frame_%04d.png') and counted with hw.frames()."},
                     "seed": {"type": "integer", "minimum": 0, "description": "Deterministic seed handed to the script as `seed` (default 0)."},
+                    "width": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Canvas width in pixels (default 640)."},
+                    "height": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Canvas height in pixels (default 480)."},
                     "frames": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "Frame count (default 120)."},
                     "fps": {"type": "integer", "minimum": 1, "maximum": 120, "description": "MP4 frame rate (default 24)."},
+                    "contact_sheet": {
+                        "type": "object",
+                        "description": "Opt-in deterministic contact sheet PNG composed from selected frames (default off).",
+                        "properties": {
+                            "tiles": {"type": "integer", "minimum": 1, "maximum": 32, "description": "Number of tiles T=min(tiles, frames) (default 12)."},
+                            "tile_width": {"type": "integer", "minimum": 16, "maximum": 512, "description": "Tile width in pixels (default 160); tile height preserves frame aspect."},
+                            "cols": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Grid columns (default min(T, ceil(sqrt(T))))."}
+                        },
+                        "additionalProperties": false
+                    },
                     "session": {"type": "string", "description": "Optional: submit into an existing session instead of creating one (e.g. a session brought back by hwaro_snapshot mode=load). When set, the script is taken from that session."}
                 },
                 "additionalProperties": false
@@ -160,7 +172,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "hwaro_result",
-            "description": "Final artifacts of one job: status, MP4 path (checked to exist on disk), frame count, MP4 bytes, wall time, PNG/result.json paths — the material for a Rune result card.",
+            "description": "Final artifacts of one job: status, MP4 path (checked to exist on disk), frames_dir/artifacts_dir, frame_pattern, png_count, contact_sheet (path+exists, or null), js_log_lines/js_log_tail (last 20 lines), texture_bytes, frame count, MP4 bytes and wall time. A failed job returns ok=false with isError=true and the terminal error.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"job": {"type": "string", "description": "Job id from hwaro_render."}},
@@ -211,7 +223,10 @@ fn tools_call(state: &mut State, params: &Value) -> Result<Value, (i64, String)>
     };
     let rpc_ms = t.elapsed().as_millis() as u64;
     let (mut payload, is_error) = match result {
-        Ok(payload) => (payload, false),
+        Ok(payload) => {
+            let failed = payload.get("ok").and_then(|v| v.as_bool()) == Some(false);
+            (payload, failed)
+        }
         Err(err) => (json!({"tool": name, "ok": false, "error": err}), true),
     };
     if let Some(obj) = payload.as_object_mut() {
@@ -238,9 +253,14 @@ fn tool_render(state: &mut State, args: &Value) -> Result<Value, String> {
     }
     let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(0);
     let mut params = serde_json::Map::new();
-    for key in ["frames", "fps"] {
+    for key in ["width", "height", "frames", "fps"] {
         if let Some(v) = args.get(key).and_then(|v| v.as_u64()) {
             params.insert(key.to_string(), json!(v));
+        }
+    }
+    if let Some(v) = args.get("contact_sheet") {
+        if !v.is_null() {
+            params.insert("contact_sheet".to_string(), v.clone());
         }
     }
 
@@ -266,14 +286,25 @@ fn tool_render(state: &mut State, args: &Value) -> Result<Value, String> {
     }
     let job_id = submitted.get("job_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let job = submitted.get("job").cloned().unwrap_or(Value::Null);
+    let echo_sheet = match args.get("contact_sheet") {
+        Some(v) if !v.is_null() => v.clone(),
+        _ => job
+            .get("params")
+            .and_then(|p| p.get("contact_sheet"))
+            .cloned()
+            .unwrap_or(Value::Null),
+    };
     Ok(json!({
         "ok": true,
         "job": job_id,
         "session": session,
         "session_file": created.get("session_file").cloned().unwrap_or(Value::Null),
         "status": job.get("status").cloned().unwrap_or(json!("queued")),
+        "width": job.get("params").and_then(|p| p.get("width")).cloned().unwrap_or(Value::Null),
+        "height": job.get("params").and_then(|p| p.get("height")).cloned().unwrap_or(Value::Null),
         "frames": job.get("params").and_then(|p| p.get("frames")).cloned().unwrap_or(Value::Null),
         "fps": job.get("params").and_then(|p| p.get("fps")).cloned().unwrap_or(Value::Null),
+        "contact_sheet": echo_sheet,
         "seed": seed,
         "queue_depth": submitted.get("queue_depth").cloned().unwrap_or(Value::Null),
         "texture_bytes": job.get("texture_bytes").cloned().unwrap_or(Value::Null),
@@ -319,9 +350,20 @@ fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
     }
     let job = res.get("job").cloned().unwrap_or(Value::Null);
     let status = job.get("status").cloned().unwrap_or(Value::Null);
+    if status.as_str() == Some("failed") {
+        return Ok(json!({
+            "ok": false,
+            "job": job_id,
+            "status": "failed",
+            "frames_done": job.get("frames_done").cloned().unwrap_or(Value::Null),
+            "frames_total": job.get("params").and_then(|p| p.get("frames")).cloned().unwrap_or(Value::Null),
+            "error": job.get("error").cloned().unwrap_or(Value::Null),
+            "note": "job failed (terminal)",
+        }));
+    }
     if status.as_str() != Some("done") {
         return Ok(json!({
-            "ok": status.as_str() != Some("failed"),
+            "ok": true,
             "job": job_id,
             "status": status,
             "frames_done": job.get("frames_done").cloned().unwrap_or(Value::Null),
@@ -334,7 +376,7 @@ fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
     let mp4 = job.get("mp4").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let result_json = job.get("result_json").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-    // richer numbers come from the daemon's own result.json (frames/fps/render_ms/encode_ms)
+    // richer numbers come from the daemon's own result.json (frames/fps/render_ms/encode_ms/js_log)
     let mut detail = Value::Null;
     if !result_json.is_empty() {
         if let Ok(text) = std::fs::read_to_string(&result_json) {
@@ -359,6 +401,62 @@ fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
         .get("elapsed_ms")
         .cloned()
         .unwrap_or_else(|| from_detail("elapsed_ms"));
+    let artifacts_dir = Path::new(&mp4)
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let frames_dir = match from_detail("frames_dir").as_str() {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => artifacts_dir.clone(),
+    };
+    let frame_pattern = match from_detail("frame_pattern").as_str() {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => "frame_%04d.png".to_string(),
+    };
+    let png_count = if artifacts_dir.is_empty() {
+        0u64
+    } else {
+        std::fs::read_dir(&artifacts_dir)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        name.starts_with("frame_") && name.ends_with(".png")
+                    })
+                    .count() as u64
+            })
+            .unwrap_or(0)
+    };
+    let mut contact_sheet = from_detail("contact_sheet");
+    if let Some(obj) = contact_sheet.as_object_mut() {
+        let path = obj
+            .get("path")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let exists = !path.is_empty() && Path::new(&path).is_file();
+        obj.insert("exists".to_string(), json!(exists));
+    } else if let Some(path) = job.get("contact_sheet").and_then(|v| v.as_str()) {
+        contact_sheet = json!({
+            "path": path,
+            "exists": !path.is_empty() && Path::new(path).is_file(),
+        });
+    }
+    let js_log: Vec<Value> = detail
+        .get("js_log")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let js_log_lines = js_log.len();
+    let js_log_tail: Vec<Value> = js_log.iter().rev().take(20).rev().cloned().collect();
+    let texture_bytes = {
+        let v = from_detail("texture_bytes");
+        if v.is_null() {
+            job.get("texture_bytes").cloned().unwrap_or(Value::Null)
+        } else {
+            v
+        }
+    };
 
     Ok(json!({
         "ok": mp4_exists,
@@ -375,8 +473,15 @@ fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
         "render_ms": from_detail("render_ms"),
         "encode_ms": from_detail("encode_ms"),
         "wall_ms": wall_ms,
-        "artifacts_dir": Path::new(&mp4).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        "artifacts_dir": artifacts_dir,
+        "frames_dir": frames_dir,
         "result_json": result_json,
+        "frame_pattern": frame_pattern,
+        "png_count": png_count,
+        "contact_sheet": contact_sheet,
+        "js_log_lines": js_log_lines,
+        "js_log_tail": js_log_tail,
+        "texture_bytes": texture_bytes,
         "seed": from_detail("seed"),
         "daemon_pid": job.get("daemon_pid").cloned().unwrap_or(Value::Null),
     }))

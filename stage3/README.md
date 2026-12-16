@@ -14,6 +14,8 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
     bash stage3/smoke_gltf7.sh # Stage 7: glTF JPEG / PBR texture slots / alpha MASK+BLEND / cameras (8 frames) -> GLTF7 SMOKE OK
     bash stage3/smoke_gltf8.sh # Stage 8: glTF skins + morph targets/weights (9 frames, 10 negatives) -> GLTF8 SMOKE OK
     bash stage3/smoke_pbr9.sh # Stage 9: opt-in GGX PBR / 4 lights / hemisphere IBL / sortBlend / maskShadow (19 frames, 6 negatives) -> PBR9 SMOKE OK
+    bash stage3/smoke_stage10.sh # Stage 10: contact sheet / poseBlend+loop / camera up / hwagent / MCP stdio -> STAGE10 SMOKE OK
+    bash stage3/smoke_stage11.sh # Stage 11: opt-in clay/toon + depth outline + SSAA + PBR clay + clay shadow + 1080p budget (22 frames, 18 negatives) -> STAGE11 SMOKE OK
     bash stage3/smoke_mcp.sh  # MCP stdio E2E (5 tools) x2 isolated roots, 48 frames @24fps -> MCP SMOKE OK pass=10 fail=0
     bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
 
@@ -23,9 +25,10 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
   `hw.kit.tick`): `assets/BoxTextured.glb` on the left and `assets/BoxAnimated.glb` on the right on
   a kit plane floor, with a gentle orbiting camera and a warm directional light. The animated pose is
   sampled as a seamless loop `time = (t / N) * duration, pose(time, 0)`; no `Math.random`, no wall
-  clock, no raw geometry ops. Dimensions come from `params.width/height` (MCP `hwaro_render` keeps
-  the daemon default 640x480; 320x240 works when passed through the socket params), and the frame
-  contract holds every frame (centre ray hits the floor, top-left corner stays clear sky).
+  clock, no raw geometry ops. Dimensions come from `params.width/height` (Stage 10 MCP
+  `hwaro_render` accepts width/height 1..=4096 and optional contact_sheet; omitted values keep the
+  daemon defaults), and the frame contract holds every frame (centre ray hits the floor, top-left
+  corner stays clear sky).
 - **Smoke** — `bash smoke_mcp.sh` builds (`run/mcp_build.log`), then runs
   `target/release/examples/mcp_client` twice against isolated roots `run/mcp_root1` and
   `run/mcp_root2` with `HWARO_ROOT`, `HWARO_BIN`, `HWARO_SCRIPT`, `HWARO_MCP_FRAMES=48`,
@@ -73,13 +76,15 @@ One daemon per root, and a live socket is never stolen:
 
 ## kit API (injected as Psychoscript globals)
 
-- `hw.kit.camera({fov, near, far, pos, lookAt, up})` — host op. Perspective + view matrix, returns a camera id.
+- `hw.kit.camera({fov, near, far, pos, lookAt, up})` — host op. Perspective + view matrix, returns a camera id. `up` defaults to `[0,1,0]`; Stage 10 forwards it and rejects non-finite (`hw: up must be a finite number`), zero (`hw: kit.camera up must be a finite non-zero vector`) and view-parallel (`hw: kit.camera up must not be parallel to the view direction`) values. The view matrix and camera basis use the same up.
 - `hw.kit.mesh({shape: "cube"|"plane", size})` — host op. Geometry -> vertex/index buffers, returns a mesh id.
 - `hw.kit.material({mesh, color, emissive, texture, detail})` — host op. Base colour + emissive on a mesh; a later call replaces it. `texture` is a `hw.kit.texture` id, and the opt-in `detail` id is sampled at uv*2 (repeat) and multiplied into the base colour. A direct call on a glTF mesh loaded onto the Stage 7 PBR path releases its PBR state and installs the legacy material path.
 - `hw.kit.texture(path | {path}, {mip, srgb})` — host op. Both options default off: `{mip: true}` builds the full mip chain (trilinear, budget charged for the whole chain) and `{srgb: true}` uploads as `Rgba8UnormSrgb` instead of `Rgba8Unorm`. They combine: `{mip, srgb}` builds the chain through the sRGB blit pipeline so every level stays `Rgba8UnormSrgb` (linear-light filtering), and an sRGB base can take a unorm `detail`.
 - `hw.kit.draw(canvas, {mesh, camera, pos, rot, scale, color})` — host op. One draw call; `color` overrides the material for that draw.
-- `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, loads each primitive's material state (`baseColorFactor`/`baseColorTexture`, PBR texture slots, `emissiveFactor`, `alphaMode`, `doubleSided`) directly onto the mesh (legacy path for base-colour-only OPAQUE materials, Stage 7 PBR path otherwise; glTF `cameras` are ignored and the scene camera stays `hw.kit.camera`), and returns `{path, bytes, generator, prims, nodes, animations, duration, pose}`. Every node carries `{name, mesh, pos, rot, scale, color, texture}` (texture id 0 = none); `animations` is `[{name, duration}]`; `pose(time, animation?)` samples an animation (seconds, index or name; static files ignore time) and returns the posed node list.
+- `hw.kit.gltf(path)` — host op `hw.loadGlb` + **JS prelude**. Reads one `.glb` (path relative to the stage3 root; absolute paths and `..` are refused) into one mesh per primitive, loads each primitive's material state (`baseColorFactor`/`baseColorTexture`, PBR texture slots, `emissiveFactor`, `alphaMode`, `doubleSided`) directly onto the mesh (legacy path for base-colour-only OPAQUE materials, Stage 7 PBR path otherwise; glTF `cameras` are ignored and the scene camera stays `hw.kit.camera`), and returns `{path, bytes, generator, prims, nodes, animations, duration, pose}`. Every node carries `{name, mesh, pos, rot, scale, color, texture}` (texture id 0 = none); `animations` is `[{name, duration}]`; `pose(time, animation?, opts?)` samples an animation (seconds, index or name; static files ignore time) and returns the posed node list. Stage 10 adds `wrapTime(animation, time, opts)` and `pose(t, animation, opts)` with `opts = {loop: "clamp"|"repeat"|"pingpong", start, end}` (defaults clamp/0/duration; `0 <= start < end <= duration`), plus `poseBlend([{animation, time, weight}])` for 1..=8 weighted clips (translation/scale/morph weights linear, rotations weighted nlerp normalized in clip order; a single clip is bit-identical to `pose`). Omitting `opts` keeps the old `pose(time, animation)` path.
 - `hw.kit.pbr({brdf, ibl, lights, sortBlend, maskShadow})` — host op. Stage 9 opt-in PBR state (sticky, defaults legacy/IBL off/no extra lights/no sort/no maskShadow); see the Stage 9 section below.
+- `hw.kit.clay({toon, clay})` — host op. Stage 11 opt-in clay/toon state (sticky, default both off; fields and validation in the Stage 11 section below).
+- `hw.kit.postFX(cv, {vignette, brightness, contrast, saturation, exposure, tonemap, bloom, bloomThreshold, aa, outline})` — host op. Stage 11 adds `aa` (integer 1..=4 SSAA, default 1) and `outline` (depth-based 3D outline, default off); see the Stage 11 section.
 - `hw.kit.tween(target, {from, to, dur, ease, loop})` — **JS prelude**. Pure interpolation of numeric fields; `loop: false|true|"pingpong"`; `dur` in frames.
 - `hw.kit.tick(t)` — **JS prelude**. Advances every tween to frame `t`.
 - `hw.kit.eases` — **JS prelude**. The 12 easing names.
@@ -124,6 +129,8 @@ weights). Refused with an explicit error: `JOINTS_1`/`WEIGHTS_1`, extensions, sp
 accessors, external buffers/images (`uri`), WebP/KTX2 images, `TEXCOORD_1+`, non-triangle modes,
 mirrored transforms, non-uniform animated world scale, and a deform primitive shared by multiple
 node instances. glTF cameras are accepted and ignored (see above).
+
+Stage 10 adds animation authoring on top of the same loader: the JS prelude wraps loop/range time (clamp/repeat/pingpong) and `poseBlend` sends 1..=8 clips to `__hw.gltfPoseBlend` (finite time, finite weight >= 0, positive finite weight sum, shortest-path weighted nlerp normalized, single clip delegates to `pose` bit-identically). CPU deform still runs through `apply_gltf_deform` once and keeps the duplicate-deform-primitive limit. Errors are explicit (out-of-range animation index/name, valid clip count, weight/range/loop checks).
 
 `assets/Box.glb` — Khronos glTF-Sample-Assets `Box`, © 2017 Cesium, CC BY 4.0; the Stage 6
 authored fixtures `assets/gltf_{tex,wrap,anim,anim_tex}.glb` and the Stage 7 authored fixtures
@@ -507,3 +514,210 @@ by `tools/make_gltf_fixtures.py` (python3 stdlib only, deterministic).
   (BLEND never casts); PCF stays 3x3 on a 1024² map; `sortBlend` sorts whole meshes by bounds
   center (intersecting triangles/meshes are not depth-sorted); GGX roughness is clamped to a minimum
   of 0.04; the default BRDF remains the Stage 7 legacy approximation.
+
+## Stage 10: contact sheet, glTF loop/poseBlend, camera up, MCP/hwagent surface
+
+Plan: `docs/design/stage10-plan.md`. All additions are opt-in; legacy paths, logs, baseline md5 and
+existing smoke strings stay unchanged. No new Rust/Python dependency; `Cargo.toml` only registers
+the `hwagent` and `mcp_stage10` examples.
+
+- **Contact sheet (opt-in)** — `Params.contact_sheet: Option<ContactSheetCfg {tiles=12, tile_width=160,
+  cols: Option<u32>}>` (override replaces the whole object). Validation prefix `contact sheet: `
+  with `bad_params`: tiles 1..=32, tile_width 16..=512, cols 1..=8, sheet dimensions <=4096 each,
+  memory estimate (sheet + one frame RGBA) <= 128 MiB. Plan: `T=min(tiles,frames)`;
+  `idx_k=floor(k*(frames-1)/(T-1))` (T=1 -> [0]); default cols `min(T,ceil(sqrt(T)))`; rows
+  `ceil(T/cols)`; tile height `max(1,floor((tile_width*frame_h+frame_w/2)/frame_w))`; row-major
+  nearest-neighbour tiles with background `[16,16,16,255]` and no text labels. Output
+  `artifacts/<job>/contact_sheet.png`. `result.json` always carries
+  `frame_pattern:"frame_%04d.png"`, and only opted-in jobs add `contact_sheet:{path,bytes,width,
+  height,tiles,cols,rows,tile_width,tile_height,frame_indices,ms}`; jobs without it create neither
+  the file nor the field.
+- **glTF loop/range + poseBlend** — `wrapTime(animation,time,opts)` and `pose(t,animation,opts)`
+  support clamp/repeat/pingpong within `0 <= start < end <= duration`; invalid loop/range/time fail
+  with explicit errors. `poseBlend(clips)` accepts 1..=8 clips; translation/scale/morph weights are
+  weighted linear averages and rotations are shortest-path weighted nlerp normalized in clip order
+  (single clip delegates to `pose` bit-identically). Host op `__hw.gltfPoseBlend` validates finite
+  time, finite weight >= 0 and positive finite sum; deform runs once through the existing
+  `apply_gltf_deform`.
+- **Camera up** — `hw.kit.camera({..., up})` forwards `up` (default `[0,1,0]`); non-finite values
+  fail in the host number validation (`num_at`/`opt_vec3`; `hw: up must be a finite number`), zero vectors fail as `hw: kit.camera up
+  must be a finite non-zero vector`, view-parallel vectors fail as `hw: kit.camera up must not be
+  parallel to the view direction`. View matrix and basis share the same up; default path is
+  unchanged.
+- **MCP surface** — `hwaro_render` schema adds `width`/`height` (integer 1..=4096) and
+  `contact_sheet` (tiles 1..=32, tile_width 16..=512, cols 1..=8, additionalProperties false),
+  echoes width/height/contact_sheet, and updates the script description/instructions for hw.kit,
+  `pose`/`wrapTime`/`poseBlend`, `renderFramePng`, `frames`. `hwaro_result` adds
+  `frames_dir`, `artifacts_dir`, `frame_pattern`, `png_count`, `contact_sheet` (+exists),
+  `js_log_lines`, `js_log_tail` (last 20 lines), `texture_bytes`; failed jobs return
+  `ok:false` with `isError:true`, terminal `error`, and `note:"job failed (terminal)"`
+  (no poll guidance).
+- **hwagent** — `--sheet-tiles N --sheet-tile-width W --sheet-cols C` send `contact_sheet`
+  (omitted fields default 12/160), copy `contact_sheet.png` into `--out`, and add the
+  `contact_sheet` object/check to `summary.json`. `--expect-same A,B` declares intentional
+  identical frame md5 pairs (stage10 t0=t1); `--min-nonbg-pct P` overrides the legacy 1/3
+  non-background sample threshold; FRAME log counting accepts any `<TAG> FRAME ...` line.
+  `--run-root` must be the daemon's root when using an existing daemon socket.
+- **Verification helper** — `target/release/examples/mcp_stage10`: `sheet <png> <artifacts_dir>
+  <frames> <tiles> <tile_width> <cols>` checks every sheet pixel against the nearest-neighbour
+  formula and result.json metadata; `pixel <png> <x> <y> <r> <g> <b> [tol]` checks one colour;
+  `mcp <hwarod> <root>` drives real stdio JSON-RPC and cleans its root socket.
+- **Scene/smoke** — `scenes/stage10_scene.js` (8 frames: single pose/blend, TRS blend, skin blend,
+  morph blend, top-down/roll camera up, pose repeat; logs S10 WRAP/WRAP_POSE/BLEND_TRS/FRAME),
+  `scenes/stage10_negative_scene.js` (seed-selected negative call), and `smoke_stage10.sh`
+  (self namespace `run/stage10_*`/`artifacts/stage10*`, zero interpreter/JSON-processor tokens,
+  last line `STAGE10 SMOKE OK`). Smoke covers: 2 full renders 8/8 PNG md5 + sheet md5; sheet
+  metadata/tile pixels error 0; results frame_pattern/contact_sheet fields; t0/t1 md5 identical;
+  exact S10 log lines; pixel checks for skin center `51,204,102`, morph shift (+x/+y via edge
+  probes), top-down red top-right / green bottom-left, rolled red top / green right; contact_sheet
+  off creates no file/field; 6 bad contact_sheet configs rejected with daemon survival; 8 negative
+  animation/camera errors with later normal job done; hwagent `HAGENT OK` + copied sheet/summary
+  check; MCP stdio `MCP10 OK pass=14 fail=0` and root cleanup.
+- **Measured (2026-12-15, Apple M1)** — `cargo test --release` 38 passed, 0 failed; `bash
+  smoke_stage10.sh` exit 0 `STAGE10 SMOKE OK`; 320x240 8-frame sheet 128x96 / 536 B / md5
+  `b0998f860ed838ef7f7739b4f14e657a` / indices [0,2,4,7]; t0=t1 md5
+  `752f65e931c049a2b4f645eb699ce422`; hwagent summary contact_sheet md5 same; `BASELINE OK (4)`;
+  `MCP SMOKE OK pass=10 fail=0 frames=48 mp4_md5=aad847a858c42ead5cfe277df2d9ea18 mp4_bytes=78573
+  fps=24/1`; `TEAR CONTRACT OK (7)`; all older smoke scripts OK. Khronos 10-sample cache
+  (`run/gltf_probe/samples`) was absent this round, so that probe was not re-run (unverified).
+- **Limits** — no text/frame-number labels or GIF/thumbnails; sheet PNG md5 is build/machine-specific
+  (only same-machine 2-render md5 is gated, not in baseline manifest); memory-cap "exceed" is
+  unreachable under the current 4096 dimension caps (max estimate equals 128 MiB); non-finite up is
+  rejected by host number validation (`num_at`/`opt_vec3`) before camera_op's checks; poseBlend is limited to 1..=8
+  clips and keeps the CPU deform single-pass/duplicate-primitive limits.
+
+## Stage 11: opt-in clay/toon shading, depth outline, SSAA
+
+Plan: `docs/design/stage11-plan.md`. All additions are opt-in; frames that never call `hw.kit.clay`
+and never pass `postFX` `aa`/`outline` keep the legacy path, logs, baseline md5 and old smoke
+strings unchanged. No new dependency; `Cargo.toml` only registers the `stage11_check` example and
+`Cargo.lock` is unchanged.
+
+- **`hw.kit.clay(opts)`** — host op `__hw.clay`, global sticky `State.clay_cfg`.
+  `{toon: false|true|{bands,softness}, clay: false|true|{grain,grainScale,wrap,rim}}`. Defaults:
+  toon off (bands 3, softness 0.12), clay off (grain 0.25, grainScale 9, wrap 0.35, rim 0.15).
+  `true` resets to defaults; an object sets `on=true` and updates only named fields; omitted fields
+  keep stored values; all fields validate before one atomic commit; identical re-call logs nothing.
+  Returns `{ok,toon,bands,softness,clay,wrap,grain,grainScale,rim}`. First successful call per job
+  logs `CLAY11_UNIFORM bytes=32 binding=1` once; every real change logs
+  `CLAY11 toon=<on|off> bands=<int> softness=<f32> clay=<on|off> wrap=<f32> grain=<f32> grainScale=<f32> rim=<f32>`
+  (stored values, even when off). Validation errors: `hw: kit.clay expects an options object`,
+  `... toon bands must be an integer within 2..=8`, `... toon softness must be within 0..=0.5`,
+  `... toon must be a boolean or object`, `... clay grain must be within 0..=1`,
+  `... clay grainScale must be within 0.5..=64`, `... clay wrap must be within 0..=1`,
+  `... clay rim must be within 0..=1`, `... clay must be a boolean or object`.
+- **`hw.kit.postFX(cv, {..., aa, outline})`** — prelude forwards `aa`/`outline` only when explicitly
+  present; `postFX` replaces the whole per-canvas FX/HDR/finish config. `aa`: integer 1..=4
+  (default 1); before commit the canvas size is checked against `w*aa > 8192 || h*aa > 8192`
+  (`hw: postFX aa <aa> internal size <W>x<H> exceeds 8192`); bad value:
+  `hw: postFX aa must be an integer within 1..=4`. `outline`: omitted/null/false = off; `true` =
+  `{width:2, color:[0.08,0.07,0.10], threshold:0.08}`; object overrides fields. `width` integer
+  1..=8, `color` [r,g,b] finite 0..=1, `threshold` 0.01..=1; errors are
+  `hw: postFX outline width must be an integer within 1..=8`,
+  `hw: postFX outline color must be [r,g,b] within 0..=1`,
+  `hw: postFX outline threshold must be within 0.01..=1`,
+  `hw: postFX outline must be a boolean or object`. Return object adds `aa` (number) and
+  `outline` (bool). While finish is active, a change logs once per frame:
+  `FINISH11 aa=<n> outline=<on|off> width=<w> threshold=<t> color=<r>,<g>,<b>` (outline off prints
+  zeros); switching finish off resets the logged state silently.
+- **Formulas and scope (plan §2.1)** — `ClayU` is a separate 32-byte uniform at group 0 binding 1
+  (`c0=[style_on,toon_on,bands,softness]`, `c1=[wrap_eff,grain_eff,scale_eff,rim_eff]`; toon-only
+  writes `[0,0,9,0]`). The existing per-draw uniform stays 480 B (`PBR9_UNIFORM bytes=480`
+  unchanged); each fragment branches on `clay.c0.x > 0.5`, and the else branch is the original
+  arithmetic. `clay_albedo(base,wp) = base * (1 + (value_noise(wp*scale) - 0.5) * grain)`, with the
+  fixed 32-bit hash (`wrapping_mul/add`, shifts 13/16/15/13, `>>8 / 16777215`) and fixed
+  trilinear mix order x->y->z; `toon(x)` = `(floor(t)+smoothstep(0.5-s,0.5+s,frac(t)))/bands`
+  for `t=clamp(x,0,1)*bands`, `s=max(softness,0.0001)`; `clay_light` uses
+  `d=max((dot(n,L)+wrap)/(1+wrap),0)*vis`, optional toon, `k=ambient+(1-ambient)*d*intensity`,
+  and `rgb = albedo*light_rgb*k + albedo*light_rgb*rim*pow(1-max(dot(n,V),0),3)*0.5`.
+  Legacy clay covers the six entries `fs3`, `fs3t`, `fs3td`, `fs3_shadow`, `fs3t_shadow`,
+  `fs3td_shadow` (base = sampled colour; adds `b*emissive`; existing specular highlight kept,
+  shadow variants use `hw_spec_vis`). PBR clay covers `fs3p` and `fs3p_shadow` via `hw_clay_pbr`:
+  it samples base/normal/occlusion/emissive and the TBN normal map only; **metallic-roughness,
+  BRDF/GGX, extra lights, IBL and metallic/roughness specular are not used under clay**;
+  alpha/MASK/BLEND wrapper handling stays in `fs3p`. The Rust CPU mirror in `stage11_check`
+  reproduces the same hash/noise ops.
+- **SSAA/outline pipeline** — `finish.on() = aa > 1 || outline.is_some()`; when false no pass, no
+  allocation and no log changes. When true, at most 3 submits per frame with fixed order and fixed
+  sum order:
+  1. scene submit #1: `aa>1` renders into transient SSAA colour+depth (`W*aa` x `H*aa`) and
+     includes an optional depth min-resolve into `R32Float depth_lin`; `aa==1` renders into a
+     transient base at output size and reuses `cv.depth`; the shadow pass (if any) stays in submit
+     #1. `ss_depth` is destroyed and uncharged right after submit #1.
+  2. colour resolve submit #2 (only `aa>1`): `fsresolve` box-averages `s*s` `textureLoad`
+     samples into output-size base; `ss_tex` is destroyed and uncharged after.
+  3. post/outline submit #3: HDR (with optional half-res bloom; `cv.hdr_tex` is not allocated) or
+     legacy FX writes into a transient `graded` when an outline follows, else into the canvas;
+     the depth-based outline pass then writes the canvas. `fsoutline` takes 4 depth taps at
+     `±width` (clamped), linearises with `near*far / max(far - z*(far-near),1e-4)` using near/far
+     from the first draw camera (default 0.1/200), and writes the outline colour when the max
+     relative depth difference exceeds `threshold`. It is a depth-based **3D** pass: 2D `hw.tri`
+     does not write depth and is not outlined; it runs after tonemap/grade so the colour is exact
+     display-space. Readback always copies the final canvas; transient textures are destroyed and
+     uncharged after readback. All transient bytes are charged to the same 128 MiB cap
+     (`texture_budget_exceeded: finish <name> <W>x<H> needs <n> bytes, job already holds <held> bytes, cap is <cap> bytes`).
+- **Waivers** — active clay frames log `CLAY11_WAIVER clay/toon shading active; analytic pixel
+  self-check waived; smoke_stage11 asserts the pixels` once per canvas; active finish frames log
+  `FINISH11_WAIVER finish passes active (aa or outline); analytic pixel self-check waived;
+  smoke_stage11 asserts the pixels` once per canvas. Those frames report `ok=true` with
+  center/corner kept as real reference pixels; scenes still throw on `!info.ok`.
+- **Verification helper/scenes/smoke** — `examples/stage11_check.rs` (std+`png`, no serde) provides
+  `pixel`, `dims`, `toon`, `wrap`, `rim`, `grain` (CPU hash/noise mirror), `outline`, `box`, `diff`,
+  `same` plus `outline_postfx`, `blended`, `pixdiff`, `brighter`. `scenes/stage11_scene.js` is
+  22 deterministic frames at 320x240 (t0 legacy, t1 invalid-call try/catch + reset identical,
+  t2 toon sphere, t3 wrap cube, t4/t5 rim off/on, t6 grain cube, t7/t8 legacy textured glTF clay
+  off/on (`clay_tex_off`/`clay_tex_on`), t9-t14 outline width/postFX/aa2 HDR/bloom, t15 restore identical, t16/t17
+  `gltf_pbr9_roughness.glb` PBR clay off/on, t18/t19 clay+legacy shadow plane/cube off/on,
+  t20/t21 PBR clay shadow off/on `fs3p_shadow` branch identical to t17).
+  `scenes/stage11_hd_scene.js` renders one 1920x1080 worst-case finish frame (aa=2, outline
+  width=2, shadow, bloom, clay+toon) for the budget measurement. `scenes/stage11_aa_scene.js`
+  renders a 2D white triangle + red sphere + green cube with aa=2/4/1 at 320x240/160x120/640x480.
+  `scenes/stage11_negative_scene.js` selects 18 invalid calls by seed. `smoke_stage11.sh` uses
+  only `run/stage11_*` and `artifacts/stage11`, has zero external interpreter/JSON-processor
+  tokens, and ends with `STAGE11 SMOKE OK`.
+- **Measured (2026-12-15, MacBook Air M1)** — `cargo test --release` **42 passed, 0 failed**;
+  `bash smoke_stage11.sh` exit 0 `STAGE11 SMOKE OK` (메인 재검증 6.68 s, 실행마다 변동; 이전 메인 회차 6.38 s, 워커 회차 ~7 s; log `run/stage11_smoke_main.log`);
+  main scene 22/22 PNG md5 identical across 2 renders, t0=t1=t15 md5
+  `f4815582340e7b967b853ae1c9d1d34b`, distinct md5 count 18; `CLAY11_UNIFORM` exactly 1, 11
+  `CLAY11 toon=` state lines, 4 `FINISH11 aa=` lines (aa=1 width1/width2, aa=2 width1),
+  `CLAY11_WAIVER`=1, `FINISH11_WAIVER`=1, `S11 NEG_CAUGHT` yes x2, 22 `S11 FRAME` probes;
+  toon levels `[768,2658,5883,4913]` total 14592 mid ratio 0.0254; wrap center (153,96,57)
+  k=0.75; rim center max diff 1, edge bright pixels 3899 (max gain 62.0); grain 3600 px CPU mirror
+  max diff 1, red variance 692.99; glTF clay diff 23331 px; outline w1 588 px / w2 1168 px
+  (ratio >1.5), 0 non-outline changes, 0 outside frontier, center same; t12 center (25,58,66),
+  t13 center (46,111,127), t14 center (51,229,255), t14 vs t9 bloom halo at (198,120) +13.0 avg;
+  PBR clay (`gltf_pbr9_roughness.glb`) t17 four MR patches (128,90)/(192,90)/(128,150)/(192,150)
+  all (224,224,224) vs wrap k=0.878178 tol 4 (uniform, MR ignored), t16/t17 diff 16384 px,
+  t20/t21 PBR clay shadow off/on branches identical to t17; clay+legacy shadow t19 dark plane
+  (109,118) = (51,54,57) = base*0.25, lit plane (160,200) = (136,145,153) = k 0.667814 in both
+  t18/t19 (t18 also lit at 109,118), t18/t19 diff 4876 px;
+  AA 320 md5 `2cc432abbaf9a4656816a289037084fc` and 160 md5
+  `696b65354a17ca396061351bd4745f2b` (2 renders each); blended 320=679 / 160=510; box
+  320->640 and 160->640 max diff 0.500 <= 2; 18/18 negative seeds failed with named errors, ping
+  and normal render done; perf reference 320x240 22f `render_ms=71`, 1080p aa=2 outline HDR 1f
+  `render_ms=48` (main re-run; measured after transient frees `texture_bytes=16588800`); 1080p worst-case
+  `scenes/stage11_hd_scene.js` (aa=2 + outline width=2 + shadow + bloom + clay/toon) 2 renders
+  done, both 1920x1080, PNG md5 `1830b4d1da2478a91f75a713dd2a2b74` identical,
+  `render_ms=195/194` avg 194 (timing varies per run; earlier main run 194/194, worker runs 191/193, 195/196), `texture_bytes=24930304` (< 128 MiB), js_log has
+  `FINISH11 aa=2 outline=on width=2`, `CLAY11_WAIVER`, `FINISH11_WAIVER`;
+  `BASELINE OK (4)`;
+  `MCP SMOKE OK pass=10 fail=0 frames=48 mp4_md5=aad847a858c42ead5cfe277df2d9ea18 mp4_bytes=78573`;
+  `TEAR CONTRACT OK (7)`; all 13 older smokes OK (`run/stage11_old_*.log`); asset md5
+  `325549f2...`/`17c11ec8...`/`01cad277...` and `baseline/manifest.json` unchanged; `Cargo.lock`
+  unchanged; `git diff --check` clean.
+- **Defect caught and fixed** — the first verification run of an `aa=1` outline-only frame (no
+  HDR/FX) panicked in the finish path at `post_target` selection because it unwrapped `graded_view`
+  whenever `outline` was set, even though no post pass had allocated it. Fixed to unwrap only when
+  `oc.is_some() && post_active`; smoke and all gates re-run afterward.
+- **Unverified / limits** — `gltf_tex.glb` is a baseColor-only OPAQUE material
+  (`needs_pbr=false`), so t7/t8 (`clay_tex_off`/`clay_tex_on`) exercise the legacy textured clay path; the PBR clay path
+  (`fs3p`/`fs3p_shadow`) is verified with `gltf_pbr9_roughness.glb` (base white,
+  metallic-roughness only; t16/t17 `fs3p`, t20/t21 `fs3p_shadow` with no occluder so vis=1),
+  but PBR clay with non-white normal/occlusion/emissive maps or textured PBR clay remains
+  unverified beyond this fixture. `outline` is depth-based 3D-only (2D `hw.tri` excluded, first
+  draw camera near/far), `aa` is 1..=4 with internal <=8192 and the 128 MiB budget, and finish
+  frames pay transient allocations plus up to 3 submits per frame. On an early-return finish error
+  (budget exceed etc., job-failure path) transient bytes already charged for that frame may stay
+  uncharged-back until the engine/daemon restarts. The 1080p worst-case sample
+  (aa=2 + outline + shadow + bloom + clay/toon) is measured/verified at 1920x1080 only; higher
+  resolutions, aa=3/4 combinations, and shadow+finish at other resolutions remain unverified.

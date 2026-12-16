@@ -26,6 +26,29 @@ fn d_f() -> u32 {
 fn d_fps() -> u32 {
     24
 }
+fn d_sheet_tiles() -> u32 {
+    12
+}
+fn d_sheet_tile_width() -> u32 {
+    160
+}
+
+/// S10-A opt-in contact sheet settings. Defaults apply when a field is omitted.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ContactSheetCfg {
+    #[serde(default = "d_sheet_tiles")]
+    pub tiles: u32,
+    #[serde(default = "d_sheet_tile_width")]
+    pub tile_width: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cols: Option<u32>,
+}
+
+impl Default for ContactSheetCfg {
+    fn default() -> Self {
+        ContactSheetCfg { tiles: d_sheet_tiles(), tile_width: d_sheet_tile_width(), cols: None }
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Params {
@@ -37,11 +60,13 @@ pub struct Params {
     pub frames: u32,
     #[serde(default = "d_fps")]
     pub fps: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_sheet: Option<ContactSheetCfg>,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Params { width: d_w(), height: d_h(), frames: d_f(), fps: d_fps() }
+        Params { width: d_w(), height: d_h(), frames: d_f(), fps: d_fps(), contact_sheet: None }
     }
 }
 
@@ -67,6 +92,9 @@ impl Params {
         if self.fps < 1 || self.fps > 120 {
             return Err("fps must be within 1..=120".to_string());
         }
+        if let Some(cfg) = &self.contact_sheet {
+            crate::sheet::validate_cfg(cfg, self.frames, self.width, self.height)?;
+        }
         Ok(())
     }
 }
@@ -81,6 +109,8 @@ pub struct ParamsOverride {
     pub frames: Option<u32>,
     #[serde(default)]
     pub fps: Option<u32>,
+    #[serde(default)]
+    pub contact_sheet: Option<ContactSheetCfg>,
 }
 
 impl ParamsOverride {
@@ -97,6 +127,9 @@ impl ParamsOverride {
         }
         if let Some(v) = self.fps {
             p.fps = v;
+        }
+        if let Some(v) = &self.contact_sheet {
+            p.contact_sheet = Some(v.clone());
         }
         p
     }
@@ -131,6 +164,9 @@ pub struct Job {
     /// Set by the `cancel` op while the job is running: the render loop checks it between frames.
     #[serde(default)]
     pub cancel_requested: bool,
+    /// S10-A: path of the generated contact_sheet.png, when the job requested one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_sheet: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default)]

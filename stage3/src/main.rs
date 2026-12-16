@@ -7,6 +7,7 @@
 mod engine;
 mod glb;
 mod mcp;
+mod sheet;
 mod store;
 
 use engine::{Engine, Gpu, Progress};
@@ -401,9 +402,20 @@ fn run_job_inner(app: &Arc<App>, gpu: &Arc<Gpu>, job_id: &str, cancel: &Arc<Atom
         fail_job(app, job_id, &format!("mp4 probe mismatch: expected {} frames @{}/1, got {} @{}", params.frames, params.fps, frames, fps));
         return;
     }
+    let sheet_info = if let Some(cfg) = params.contact_sheet.as_ref() {
+        match sheet::make_contact_sheet(&out_dir, params.frames, cfg, params.width, params.height) {
+            Ok(info) => Some(info),
+            Err(e) => {
+                fail_job(app, job_id, &e);
+                return;
+            }
+        }
+    } else {
+        None
+    };
     let elapsed_ms = t_job.elapsed().as_millis() as u64;
 
-    let result = json!({
+    let mut result = json!({
         "job_id": job_id,
         "session_id": session.id,
         "seed": session.seed,
@@ -413,6 +425,7 @@ fn run_job_inner(app: &Arc<App>, gpu: &Arc<Gpu>, job_id: &str, cancel: &Arc<Atom
         "mp4_bytes": mp4_bytes,
         "frames": frames,
         "fps": fps,
+        "frame_pattern": "frame_%04d.png",
         "render_ms": render_ms,
         "encode_ms": encode_ms,
         "elapsed_ms": elapsed_ms,
@@ -422,6 +435,14 @@ fn run_job_inner(app: &Arc<App>, gpu: &Arc<Gpu>, job_id: &str, cancel: &Arc<Atom
         "daemon_pid": std::process::id(),
         "recovered": recovered_flag(app, job_id),
     });
+    if let Some(info) = sheet_info.as_ref() {
+        if let Some(obj) = result.as_object_mut() {
+            obj.insert(
+                "contact_sheet".to_string(),
+                serde_json::to_value(info).unwrap_or(Value::Null),
+            );
+        }
+    }
     let result_path = out_dir.join("result.json");
     if let Err(e) = std::fs::write(&result_path, serde_json::to_vec_pretty(&result).unwrap_or_default()) {
         fail_job(app, job_id, &format!("write result.json: {e}"));
@@ -439,6 +460,7 @@ fn run_job_inner(app: &Arc<App>, gpu: &Arc<Gpu>, job_id: &str, cancel: &Arc<Atom
             job.elapsed_ms = Some(elapsed_ms);
             job.finished_ms = Some(now_ms());
             job.error = None;
+            job.contact_sheet = sheet_info.as_ref().map(|i| i.path.clone());
         }
         let _ = st.save_jobs();
     }
@@ -797,6 +819,7 @@ fn submit(app: &Arc<App>, req: &Value) -> Value {
         error: None,
         recovered: false,
         cancel_requested: false,
+        contact_sheet: None,
     };
     if let Err(e) = st.insert_job(job.clone()) {
         log(format!("SUBMIT persist failed job={id}: {e}"));

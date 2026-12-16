@@ -71,6 +71,76 @@ struct U {
 
 @group(0) @binding(0) var<uniform> u: U;
 
+// ---- S11: opt-in clay/toon style uniform (group 0 binding 1, 32 bytes) ----
+struct ClayU {
+    c0: vec4<f32>,   // x style_on, y toon_on, z bands, w softness
+    c1: vec4<f32>,   // x wrap, y grain, z grainScale, w rim
+};
+@group(0) @binding(1) var<uniform> clay: ClayU;
+
+fn clay_hash(i: vec3<i32>) -> u32 {
+    var h = bitcast<u32>(i.x) * 374761393u;
+    h = (h + bitcast<u32>(i.y) * 668265263u) ^ (h >> 13u);
+    h = (h * 1274126177u) ^ (h >> 16u);
+    h = h + bitcast<u32>(i.z) * 2147483647u;
+    h = (h ^ (h >> 15u)) * 2246822519u;
+    h = h ^ (h >> 13u);
+    return h;
+}
+
+fn clay_hashf(i: vec3<i32>) -> f32 {
+    return f32(clay_hash(i) >> 8u) / 16777215.0;
+}
+
+fn clay_noise(p: vec3<f32>) -> f32 {
+    let fl = floor(p);
+    let f = p - fl;
+    let i = vec3<i32>(i32(fl.x), i32(fl.y), i32(fl.z));
+    let uu = f * f * (3.0 - 2.0 * f);
+    let c000 = clay_hashf(i + vec3<i32>(0, 0, 0));
+    let c100 = clay_hashf(i + vec3<i32>(1, 0, 0));
+    let c010 = clay_hashf(i + vec3<i32>(0, 1, 0));
+    let c110 = clay_hashf(i + vec3<i32>(1, 1, 0));
+    let c001 = clay_hashf(i + vec3<i32>(0, 0, 1));
+    let c101 = clay_hashf(i + vec3<i32>(1, 0, 1));
+    let c011 = clay_hashf(i + vec3<i32>(0, 1, 1));
+    let c111 = clay_hashf(i + vec3<i32>(1, 1, 1));
+    let x00 = mix(c000, c100, uu.x);
+    let x10 = mix(c010, c110, uu.x);
+    let x01 = mix(c001, c101, uu.x);
+    let x11 = mix(c011, c111, uu.x);
+    let y0 = mix(x00, x10, uu.y);
+    let y1 = mix(x01, x11, uu.y);
+    return mix(y0, y1, uu.z);
+}
+
+fn clay_albedo(base: vec3<f32>, wp: vec3<f32>) -> vec3<f32> {
+    return base * (1.0 + (clay_noise(wp * clay.c1.z) - 0.5) * clay.c1.y);
+}
+
+fn clay_toon(x: f32) -> f32 {
+    let s = max(clay.c0.w, 0.0001);
+    let q = clamp(x, 0.0, 1.0);
+    let t = q * clay.c0.z;
+    let f = floor(t);
+    let fr = t - f;
+    return (f + smoothstep(0.5 - s, 0.5 + s, fr)) / clay.c0.z;
+}
+
+fn clay_light(albedo: vec3<f32>, n: vec3<f32>, wp: vec3<f32>, vis: f32) -> vec3<f32> {
+    let L = normalize(u.light.xyz);
+    let V = normalize(u.eye.xyz - wp);
+    let d = max((dot(n, L) + clay.c1.x) / (1.0 + clay.c1.x), 0.0);
+    var diff = d * vis;
+    if (clay.c0.y > 0.5) {
+        diff = clay_toon(diff);
+    }
+    let k = u.light.w + (1.0 - u.light.w) * diff * u.lcol.w;
+    let rgb0 = albedo * u.lcol.rgb * k;
+    let rim = clay.c1.w * pow(1.0 - max(dot(n, V), 0.0), 3.0) * 0.5;
+    return rgb0 + albedo * u.lcol.rgb * rim;
+}
+
 // Blinn-Phong highlight, added on top of the lambert term only when u.spec.x > 0: with specular 0
 // the fragment entries keep exactly the arithmetic they had, so lightless/spec-less scenes do not
 // move a single bit. vis is the shadow factor the shadow path fills in; 1.0 today (a *1.0 is exact).
@@ -103,8 +173,14 @@ fn fs3(in: VOut3) -> @location(0) vec4<f32> {
     let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
     let d = max(dot(n, L), 0.0);
     let base = u.color.rgb;
-    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
-    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb: vec3<f32>;
+    if (clay.c0.x > 0.5) {
+        let b = clay_albedo(base, in.wpos);
+        rgb = clay_light(b, n, in.wpos, 1.0) + b * u.color.a;
+    } else {
+        let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
+        rgb = base * u.lcol.rgb * k + base * u.color.a;
+    }
     if (u.spec.x > 0.0) {
         rgb = rgb + hw_spec(n, in.wpos);
     }
@@ -143,8 +219,14 @@ fn fs3t(in: VOutT) -> @location(0) vec4<f32> {
     let n = normalize((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
     let d = max(dot(n, L), 0.0);
     let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb;
-    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
-    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb: vec3<f32>;
+    if (clay.c0.x > 0.5) {
+        let b = clay_albedo(base, in.wpos);
+        rgb = clay_light(b, n, in.wpos, 1.0) + b * u.color.a;
+    } else {
+        let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
+        rgb = base * u.lcol.rgb * k + base * u.color.a;
+    }
     if (u.spec.x > 0.0) {
         rgb = rgb + hw_spec(n, in.wpos);
     }
@@ -163,8 +245,14 @@ fn fs3td(in: VOutT) -> @location(0) vec4<f32> {
     let d = max(dot(n, L), 0.0);
     let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb
         * textureSample(det_img, det_sampler, in.uv * 2.0).rgb;
-    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
-    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb: vec3<f32>;
+    if (clay.c0.x > 0.5) {
+        let b = clay_albedo(base, in.wpos);
+        rgb = clay_light(b, n, in.wpos, 1.0) + b * u.color.a;
+    } else {
+        let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w;
+        rgb = base * u.lcol.rgb * k + base * u.color.a;
+    }
     if (u.spec.x > 0.0) {
         rgb = rgb + hw_spec(n, in.wpos);
     }
@@ -225,8 +313,14 @@ fn fs3_shadow(in: VOut3) -> @location(0) vec4<f32> {
     let d = max(dot(n, L), 0.0);
     let vis = hw_shadow(shadow_map_plain, shadow_samp_plain, in.wpos);
     let base = u.color.rgb;
-    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
-    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb: vec3<f32>;
+    if (clay.c0.x > 0.5) {
+        let b = clay_albedo(base, in.wpos);
+        rgb = clay_light(b, n, in.wpos, vis) + b * u.color.a;
+    } else {
+        let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
+        rgb = base * u.lcol.rgb * k + base * u.color.a;
+    }
     if (u.spec.x > 0.0) {
         rgb = rgb + hw_spec_vis(n, in.wpos, vis);
     }
@@ -240,8 +334,14 @@ fn fs3t_shadow(in: VOutT) -> @location(0) vec4<f32> {
     let d = max(dot(n, L), 0.0);
     let vis = hw_shadow(shadow_map_tex, shadow_samp_tex, in.wpos);
     let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb;
-    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
-    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb: vec3<f32>;
+    if (clay.c0.x > 0.5) {
+        let b = clay_albedo(base, in.wpos);
+        rgb = clay_light(b, n, in.wpos, vis) + b * u.color.a;
+    } else {
+        let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
+        rgb = base * u.lcol.rgb * k + base * u.color.a;
+    }
     if (u.spec.x > 0.0) {
         rgb = rgb + hw_spec_vis(n, in.wpos, vis);
     }
@@ -256,8 +356,14 @@ fn fs3td_shadow(in: VOutT) -> @location(0) vec4<f32> {
     let vis = hw_shadow(shadow_map_tex, shadow_samp_tex, in.wpos);
     let base = u.color.rgb * textureSample(tex_img, tex_sampler, in.uv).rgb
         * textureSample(det_img, det_sampler, in.uv * 2.0).rgb;
-    let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
-    var rgb = base * u.lcol.rgb * k + base * u.color.a;
+    var rgb: vec3<f32>;
+    if (clay.c0.x > 0.5) {
+        let b = clay_albedo(base, in.wpos);
+        rgb = clay_light(b, n, in.wpos, vis) + b * u.color.a;
+    } else {
+        let k = u.light.w + (1.0 - u.light.w) * d * u.lcol.w * vis;
+        rgb = base * u.lcol.rgb * k + base * u.color.a;
+    }
     if (u.spec.x > 0.0) {
         rgb = rgb + hw_spec_vis(n, in.wpos, vis);
     }
@@ -498,10 +604,60 @@ fn hw_pbr_shade_ggx(in: VOutT, vis: f32) -> vec4<f32> {
     return vec4<f32>(rgb, alpha);
 }
 
+// S11: clay PBR path. Sampling order mirrors hw_pbr_shade (base/normal/occlusion/emissive;
+// metallic-roughness is unused under clay). Called only from the uniform clay.c0.x branch.
+fn hw_clay_pbr(in: VOutT, vis: f32) -> vec4<f32> {
+    let base_s = textureSample(pbr_base_img, pbr_base_sampler, in.uv);
+    let nrm_s = textureSample(pbr_nrm_img, pbr_nrm_sampler, in.uv);
+    let occ_s = textureSample(pbr_occ_img, pbr_occ_sampler, in.uv).r;
+    let em_s = textureSample(pbr_em_img, pbr_em_sampler, in.uv).rgb;
+
+    let base_rgb = u.color.rgb * base_s.rgb;
+    let alpha = u.pbr2.y * base_s.a;
+
+    let n0 = hw_pbr_norm((u.model * vec4<f32>(in.nrm, 0.0)).xyz);
+    var n = n0;
+    let dp1 = dpdx(in.wpos);
+    let dp2 = dpdy(in.wpos);
+    let du1 = dpdx(in.uv);
+    let du2 = dpdy(in.uv);
+    let det = du1.x * du2.y - du1.y * du2.x;
+    if (abs(det) >= 1e-12) {
+        let inv = 1.0 / det;
+        let T = (dp1 * du2.y - dp2 * du1.y) * inv;
+        let B = (dp2 * du1.x - dp1 * du2.x) * inv;
+        let t2 = dot(T, T);
+        let b2 = dot(B, B);
+        if (t2 > 1e-12 && b2 > 1e-12) {
+            let Tn = T * (1.0 / sqrt(t2));
+            let Bn = B * (1.0 / sqrt(b2));
+            let nm = vec3<f32>(nrm_s.x * 2.0 - 1.0, nrm_s.y * 2.0 - 1.0, nrm_s.z * 2.0 - 1.0);
+            let nms = vec3<f32>(nm.x * u.pbr1.w, nm.y * u.pbr1.w, nm.z);
+            let nl = dot(nms, nms);
+            if (nl > 1e-12) {
+                let nmn = nms * (1.0 / sqrt(nl));
+                let pert = Tn * nmn.x + Bn * nmn.y + n0 * nmn.z;
+                let pl2 = dot(pert, pert);
+                if (pl2 > 1e-12) {
+                    n = pert * (1.0 / sqrt(pl2));
+                }
+            }
+        }
+    }
+
+    let occ = mix(1.0, occ_s, u.pbr0.z);
+    let em = u.pbr1.xyz * em_s;
+    let b = clay_albedo(base_rgb, in.wpos);
+    let rgb = clay_light(b, n, in.wpos, vis) * occ + em;
+    return vec4<f32>(rgb, alpha);
+}
+
 @fragment
 fn fs3p(in: VOutT) -> @location(0) vec4<f32> {
     var c: vec4<f32>;
-    if (u.pbr3.x > 0.5) {
+    if (clay.c0.x > 0.5) {
+        c = hw_clay_pbr(in, 1.0);
+    } else if (u.pbr3.x > 0.5) {
         c = hw_pbr_shade_ggx(in, 1.0);
     } else {
         c = hw_pbr_shade(in, 1.0);
@@ -519,7 +675,9 @@ fn fs3p(in: VOutT) -> @location(0) vec4<f32> {
 fn fs3p_shadow(in: VOutT) -> @location(0) vec4<f32> {
     let vis = hw_shadow(shadow_map_tex, shadow_samp_tex, in.wpos);
     var c: vec4<f32>;
-    if (u.pbr3.x > 0.5) {
+    if (clay.c0.x > 0.5) {
+        c = hw_clay_pbr(in, vis);
+    } else if (u.pbr3.x > 0.5) {
         c = hw_pbr_shade_ggx(in, vis);
     } else {
         c = hw_pbr_shade(in, vis);
@@ -695,6 +853,89 @@ fn fspost_hdr(in: POut) -> @location(0) vec4<f32> {
     c = c * (1.0 - hu.fx.x * d * d);
     return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), src.a);
 }
+
+// ---- S11: SSAA box resolve, depth min-resolve, depth-based outline ----
+struct RU {
+    p: vec4<f32>, // x = sample scale (1..=4)
+};
+@group(0) @binding(0) var resolve_src: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> resolve_u: RU;
+
+@fragment
+fn fsresolve(in: POut) -> @location(0) vec4<f32> {
+    let dst = vec2<i32>(floor(in.clip.xy));
+    let s = i32(resolve_u.p.x);
+    var acc = vec4<f32>(0.0);
+    for (var j: i32 = 0; j < 4; j = j + 1) {
+        for (var i: i32 = 0; i < 4; i = i + 1) {
+            if (i < s && j < s) {
+                acc = acc + textureLoad(resolve_src, dst * s + vec2<i32>(i, j), 0);
+            }
+        }
+    }
+    return acc / f32(s * s);
+}
+
+@group(0) @binding(0) var resolve_depth_src: texture_depth_2d;
+@group(0) @binding(1) var<uniform> resolve_depth_u: RU;
+
+@fragment
+fn fsresolve_depth(in: POut) -> @location(0) vec4<f32> {
+    let dst = vec2<i32>(floor(in.clip.xy));
+    let s = i32(resolve_depth_u.p.x);
+    var m = 1.0;
+    for (var j: i32 = 0; j < 4; j = j + 1) {
+        for (var i: i32 = 0; i < 4; i = i + 1) {
+            if (i < s && j < s) {
+                let d = textureLoad(resolve_depth_src, dst * s + vec2<i32>(i, j), 0);
+                m = min(m, d);
+            }
+        }
+    }
+    return vec4<f32>(m, 0.0, 0.0, 1.0);
+}
+
+struct OU {
+    p0: vec4<f32>, // x width, y threshold, z near, w far
+    p1: vec4<f32>, // rgb outline colour, w 0
+};
+@group(0) @binding(0) var outline_color: texture_2d<f32>;
+@group(0) @binding(1) var outline_depth: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> outline_u: OU;
+
+fn hw_lin_depth(z: f32, near: f32, far: f32) -> f32 {
+    return near * far / max(far - z * (far - near), 1e-4);
+}
+
+@fragment
+fn fsoutline(in: POut) -> @location(0) vec4<f32> {
+    let dims = vec2<i32>(textureDimensions(outline_depth, 0));
+    let pixel = vec2<i32>(floor(in.clip.xy));
+    let pc = clamp(pixel, vec2<i32>(0), dims - vec2<i32>(1));
+    let src = textureLoad(outline_color, pc, 0);
+    let near = outline_u.p0.z;
+    let far = outline_u.p0.w;
+    let d0 = hw_lin_depth(textureLoad(outline_depth, pc, 0).x, near, far);
+    let w = max(i32(outline_u.p0.x + 0.5), 1);
+    let maxc = dims - vec2<i32>(1);
+    let px = clamp(pc + vec2<i32>(w, 0), vec2<i32>(0), maxc);
+    let nx = clamp(pc - vec2<i32>(w, 0), vec2<i32>(0), maxc);
+    let py = clamp(pc + vec2<i32>(0, w), vec2<i32>(0), maxc);
+    let ny = clamp(pc - vec2<i32>(0, w), vec2<i32>(0), maxc);
+    let dp = hw_lin_depth(textureLoad(outline_depth, px, 0).x, near, far);
+    let dn = hw_lin_depth(textureLoad(outline_depth, nx, 0).x, near, far);
+    let dq = hw_lin_depth(textureLoad(outline_depth, py, 0).x, near, far);
+    let dr = hw_lin_depth(textureLoad(outline_depth, ny, 0).x, near, far);
+    let r0 = abs(dp - d0) / max(min(dp, d0), 1e-4);
+    let r1 = abs(dn - d0) / max(min(dn, d0), 1e-4);
+    let r2 = abs(dq - d0) / max(min(dq, d0), 1e-4);
+    let r3 = abs(dr - d0) / max(min(dr, d0), 1e-4);
+    let maxrel = max(max(r0, r1), max(r2, r3));
+    if (maxrel > outline_u.p0.y) {
+        return vec4<f32>(outline_u.p1.rgb, 1.0);
+    }
+    return src;
+}
 "#;
 
 /// Direction the light comes from, and the ambient floor. One light, scene-wide: these stay the
@@ -720,6 +961,109 @@ const FX_IDENTITY: [f32; 4] = [0.0, 1.0, 1.0, 1.0];
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// postFX v2 uniform: exposure/bloom/threshold/tonemap + the legacy grade + bloom texel step
 const HDR_UNIFORM_BYTES: u64 = 48;
+/// S11 clay/toon uniform: c0 + c1 (group 0 binding 1, non-dynamic, FRAGMENT).
+const CLAY_BYTES: u64 = 32;
+/// S11 SSAA resolve uniform: p = [ss, 0, 0, 0]
+const RESOLVE_UNIFORM_BYTES: u64 = 16;
+/// S11 outline uniform: p0 = [width, threshold, near, far], p1 = [r, g, b, 0]
+const OUTLINE_UNIFORM_BYTES: u64 = 32;
+/// S11 SSAA range: integer scale 1..=4 and an 8192-pixel internal dimension cap.
+const AA_MAX: u32 = 4;
+const AA_MAX_DIM: u64 = 8192;
+
+/// S11-A toon shading settings (opt-in; defaults off with bands 3 / softness 0.12).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ToonCfg {
+    on: bool,
+    bands: f32,
+    softness: f32,
+}
+
+impl Default for ToonCfg {
+    fn default() -> Self {
+        ToonCfg { on: false, bands: 3.0, softness: 0.12 }
+    }
+}
+
+/// S11-A matte clay material settings (opt-in; defaults off with grain 0.25 / scale 9 / wrap 0.35 /
+/// rim 0.15 so "true" resets to these).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MatCfg {
+    on: bool,
+    grain: f32,
+    grain_scale: f32,
+    wrap: f32,
+    rim: f32,
+}
+
+impl Default for MatCfg {
+    fn default() -> Self {
+        MatCfg { on: false, grain: 0.25, grain_scale: 9.0, wrap: 0.35, rim: 0.15 }
+    }
+}
+
+/// S11-A global clay/toon config. Sticky; default is fully OFF.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ClayCfg {
+    toon: ToonCfg,
+    clay: MatCfg,
+}
+
+impl Default for ClayCfg {
+    fn default() -> Self {
+        ClayCfg { toon: ToonCfg::default(), clay: MatCfg::default() }
+    }
+}
+
+impl ClayCfg {
+    fn style_on(&self) -> bool {
+        self.toon.on || self.clay.on
+    }
+    /// c0 = [style_on, toon_on, bands, softness], c1 = [wrap_eff, grain_eff, scale_eff, rim_eff]
+    fn uniform(&self) -> [f32; 8] {
+        let style = if self.style_on() { 1.0 } else { 0.0 };
+        let toon = if self.toon.on { 1.0 } else { 0.0 };
+        let (wrap, grain, scale, rim) = if self.clay.on {
+            (self.clay.wrap, self.clay.grain, self.clay.grain_scale, self.clay.rim)
+        } else {
+            (0.0, 0.0, 9.0, 0.0)
+        };
+        [style, toon, self.toon.bands, self.toon.softness, wrap, grain, scale, rim]
+    }
+}
+
+/// S11-B outline settings (depth-based, applied after the post/HDR composite).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct OutlineCfg {
+    width: u32,
+    color: [f32; 3],
+    threshold: f32,
+}
+
+impl Default for OutlineCfg {
+    fn default() -> Self {
+        OutlineCfg { width: 2, color: [0.08, 0.07, 0.10], threshold: 0.08 }
+    }
+}
+
+/// S11-C per-canvas finish config: aa scale and optional outline. default = legacy (off).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FinishCfg {
+    aa: u32,
+    outline: Option<OutlineCfg>,
+}
+
+impl Default for FinishCfg {
+    fn default() -> Self {
+        FinishCfg { aa: 1, outline: None }
+    }
+}
+
+impl FinishCfg {
+    fn on(&self) -> bool {
+        self.aa > 1 || self.outline.is_some()
+    }
+}
 
 /// Tonemapping operator for the HDR composite. Only the three spellings below are accepted; the
 /// value is part of the legacy gate, so "none" is required for the original 8-bit path.
@@ -965,6 +1309,9 @@ struct Camera {
     up: V3,
     tan_half_fov: f32,
     aspect: f32,
+    /// S11-B: depth linearisation range for the outline pass
+    near: f32,
+    far: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1025,6 +1372,13 @@ struct Canvas {
     bytes: u64,
     /// S7-C: PBR_ALPHA_WAIVER is logged once per canvas, not per frame
     pbr_alpha_waived: bool,
+    /// S11: finish config (aa/outline); default off = legacy path
+    finish: FinishCfg,
+    /// S11: last FINISH11 settings announced; None when finish is off
+    finish_logged: Option<FinishCfg>,
+    /// S11: CLAY11_WAIVER / FINISH11_WAIVER logged once per canvas
+    clay_waived: bool,
+    finish_waived: bool,
 }
 
 /// S7-C global 1x1 fallback textures + default linear sampler for missing PBR slots. Kept on Gpu so
@@ -1078,12 +1432,23 @@ pub struct Gpu {
     /// mip-chain blit, one pipeline per texture format so the target format always matches
     pub pipeline_blit_unorm: wgpu::RenderPipeline,
     pub pipeline_blit_srgb: wgpu::RenderPipeline,
+    /// S11 finish passes: SSAA box resolve (unorm / hdr), depth min-resolve and outline
+    pub pipeline_resolve_unorm: wgpu::RenderPipeline,
+    pub pipeline_resolve_hdr: wgpu::RenderPipeline,
+    pub pipeline_resolve_depth: wgpu::RenderPipeline,
+    pub pipeline_outline: wgpu::RenderPipeline,
     pub bgl3: wgpu::BindGroupLayout,
     pub bgl_tex: wgpu::BindGroupLayout,
     pub bgl_tex_detail: wgpu::BindGroupLayout,
     pub bgl_blit: wgpu::BindGroupLayout,
     pub bgl_post: wgpu::BindGroupLayout,
     pub bgl_hdr: wgpu::BindGroupLayout,
+    /// S11 finish bind group layouts: color resolve, depth resolve, outline
+    pub bgl_resolve: wgpu::BindGroupLayout,
+    pub bgl_dresolve: wgpu::BindGroupLayout,
+    pub bgl_outline: wgpu::BindGroupLayout,
+    /// S11: Nearest sampler for the finish FX bind group (bgl_post binding 0)
+    finish_sampler: wgpu::Sampler,
     /// S5-C: comparison sampler (0) + depth texture (1), bound at group 1 or 2 by the shadow entries
     pub bgl_shadow: wgpu::BindGroupLayout,
     /// S7-C: group 1 PBR texture pairs, bindings 0..9 = base, mr, normal, occlusion, emissive
@@ -1224,16 +1589,28 @@ impl Gpu {
 
         let bgl3 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kit uniform"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(UNIFORM_BYTES),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(CLAY_BYTES),
+                    },
+                    count: None,
+                },
+            ],
         });
 
         let bgl_tex = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2028,6 +2405,139 @@ impl Gpu {
         let pipeline_bloom = post_hdr_pipeline("postfx bloom h", "fsbloom", wgpu::TextureFormat::Rgba16Float);
         let pipeline_post_hdr = post_hdr_pipeline("postfx hdr", "fspost_hdr", wgpu::TextureFormat::Rgba8Unorm);
 
+        // ---- S11 finish passes ----
+        let bgl_resolve = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("resolve"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(RESOLVE_UNIFORM_BYTES),
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let bgl_dresolve = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("depth resolve"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(RESOLVE_UNIFORM_BYTES),
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let bgl_outline = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("outline"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(OUTLINE_UNIFORM_BYTES),
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let finish_pipeline = |label: &str, layout: &wgpu::BindGroupLayout, entry: &str, fmt: wgpu::TextureFormat| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(label),
+                    bind_group_layouts: &[Some(layout)],
+                    immediate_size: 0,
+                })),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vspost"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: fmt, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let pipeline_resolve_unorm =
+            finish_pipeline("resolve unorm", &bgl_resolve, "fsresolve", wgpu::TextureFormat::Rgba8Unorm);
+        let pipeline_resolve_hdr =
+            finish_pipeline("resolve hdr", &bgl_resolve, "fsresolve", wgpu::TextureFormat::Rgba16Float);
+        let pipeline_resolve_depth =
+            finish_pipeline("resolve depth", &bgl_dresolve, "fsresolve_depth", wgpu::TextureFormat::R32Float);
+        let pipeline_outline =
+            finish_pipeline("outline", &bgl_outline, "fsoutline", wgpu::TextureFormat::Rgba8Unorm);
+        let finish_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("finish fx"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+
         // dynamic offsets must be a multiple of min_uniform_buffer_offset_alignment, and a slot must
         // hold the whole uniform, so round the uniform size up to the device alignment.
         let ualign = device.limits().min_uniform_buffer_offset_alignment.max(1) as u64;
@@ -2064,12 +2574,20 @@ impl Gpu {
             pipeline3d_pbr_shadow_hdr_blend,
             pipeline_blit_unorm,
             pipeline_blit_srgb,
+            pipeline_resolve_unorm,
+            pipeline_resolve_hdr,
+            pipeline_resolve_depth,
+            pipeline_outline,
             bgl3,
             bgl_tex,
             bgl_tex_detail,
             bgl_blit,
             bgl_post,
             bgl_hdr,
+            bgl_resolve,
+            bgl_dresolve,
+            bgl_outline,
+            finish_sampler,
             bgl_shadow,
             bgl_pbr,
             slot_align,
@@ -2115,6 +2633,10 @@ struct State {
     pbr_cfg: PbrCfg,
     /// S9-A1: PBR9_UNIFORM is logged once per job on the first successful hw.kit.pbr
     pbr_uniform_logged: bool,
+    /// S11-A: opt-in clay/toon config (default OFF)
+    clay_cfg: ClayCfg,
+    /// S11-A: CLAY11_UNIFORM is logged once per job on the first successful hw.kit.clay
+    clay_uniform_logged: bool,
 }
 
 pub struct Engine {
@@ -2131,6 +2653,8 @@ pub struct Engine {
     progress: Progress,
     /// Set by the daemon's `cancel` op; only ever read between frames (frame boundary).
     cancel: Arc<AtomicBool>,
+    /// S11-A: job-lifetime 32-byte clay uniform bound at group 0 binding 1
+    clay_ubuf: wgpu::Buffer,
 }
 
 impl Engine {
@@ -2143,6 +2667,12 @@ impl Engine {
         progress: Progress,
         cancel: Arc<AtomicBool>,
     ) -> Engine {
+        let clay_ubuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("clay uniform"),
+            size: CLAY_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Engine {
             gpu,
             out_dir,
@@ -2154,6 +2684,7 @@ impl Engine {
             op_log: Mutex::new(Vec::new()),
             progress,
             cancel,
+            clay_ubuf,
         }
     }
 
@@ -2346,13 +2877,15 @@ const hw = {
   kit: {
     camera: function (opts) {
       const o = opts || {};
-      return __hw.camera({
+      const c = {
         fov: __num(o.fov, 50),
         near: __num(o.near, 0.1),
         far: __num(o.far, 200),
         pos: o.pos || [0, 0, 5],
         lookAt: o.lookAt || [0, 0, 0]
-      });
+      };
+      if (o.up !== undefined) { c.up = o.up; }
+      return __hw.camera(c);
     },
     // primitives are plain data: pass one in as { geom } and the mesh path uploads its triangles
     primitives: { box: __primBox, sphere: __primSphere, plane: __primPlane },
@@ -2380,6 +2913,8 @@ const hw = {
       if (c.tonemap !== undefined) o.tonemap = c.tonemap;
       if (c.bloom !== undefined) o.bloom = c.bloom;
       if (c.bloomThreshold !== undefined) o.bloomThreshold = c.bloomThreshold;
+      if (c.aa !== undefined) o.aa = c.aa;
+      if (c.outline !== undefined) o.outline = c.outline;
       return __hw.postFX(canvas, o);
     },
     // texture(path | {path}, opts): decode one PNG relative to the stage3 root (same containment
@@ -2395,6 +2930,10 @@ const hw = {
     // validation happens on the host so a bad value fails the job instead of being coerced.
     pbr: function (opts) {
       return __hw.pbr(opts || {});
+    },
+    // clay(opts): S11 opt-in clay/toon style (sticky; host validates and logs).
+    clay: function (opts) {
+      return __hw.clay(opts || {});
     },
     // light(opts): the one scene-wide directional light + ambient floor. Values live in the plain
     // JS object hw.kit.light returns, so hw.kit.tween can drive intensity/ambient and calling
@@ -2484,9 +3023,70 @@ const hw = {
       }
       const animated = rawAnims.length > 0;
       const handle = animated ? model.handle : 0;
-      const pose = function (time, animation) {
+      const animInfo = function (animation) {
+        if (animation === undefined || animation === null) {
+          if (anims.length === 0) { throw new Error("hw: gltf has no animations"); }
+          return anims[0];
+        }
+        if (typeof animation === "number") {
+          if (!isFinite(animation) || animation < 0 || Math.floor(animation) !== animation || animation >= anims.length) {
+            throw new Error("hw: gltf animation index " + animation + " is out of range (" + anims.length + " animation(s))");
+          }
+          return anims[animation];
+        }
+        if (typeof animation === "string") {
+          for (let i = 0; i < anims.length; i++) {
+            if (anims[i].name === animation) { return anims[i]; }
+          }
+          throw new Error("hw: gltf unknown animation name \"" + animation + "\"");
+        }
+        throw new Error("hw: gltf animation must be an index, a name string, or omitted");
+      };
+      const wrapTime = function (animation, time, opts) {
+        if (typeof time !== "number" || !isFinite(time)) {
+          throw new Error("hw: gltf pose time must be a finite number (seconds)");
+        }
+        const info = animInfo(animation);
+        const o = opts || {};
+        const loop = o.loop === undefined ? "clamp" : o.loop;
+        if (loop !== "clamp" && loop !== "repeat" && loop !== "pingpong") {
+          throw new Error("hw: gltf pose loop must be clamp, repeat or pingpong (got " + loop + ")");
+        }
+        const start = o.start === undefined ? 0 : o.start;
+        const end = o.end === undefined ? info.duration : o.end;
+        if (typeof start !== "number" || !isFinite(start) || typeof end !== "number" || !isFinite(end)) {
+          throw new Error("hw: gltf pose start/end must be finite numbers");
+        }
+        if (!(start >= 0 && start < end && end <= info.duration)) {
+          throw new Error("hw: gltf pose range must satisfy 0 <= start < end <= duration (start=" + start + ", end=" + end + ", duration=" + info.duration + ")");
+        }
+        if (loop === "clamp") {
+          return time < start ? start : (time > end ? end : time);
+        }
+        const len = end - start;
+        if (loop === "repeat") {
+          let u = time - start;
+          u = u - Math.floor(u / len) * len;
+          return start + u;
+        }
+        let u = time - start;
+        const period = 2 * len;
+        const p = u - Math.floor(u / period) * period;
+        return p <= len ? start + p : start + (period - p);
+      };
+      const pose = function (time, animation, opts) {
         if (!animated) { return nodes; }
-        return __hw.gltfPose(handle, time, animation);
+        if (opts === undefined) {
+          return __hw.gltfPose(handle, time, animation);
+        }
+        const wrapped = wrapTime(animation, time, opts);
+        return __hw.gltfPose(handle, wrapped, animation);
+      };
+      const poseBlend = function (clips) {
+        if (!animated) {
+          throw new Error("hw: gltf poseBlend requires an animated glb (static files have no animations)");
+        }
+        return __hw.gltfPoseBlend(handle, clips);
       };
       return {
         path: model.path,
@@ -2496,7 +3096,9 @@ const hw = {
         nodes: nodes,
         animations: anims,
         duration: model.duration || 0,
-        pose: pose
+        pose: pose,
+        wrapTime: wrapTime,
+        poseBlend: poseBlend
       };
     },
     draw: function (canvas, opts) {
@@ -2538,11 +3140,13 @@ impl Extension for Hw {
         let k4 = self.engine.clone();
         let g1 = self.engine.clone();
         let gpose = self.engine.clone();
+        let gblend = self.engine.clone();
         let geo = self.engine.clone();
         let fxop = self.engine.clone();
         let texop = self.engine.clone();
         let lightcap = self.engine.clone();
         let pbrcap = self.engine.clone();
+        let claycap = self.engine.clone();
         let p = &self.engine.params;
         vec![
             (
@@ -2559,11 +3163,13 @@ impl Extension for Hw {
                     ("draw".into(), HostFunction::direct(move |cx, args| draw_op(cx, args, &k4)).into()),
                     ("loadGlb".into(), HostFunction::direct(move |cx, args| load_glb_op(cx, args, &g1)).into()),
                     ("gltfPose".into(), HostFunction::direct(move |cx, args| gltf_pose_op(cx, args, &gpose)).into()),
+                    ("gltfPoseBlend".into(), HostFunction::direct(move |cx, args| gltf_pose_blend_op(cx, args, &gblend)).into()),
                     ("geometry".into(), HostFunction::direct(move |cx, args| geometry_op(cx, args, &geo)).into()),
                     ("postFX".into(), HostFunction::direct(move |cx, args| post_fx_op(cx, args, &fxop)).into()),
                     ("texture".into(), HostFunction::direct(move |cx, args| texture_op(cx, args, &texop)).into()),
                     ("light".into(), HostFunction::direct(move |cx, args| light_op(cx, args, &lightcap)).into()),
                     ("pbr".into(), HostFunction::direct(move |cx, args| pbr_op(cx, args, &pbrcap)).into()),
+                    ("clay".into(), HostFunction::direct(move |cx, args| clay_op(cx, args, &claycap)).into()),
                 ]),
             ),
             // session snapshot input: seed + params (design §4)
@@ -2974,7 +3580,7 @@ fn canvas<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Res
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
@@ -3020,6 +3626,10 @@ fn canvas<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Res
             hdr_logged: None,
             hdr_waived: false,
             pbr_alpha_waived: false,
+            finish: FinishCfg::default(),
+            finish_logged: None,
+            clay_waived: false,
+            finish_waived: false,
             vbuf: None,
             vbuf_size: 0,
             ubuf: None,
@@ -3121,16 +3731,23 @@ fn camera_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> 
     if v_dot(v_sub(look_at, pos), v_sub(look_at, pos)) < 1e-8 {
         return Err(cx.error("hw: kit.camera pos and lookAt must differ"));
     }
+    let fwd = v_norm(v_sub(look_at, pos));
+    let up_w = opt_vec3(cx, opts, "up")?.unwrap_or(v3(0.0, 1.0, 0.0));
+    if !up_w.iter().all(|v| v.is_finite()) || v_dot(up_w, up_w) < 1e-12 {
+        return Err(cx.error("hw: kit.camera up must be a finite non-zero vector"));
+    }
+    let right_raw = v_cross(fwd, up_w);
+    if v_dot(right_raw, right_raw) < 1e-8 {
+        return Err(cx.error("hw: kit.camera up must not be parallel to the view direction"));
+    }
     let aspect = engine.params.width as f32 / engine.params.height.max(1) as f32;
     let proj = m4_perspective(fov, aspect, near, far);
-    let view = m4_look_at(pos, look_at, v3(0.0, 1.0, 0.0));
+    let view = m4_look_at(pos, look_at, up_w);
     let vp = m4_mul(&proj, &view);
-    let fwd = v_norm(v_sub(look_at, pos));
-    let up_w = v3(0.0, 1.0, 0.0);
-    let right = v_norm(v_cross(fwd, up_w));
+    let right = v_norm(right_raw);
     let up = v_cross(right, fwd);
     let tan_half_fov = (fov.to_radians() * 0.5).tan();
-    let cam = Camera { vp, eye: pos, fwd, right, up, tan_half_fov, aspect };
+    let cam = Camera { vp, eye: pos, fwd, right, up, tan_half_fov, aspect, near, far };
     let mut st = engine.state.lock().unwrap();
     st.next_camera += 1;
     let id = st.next_camera;
@@ -3645,7 +4262,7 @@ fn checker_rgba() -> (u32, u32, Vec<u8>) {
     (size, size, data)
 }
 
-fn decode_png(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), String> {
+pub(crate) fn decode_png(bytes: &[u8], name: &str) -> Result<(u32, u32, Vec<u8>), String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = dec.read_info().map_err(|e| format!("texture {name}: {e}"))?;
@@ -4263,6 +4880,154 @@ fn pbr_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Res
 }
 
 // ---------------------------------------------------------------------------------------------
+// kit.clay (S11-A): opt-in clay/toon style config. Sticky; every field is validated before the
+// whole cfg is committed, so a rejected call never partially updates State.clay_cfg.
+// ---------------------------------------------------------------------------------------------
+fn clay_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) -> Result<Val<'a>, Val<'a>> {
+    let opts = args.get(0);
+    if cx.type_of(opts) != "object" || cx.array_len(opts).is_some() {
+        return Err(cx.error("hw: kit.clay expects an options object"));
+    }
+    let prev = engine.state.lock().unwrap().clay_cfg;
+    let mut cfg = prev;
+
+    let toon_v = cx.get(opts, "toon").unwrap_or(Val::undefined());
+    let tty = cx.type_of(toon_v);
+    if tty != "undefined" && tty != "null" {
+        if tty == "boolean" {
+            if toon_v.as_bool().unwrap_or(false) {
+                cfg.toon = ToonCfg::default();
+            } else {
+                cfg.toon.on = false;
+            }
+        } else if tty == "object" && cx.array_len(toon_v).is_none() {
+            cfg.toon.on = true;
+            let bands_v = cx.get(toon_v, "bands").unwrap_or(Val::undefined());
+            let bty = cx.type_of(bands_v);
+            if bty != "undefined" && bty != "null" {
+                let n = match bands_v.as_f64() {
+                    Some(n) if n.is_finite() && n.fract() == 0.0 && (2.0..=8.0).contains(&n) => n as f32,
+                    _ => return Err(cx.error("hw: kit.clay toon bands must be an integer within 2..=8")),
+                };
+                cfg.toon.bands = n;
+            }
+            let soft_v = cx.get(toon_v, "softness").unwrap_or(Val::undefined());
+            let sty = cx.type_of(soft_v);
+            if sty != "undefined" && sty != "null" {
+                let n = match soft_v.as_f64() {
+                    Some(n) if n.is_finite() => n as f32,
+                    _ => return Err(cx.error("hw: kit.clay toon softness must be within 0..=0.5")),
+                };
+                if !(0.0..=0.5).contains(&n) {
+                    return Err(cx.error("hw: kit.clay toon softness must be within 0..=0.5"));
+                }
+                cfg.toon.softness = n;
+            }
+        } else {
+            return Err(cx.error("hw: kit.clay toon must be a boolean or object"));
+        }
+    }
+
+    let clay_v = cx.get(opts, "clay").unwrap_or(Val::undefined());
+    let cty = cx.type_of(clay_v);
+    if cty != "undefined" && cty != "null" {
+        if cty == "boolean" {
+            if clay_v.as_bool().unwrap_or(false) {
+                cfg.clay = MatCfg::default();
+            } else {
+                cfg.clay.on = false;
+            }
+        } else if cty == "object" && cx.array_len(clay_v).is_none() {
+            cfg.clay.on = true;
+            let grain_v = cx.get(clay_v, "grain").unwrap_or(Val::undefined());
+            let gty = cx.type_of(grain_v);
+            if gty != "undefined" && gty != "null" {
+                let n = match grain_v.as_f64() {
+                    Some(n) if n.is_finite() => n as f32,
+                    _ => return Err(cx.error("hw: kit.clay clay grain must be within 0..=1")),
+                };
+                if !(0.0..=1.0).contains(&n) {
+                    return Err(cx.error("hw: kit.clay clay grain must be within 0..=1"));
+                }
+                cfg.clay.grain = n;
+            }
+            let scale_v = cx.get(clay_v, "grainScale").unwrap_or(Val::undefined());
+            let scty = cx.type_of(scale_v);
+            if scty != "undefined" && scty != "null" {
+                let n = match scale_v.as_f64() {
+                    Some(n) if n.is_finite() => n as f32,
+                    _ => return Err(cx.error("hw: kit.clay clay grainScale must be within 0.5..=64")),
+                };
+                if !(0.5..=64.0).contains(&n) {
+                    return Err(cx.error("hw: kit.clay clay grainScale must be within 0.5..=64"));
+                }
+                cfg.clay.grain_scale = n;
+            }
+            let wrap_v = cx.get(clay_v, "wrap").unwrap_or(Val::undefined());
+            let wty = cx.type_of(wrap_v);
+            if wty != "undefined" && wty != "null" {
+                let n = match wrap_v.as_f64() {
+                    Some(n) if n.is_finite() => n as f32,
+                    _ => return Err(cx.error("hw: kit.clay clay wrap must be within 0..=1")),
+                };
+                if !(0.0..=1.0).contains(&n) {
+                    return Err(cx.error("hw: kit.clay clay wrap must be within 0..=1"));
+                }
+                cfg.clay.wrap = n;
+            }
+            let rim_v = cx.get(clay_v, "rim").unwrap_or(Val::undefined());
+            let rty = cx.type_of(rim_v);
+            if rty != "undefined" && rty != "null" {
+                let n = match rim_v.as_f64() {
+                    Some(n) if n.is_finite() => n as f32,
+                    _ => return Err(cx.error("hw: kit.clay clay rim must be within 0..=1")),
+                };
+                if !(0.0..=1.0).contains(&n) {
+                    return Err(cx.error("hw: kit.clay clay rim must be within 0..=1"));
+                }
+                cfg.clay.rim = n;
+            }
+        } else {
+            return Err(cx.error("hw: kit.clay clay must be a boolean or object"));
+        }
+    }
+
+    let changed = cfg != prev;
+    {
+        let mut st = engine.state.lock().unwrap();
+        st.clay_cfg = cfg;
+        if !st.clay_uniform_logged {
+            engine.op_log.lock().unwrap().push(format!("CLAY11_UNIFORM bytes={} binding=1", CLAY_BYTES));
+            st.clay_uniform_logged = true;
+        }
+        if changed {
+            engine.op_log.lock().unwrap().push(format!(
+                "CLAY11 toon={} bands={} softness={} clay={} wrap={} grain={} grainScale={} rim={}",
+                if cfg.toon.on { "on" } else { "off" },
+                cfg.toon.bands,
+                cfg.toon.softness,
+                if cfg.clay.on { "on" } else { "off" },
+                cfg.clay.wrap,
+                cfg.clay.grain,
+                cfg.clay.grain_scale,
+                cfg.clay.rim
+            ));
+        }
+    }
+    let out = cx.object();
+    let _ = cx.set(out, "ok", Val::bool(true));
+    let _ = cx.set(out, "toon", Val::bool(cfg.toon.on));
+    let _ = cx.set(out, "bands", Val::num(cfg.toon.bands as f64));
+    let _ = cx.set(out, "softness", Val::num(cfg.toon.softness as f64));
+    let _ = cx.set(out, "clay", Val::bool(cfg.clay.on));
+    let _ = cx.set(out, "wrap", Val::num(cfg.clay.wrap as f64));
+    let _ = cx.set(out, "grain", Val::num(cfg.clay.grain as f64));
+    let _ = cx.set(out, "grainScale", Val::num(cfg.clay.grain_scale as f64));
+    let _ = cx.set(out, "rim", Val::num(cfg.clay.rim as f64));
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------------
 // postFX: per-canvas grading state. Setting it to FX_IDENTITY restores the single-pass path, which
 // is why scenes that never call it keep byte-identical output.
 // ---------------------------------------------------------------------------------------------
@@ -4306,13 +5071,93 @@ fn post_fx_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) ->
         _ => Tonemap::None,
     };
     let cfg = HdrCfg { exposure, tonemap, bloom, threshold };
+
+    // S11-C aa: integer scale 1..=4 (absent/null = 1). The internal size cap needs the canvas
+    // dimensions, so it is checked under the canvas lock before anything is committed.
+    let aa_v = cx.get(opts, "aa").unwrap_or(Val::undefined());
+    let aaty = cx.type_of(aa_v);
+    let aa: u32 = if aaty == "undefined" || aaty == "null" {
+        1
+    } else {
+        match aa_v.as_f64() {
+            Some(n) if n.is_finite() && n.fract() == 0.0 && n >= 1.0 && (n as u32) <= AA_MAX => n as u32,
+            _ => return Err(cx.error("hw: postFX aa must be an integer within 1..=4")),
+        }
+    };
+
+    // S11-B outline: absent/null/false = off; true = defaults; object fields override defaults.
+    let outline_v = cx.get(opts, "outline").unwrap_or(Val::undefined());
+    let oty = cx.type_of(outline_v);
+    let outline: Option<OutlineCfg> = if oty == "undefined" || oty == "null" {
+        None
+    } else if oty == "boolean" {
+        if outline_v.as_bool().unwrap_or(false) {
+            Some(OutlineCfg::default())
+        } else {
+            None
+        }
+    } else if oty == "object" && cx.array_len(outline_v).is_none() {
+        let mut oc = OutlineCfg::default();
+        let wv = cx.get(outline_v, "width").unwrap_or(Val::undefined());
+        let wty = cx.type_of(wv);
+        if wty != "undefined" && wty != "null" {
+            let n = match wv.as_f64() {
+                Some(n) if n.is_finite() && n.fract() == 0.0 && n >= 1.0 && n <= 8.0 => n,
+                _ => return Err(cx.error("hw: postFX outline width must be an integer within 1..=8")),
+            };
+            oc.width = n as u32;
+        }
+        let col_v = cx.get(outline_v, "color").unwrap_or(Val::undefined());
+        let col_ty = cx.type_of(col_v);
+        if col_ty != "undefined" && col_ty != "null" {
+            if cx.array_len(col_v) != Some(3) {
+                return Err(cx.error("hw: postFX outline color must be [r,g,b] within 0..=1"));
+            }
+            let mut col = [0.0f32; 3];
+            for i in 0..3 {
+                let item = match cx.get_index(col_v, i as u32) {
+                    Ok(it) => it,
+                    Err(_) => return Err(cx.error("hw: postFX outline color must be [r,g,b] within 0..=1")),
+                };
+                match item.as_f64() {
+                    Some(n) if n.is_finite() && (0.0..=1.0).contains(&n) => col[i] = n as f32,
+                    _ => return Err(cx.error("hw: postFX outline color must be [r,g,b] within 0..=1")),
+                }
+            }
+            oc.color = col;
+        }
+        let th_v = cx.get(outline_v, "threshold").unwrap_or(Val::undefined());
+        let th_ty = cx.type_of(th_v);
+        if th_ty != "undefined" && th_ty != "null" {
+            let n = match th_v.as_f64() {
+                Some(n) if n.is_finite() => n as f32,
+                _ => return Err(cx.error("hw: postFX outline threshold must be within 0.01..=1")),
+            };
+            if !(0.01..=1.0).contains(&n) {
+                return Err(cx.error("hw: postFX outline threshold must be within 0.01..=1"));
+            }
+            oc.threshold = n;
+        }
+        Some(oc)
+    } else {
+        return Err(cx.error("hw: postFX outline must be a boolean or object"));
+    };
+
     {
         let mut st = engine.state.lock().unwrap();
         let Some(cv) = st.canvases.get_mut(&id) else {
             return Err(cx.error(&format!("hw: postFX on unknown canvas {id}")));
         };
+        let iw = cv.w as u64 * aa as u64;
+        let ih = cv.h as u64 * aa as u64;
+        if iw > AA_MAX_DIM || ih > AA_MAX_DIM {
+            return Err(cx.error(&format!(
+                "hw: postFX aa {aa} internal size {iw}x{ih} exceeds 8192"
+            )));
+        }
         cv.fx = fx;
         cv.hdr = cfg;
+        cv.finish = FinishCfg { aa, outline };
     }
     let out = cx.object();
     for (k, v) in [("vignette", fx[0]), ("brightness", fx[1]), ("contrast", fx[2]), ("saturation", fx[3])] {
@@ -4323,6 +5168,8 @@ fn post_fx_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) ->
     let _ = cx.set(out, "tonemap", tonemap_val);
     let _ = cx.set(out, "bloom", Val::num(bloom as f64));
     let _ = cx.set(out, "bloomThreshold", Val::num(threshold as f64));
+    let _ = cx.set(out, "aa", Val::num(aa as f64));
+    let _ = cx.set(out, "outline", Val::bool(outline.is_some()));
     Ok(out)
 }
 
@@ -4507,6 +5354,12 @@ fn ensure_hdr(gpu: &Gpu, cv: &mut Canvas, tex_bytes: &mut u64, want_bloom: bool)
         cv.bloom_bind = Some(hdr_bind(gpu, cv, false));
         cv.hdr_bind = Some(hdr_bind(gpu, cv, true));
     }
+    // S11: a finish frame may have created bloom_view without the legacy bind groups; when the
+    // canvas returns to the legacy HDR path, bind them once so the bloom pass has its group.
+    if want_bloom && cv.hdr_view.is_some() && cv.bloom_view.is_some() && cv.bloom_bind.is_none() {
+        cv.bloom_bind = Some(hdr_bind(gpu, cv, false));
+        cv.hdr_bind = Some(hdr_bind(gpu, cv, true));
+    }
     Ok(())
 }
 
@@ -4530,6 +5383,210 @@ fn hdr_bind(gpu: &Gpu, cv: &Canvas, bloom: bool) -> wgpu::BindGroup {
                     buffer: cv.hdr_ubuf.as_ref().unwrap(),
                     offset: 0,
                     size: wgpu::BufferSize::new(HDR_UNIFORM_BYTES),
+                }),
+            },
+        ],
+    })
+}
+
+/// S11: ensure the HDR sampler, 48-byte uniform and (only when want_bloom) the half-res bloom
+/// buffer for a finish frame. Unlike ensure_hdr the Rgba16Float scene target is never allocated:
+/// the scene already lives in the base (or SSAA-resolved base) texture and is sampled directly.
+fn ensure_hdr_finish(gpu: &Gpu, cv: &mut Canvas, tex_bytes: &mut u64, want_bloom: bool) -> Result<(), String> {
+    if cv.hdr_samp.is_none() {
+        let samp = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("hdr"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        cv.hdr_samp = Some(samp);
+    }
+    if cv.hdr_ubuf.is_none() {
+        let ubuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("hdr uniform"),
+            size: HDR_UNIFORM_BYTES,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        cv.hdr_ubuf = Some(ubuf);
+    }
+    if want_bloom && cv.bloom_view.is_none() {
+        let bw = cv.w.div_ceil(2).max(1);
+        let bh = cv.h.div_ceil(2).max(1);
+        let need = bw as u64 * bh as u64 * 8;
+        if *tex_bytes + need > TEXTURE_CAP_BYTES {
+            return Err(format!(
+                "texture_budget_exceeded: bloom buffer {bw}x{bh} needs {need} bytes, job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+                *tex_bytes
+            ));
+        }
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("bloom"),
+            size: wgpu::Extent3d { width: bw, height: bh, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        cv.bloom_tex = Some(tex);
+        cv.bloom_view = Some(view);
+        *tex_bytes += need;
+    }
+    Ok(())
+}
+
+/// S11 finish budget check + charge. Error format is the documented finish message.
+fn finish_charge(held: &mut u64, name: &str, w: u32, h: u32, need: u64) -> Result<(), String> {
+    if *held + need > TEXTURE_CAP_BYTES {
+        return Err(format!(
+            "texture_budget_exceeded: finish {name} {w}x{h} needs {need} bytes, job already holds {} bytes, cap is {TEXTURE_CAP_BYTES} bytes",
+            *held
+        ));
+    }
+    *held += need;
+    Ok(())
+}
+
+/// S11 finish transient texture: renderable + sampleable, one mip, one layer.
+fn make_transient(
+    device: &wgpu::Device,
+    label: &str,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    (tex, view)
+}
+
+fn resolve_ubuf(device: &wgpu::Device, queue: &wgpu::Queue, ss: u32) -> wgpu::Buffer {
+    let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("resolve uniform"),
+        size: RESOLVE_UNIFORM_BYTES,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bytes: Vec<u8> = [ss as f32, 0.0f32, 0.0, 0.0].iter().flat_map(|f| f.to_le_bytes()).collect();
+    queue.write_buffer(&ubuf, 0, &bytes);
+    ubuf
+}
+
+fn resolve_bind(gpu: &Gpu, src: &wgpu::TextureView, ubuf: &wgpu::Buffer) -> wgpu::BindGroup {
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("resolve"),
+        layout: &gpu.bgl_resolve,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: ubuf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(RESOLVE_UNIFORM_BYTES),
+                }),
+            },
+        ],
+    })
+}
+
+fn resolve_depth_bind(gpu: &Gpu, src: &wgpu::TextureView, ubuf: &wgpu::Buffer) -> wgpu::BindGroup {
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("depth resolve"),
+        layout: &gpu.bgl_dresolve,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(src) },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: ubuf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(RESOLVE_UNIFORM_BYTES),
+                }),
+            },
+        ],
+    })
+}
+
+fn outline_bind(gpu: &Gpu, color: &wgpu::TextureView, depth: &wgpu::TextureView, ubuf: &wgpu::Buffer) -> wgpu::BindGroup {
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("outline"),
+        layout: &gpu.bgl_outline,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(color) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(depth) },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: ubuf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(OUTLINE_UNIFORM_BYTES),
+                }),
+            },
+        ],
+    })
+}
+
+/// S11 HDR post bind group with an explicit scene/second view (finish frames sample base_view or
+/// bloom_view directly instead of cv.hdr_view).
+fn hdr_bind_finish(
+    gpu: &Gpu,
+    samp: &wgpu::Sampler,
+    scene: &wgpu::TextureView,
+    second: &wgpu::TextureView,
+    ubuf: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("hdr post finish"),
+        layout: &gpu.bgl_hdr,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(samp) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(second) },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: ubuf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(HDR_UNIFORM_BYTES),
+                }),
+            },
+        ],
+    })
+}
+
+/// S11 legacy FX bind group with an explicit scene view (finish frames sample base_view).
+fn fx_bind_finish(gpu: &Gpu, src: &wgpu::TextureView, ubuf: &wgpu::Buffer) -> wgpu::BindGroup {
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("fx finish"),
+        layout: &gpu.bgl_post,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Sampler(&gpu.finish_sampler) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(src) },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: ubuf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(FX_BYTES),
                 }),
             },
         ],
@@ -4789,10 +5846,11 @@ fn expected_center(
 fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, String> {
     let mut st = engine.state.lock().unwrap();
     let t = st.frame_no;
-    let State { canvases, meshes, cameras, light, textures, tex_bytes, shadow, shadow_logged, shadow_waived, pbr_cfg, .. } =
+    let State { canvases, meshes, cameras, light, textures, tex_bytes, shadow, shadow_logged, shadow_waived, pbr_cfg, clay_cfg, .. } =
         &mut *st;
     let light = *light;
     let pbr_cfg = pbr_cfg.clone();
+    let clay_cfg = *clay_cfg;
     let Some(cv) = canvases.get_mut(&id) else {
         return Err(format!("renderFramePng on unknown canvas {id}"));
     };
@@ -4807,13 +5865,18 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
     // The composite already applies the legacy grade, so the 8-bit fx tex/pass is skipped in HDR.
     let hdr = cv.hdr;
     let hdr_on = hdr.hdr();
-    if use_fx && !hdr_on {
+    let clay_active = clay_cfg.style_on();
+    let finish = cv.finish;
+    let finish_on = finish.on();
+    if use_fx && !hdr_on && !finish_on {
         ensure_fx(&engine.gpu, cv);
     }
     let bloom_on = hdr_on && hdr.bloom > 0.0;
     if hdr_on {
-        if let Err(e) = ensure_hdr(&engine.gpu, cv, tex_bytes, bloom_on) {
-            return Err(e);
+        if !finish_on {
+            if let Err(e) = ensure_hdr(&engine.gpu, cv, tex_bytes, bloom_on) {
+                return Err(e);
+            }
         }
         if cv.hdr_logged != Some(hdr) {
             engine.op_log.lock().unwrap().push(format!(
@@ -4833,13 +5896,106 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             cv.hdr_waived = true;
         }
     }
-    let target_view = if hdr_on {
-        cv.hdr_view.clone().unwrap()
-    } else if use_fx {
-        cv.fx_view.clone().unwrap()
+    // ---- S11 finish log + waivers (once per canvas) ----
+    if finish_on {
+        if cv.finish_logged != Some(finish) {
+            let (ow, ot, ocol) = match finish.outline {
+                Some(o) => (o.width, o.threshold, o.color),
+                None => (0u32, 0.0f32, [0.0f32; 3]),
+            };
+            engine.op_log.lock().unwrap().push(format!(
+                "FINISH11 aa={} outline={} width={} threshold={} color={},{},{}",
+                finish.aa,
+                if finish.outline.is_some() { "on" } else { "off" },
+                ow, ot, ocol[0], ocol[1], ocol[2]
+            ));
+            cv.finish_logged = Some(finish);
+        }
     } else {
-        cv.view.clone()
-    };
+        cv.finish_logged = None;
+    }
+    if clay_active && !cv.clay_waived {
+        engine.op_log.lock().unwrap().push(
+            "CLAY11_WAIVER clay/toon shading active; analytic pixel self-check waived; smoke_stage11 asserts the pixels"
+                .to_string(),
+        );
+        cv.clay_waived = true;
+    }
+    if finish_on && !cv.finish_waived {
+        engine.op_log.lock().unwrap().push(
+            "FINISH11_WAIVER finish passes active (aa or outline); analytic pixel self-check waived; smoke_stage11 asserts the pixels"
+                .to_string(),
+        );
+        cv.finish_waived = true;
+    }
+    let fmt = if hdr_on { HDR_FORMAT } else { wgpu::TextureFormat::Rgba8Unorm };
+    let bpp: u64 = if hdr_on { 8 } else { 4 };
+    let mut ss_tex: Option<(wgpu::Texture, u64)> = None;
+    let mut ss_depth: Option<(wgpu::Texture, u64)> = None;
+    let mut ss_view: Option<wgpu::TextureView> = None;
+    let mut ss_dview: Option<wgpu::TextureView> = None;
+    let mut base_tex: Option<(wgpu::Texture, u64)> = None;
+    let mut base_view: Option<wgpu::TextureView> = None;
+    let mut depth_lin_tex: Option<(wgpu::Texture, u64)> = None;
+    let mut depth_lin_view: Option<wgpu::TextureView> = None;
+    let mut graded_tex: Option<(wgpu::Texture, u64)> = None;
+    let mut graded_view: Option<wgpu::TextureView> = None;
+    let target_view;
+    let scene_depth_view;
+    if finish_on {
+        if finish.aa > 1 {
+            let wi = w * finish.aa;
+            let hi = h * finish.aa;
+            let cneed = wi as u64 * hi as u64 * bpp;
+            let dneed = wi as u64 * hi as u64 * 4;
+            let lneed = w as u64 * h as u64 * 4;
+            let mut held = *tex_bytes;
+            finish_charge(&mut held, "aa color", wi, hi, cneed)?;
+            finish_charge(&mut held, "aa depth", wi, hi, dneed)?;
+            if finish.outline.is_some() {
+                finish_charge(&mut held, "depth_lin", w, h, lneed)?;
+            }
+            let (ct, cvw) = make_transient(&engine.gpu.device, "aa color", wi, hi, fmt);
+            let (dt, dvw) = make_transient(&engine.gpu.device, "aa depth", wi, hi, DEPTH_FORMAT);
+            *tex_bytes = held;
+            ss_tex = Some((ct, cneed));
+            ss_depth = Some((dt, dneed));
+            ss_view = Some(cvw.clone());
+            ss_dview = Some(dvw.clone());
+            target_view = cvw;
+            scene_depth_view = dvw;
+            if finish.outline.is_some() {
+                let (lt, lvw) = make_transient(&engine.gpu.device, "depth_lin", w, h, wgpu::TextureFormat::R32Float);
+                depth_lin_tex = Some((lt, lneed));
+                depth_lin_view = Some(lvw);
+            }
+        } else {
+            // aa == 1 with outline: scene renders into base at output size, depth stays cv.depth
+            let cneed = w as u64 * h as u64 * bpp;
+            let lneed = w as u64 * h as u64 * 4;
+            let mut held = *tex_bytes;
+            finish_charge(&mut held, "base", w, h, cneed)?;
+            finish_charge(&mut held, "depth_lin", w, h, lneed)?;
+            let (bt, bvw) = make_transient(&engine.gpu.device, "base", w, h, fmt);
+            let (lt, lvw) = make_transient(&engine.gpu.device, "depth_lin", w, h, wgpu::TextureFormat::R32Float);
+            *tex_bytes = held;
+            base_tex = Some((bt, cneed));
+            base_view = Some(bvw.clone());
+            depth_lin_tex = Some((lt, lneed));
+            depth_lin_view = Some(lvw);
+            target_view = bvw;
+            scene_depth_view = cv.depth_view.clone();
+        }
+    } else {
+        target_view = if hdr_on {
+            cv.hdr_view.clone().unwrap()
+        } else if use_fx {
+            cv.fx_view.clone().unwrap()
+        } else {
+            cv.view.clone()
+        };
+        scene_depth_view = cv.depth_view.clone();
+    }
 
     // ---- 2D vertices (stage2 path) ----
     let mut vertices: Vec<u8> = Vec::new();
@@ -4914,14 +6070,24 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             cv.ubind = Some(engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("kit uniforms"),
                 layout: &engine.gpu.bgl3,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: cv.ubuf.as_ref().unwrap(),
-                        offset: 0,
-                        size: wgpu::BufferSize::new(UNIFORM_BYTES),
-                    }),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: cv.ubuf.as_ref().unwrap(),
+                            offset: 0,
+                            size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &engine.clay_ubuf,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(CLAY_BYTES),
+                        }),
+                    },
+                ],
             }));
         }
         let ubuf = cv.ubuf.as_ref().unwrap();
@@ -5103,14 +6269,24 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             cv.shadow_ubind = Some(engine.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("shadow uniforms"),
                 layout: &engine.gpu.bgl3,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: cv.shadow_ubuf.as_ref().unwrap(),
-                        offset: 0,
-                        size: wgpu::BufferSize::new(UNIFORM_BYTES),
-                    }),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: cv.shadow_ubuf.as_ref().unwrap(),
+                            offset: 0,
+                            size: wgpu::BufferSize::new(UNIFORM_BYTES),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &engine.clay_ubuf,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(CLAY_BYTES),
+                        }),
+                    },
+                ],
             }));
         }
         let subuf = cv.shadow_ubuf.as_ref().unwrap();
@@ -5132,6 +6308,11 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             }
             engine.gpu.queue.write_buffer(subuf, i as u64 * slot, &bytes);
         }
+    }
+    // ---- S11: per-frame clay/toon uniform (32 bytes, group 0 binding 1) ----
+    {
+        let bytes: Vec<u8> = clay_cfg.uniform().iter().flat_map(|f| f.to_le_bytes()).collect();
+        engine.gpu.queue.write_buffer(&engine.clay_ubuf, 0, &bytes);
     }
     let mut encoder = engine.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
     // ---- S5-C: the depth-only light pass, same encoder, before the colour pass. Every draw of the
@@ -5204,7 +6385,7 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &cv.depth_view,
+                view: &scene_depth_view,
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
@@ -5386,7 +6567,233 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
             }
         }
     }
-    if hdr_on {
+    if finish_on {
+        // ---- S11 finish: submit #1 ends with the optional depth resolve; ss_depth is freed
+        // right after so the color resolve allocation fits the texture budget. ----
+        if finish.outline.is_some() {
+            let src_view: &wgpu::TextureView = if finish.aa > 1 {
+                ss_dview.as_ref().unwrap()
+            } else {
+                &cv.depth_view
+            };
+            let dview = depth_lin_view.as_ref().unwrap();
+            let ubuf = resolve_ubuf(&engine.gpu.device, &engine.gpu.queue, finish.aa);
+            let bind = resolve_depth_bind(&engine.gpu, src_view, &ubuf);
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("depth resolve"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: dview,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&engine.gpu.pipeline_resolve_depth);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        engine.gpu.queue.submit(Some(encoder.finish()));
+        if let Some((tex, need)) = ss_depth.take() {
+            tex.destroy();
+            *tex_bytes -= need;
+        }
+        // ---- submit #2: SSAA color box resolve into base; ss_tex is freed right after ----
+        if finish.aa > 1 {
+            let cneed = w as u64 * h as u64 * bpp;
+            finish_charge(tex_bytes, "base", w, h, cneed)?;
+            let (bt, bvw) = make_transient(&engine.gpu.device, "base", w, h, fmt);
+            {
+                let src_view = ss_view.as_ref().unwrap();
+                let ubuf = resolve_ubuf(&engine.gpu.device, &engine.gpu.queue, finish.aa);
+                let bind = resolve_bind(&engine.gpu, src_view, &ubuf);
+                let mut e2 = engine.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("resolve color"),
+                });
+                {
+                    let mut pass = e2.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("resolve color"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &bvw,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    pass.set_pipeline(if hdr_on { &engine.gpu.pipeline_resolve_hdr } else { &engine.gpu.pipeline_resolve_unorm });
+                    pass.set_bind_group(0, &bind, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                engine.gpu.queue.submit(Some(e2.finish()));
+            }
+            base_tex = Some((bt, cneed));
+            base_view = Some(bvw);
+            if let Some((tex, need)) = ss_tex.take() {
+                tex.destroy();
+                *tex_bytes -= need;
+            }
+            ss_view = None;
+        }
+        // ---- submit #3: post / outline into cv.view, followed by the shared readback copy ----
+        encoder = engine.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("finish") });
+        let base_v = base_view.clone().unwrap();
+        let oc = finish.outline;
+        let post_active = hdr_on || use_fx;
+        if oc.is_some() && post_active {
+            let need = w as u64 * h as u64 * 4;
+            finish_charge(tex_bytes, "graded", w, h, need)?;
+            let (gt, gv) = make_transient(&engine.gpu.device, "graded", w, h, wgpu::TextureFormat::Rgba8Unorm);
+            graded_tex = Some((gt, need));
+            graded_view = Some(gv);
+        }
+        let post_target = if oc.is_some() && post_active { graded_view.as_ref().unwrap().clone() } else { cv.view.clone() };
+        if hdr_on {
+            ensure_hdr_finish(&engine.gpu, cv, tex_bytes, bloom_on)?;
+            let (bw, bh) = match (bloom_on, cv.bloom_tex.as_ref()) {
+                (true, Some(t)) => (t.width() as f32, t.height() as f32),
+                _ => (1.0, 1.0),
+            };
+            let mut bytes = Vec::with_capacity(HDR_UNIFORM_BYTES as usize);
+            for f in [hdr.exposure, hdr.bloom, hdr.threshold, hdr.tonemap.code()].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            for f in fx.iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            for f in [1.0 / bw, 1.0 / bh, 0.0, 0.0].iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            let hubuf = cv.hdr_ubuf.as_ref().unwrap();
+            engine.gpu.queue.write_buffer(hubuf, 0, &bytes);
+            let samp = cv.hdr_samp.as_ref().unwrap();
+            if bloom_on {
+                let bview = cv.bloom_view.as_ref().unwrap();
+                let bind = hdr_bind_finish(&engine.gpu, samp, &base_v, &base_v, hubuf);
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("bloom h"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: bview,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&engine.gpu.pipeline_bloom);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            let second = if bloom_on { cv.bloom_view.as_ref().unwrap() } else { &base_v };
+            let bind = hdr_bind_finish(&engine.gpu, samp, &base_v, second, hubuf);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("postfx hdr"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &post_target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&engine.gpu.pipeline_post_hdr);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.draw(0..3, 0..1);
+        } else if use_fx {
+            ensure_fx(&engine.gpu, cv);
+            let mut bytes = Vec::with_capacity(FX_BYTES as usize);
+            for f in fx.iter() {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            let fubuf = cv.fx_ubuf.as_ref().unwrap();
+            engine.gpu.queue.write_buffer(fubuf, 0, &bytes);
+            let bind = fx_bind_finish(&engine.gpu, &base_v, fubuf);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("postfx"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &post_target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&engine.gpu.pipeline_post);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.draw(0..3, 0..1);
+        } else if oc.is_none() {
+            let ubuf = resolve_ubuf(&engine.gpu.device, &engine.gpu.queue, 1);
+            let bind = resolve_bind(&engine.gpu, &base_v, &ubuf);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("copy base"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &cv.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&engine.gpu.pipeline_resolve_unorm);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        if let Some(o) = oc {
+            let color_src = if post_active { graded_view.as_ref().unwrap() } else { &base_v };
+            let (near, far) = draws
+                .iter()
+                .find_map(|d| cameras.get(&d.camera))
+                .map(|c| (c.near, c.far))
+                .unwrap_or((0.1, 200.0));
+            let ubuf = engine.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("outline uniform"),
+                size: OUTLINE_UNIFORM_BYTES,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let data = [o.width as f32, o.threshold, near, far, o.color[0], o.color[1], o.color[2], 0.0];
+            let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_le_bytes()).collect();
+            engine.gpu.queue.write_buffer(&ubuf, 0, &bytes);
+            let bind = outline_bind(&engine.gpu, color_src, depth_lin_view.as_ref().unwrap(), &ubuf);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("outline"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &cv.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&engine.gpu.pipeline_outline);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+    if hdr_on && !finish_on {
         // HU: [exposure, bloom, threshold, tonemap] / the legacy grade / the bloom texel step
         let (bw, bh) = match (bloom_on, cv.bloom_tex.as_ref()) {
             (true, Some(t)) => (t.width() as f32, t.height() as f32),
@@ -5449,7 +6856,7 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
         pass.set_bind_group(0, bind, &[]);
         pass.draw(0..3, 0..1);
     }
-    if use_fx && !hdr_on {
+    if use_fx && !hdr_on && !finish_on {
         let mut bytes = Vec::with_capacity(FX_BYTES as usize);
         for f in fx.iter() {
             bytes.extend_from_slice(&f.to_le_bytes());
@@ -5509,6 +6916,14 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
         }
     }
     cv.readback.unmap();
+
+    // ---- S11: transient finish textures live until the readback is complete ----
+    for slot in [&mut ss_tex, &mut ss_depth, &mut base_tex, &mut depth_lin_tex, &mut graded_tex] {
+        if let Some((tex, need)) = slot.take() {
+            tex.destroy();
+            *tex_bytes -= need;
+        }
+    }
 
     // ---- pixel self-check: background corner + centre surface ----
     let clear = cv.clear;
@@ -5578,7 +6993,7 @@ fn do_render(engine: &Engine, id: u32, pattern: &str) -> Result<FrameReport, Str
     };
     // bloom has no analytic mirror (each pixel sums neighbouring texels), so those frames are an
     // explicit waiver: ok=true with centre/corner left as reference values for the smoke to check.
-    let ok = bloom_on || (corner_ok && center_ok);
+    let ok = bloom_on || clay_active || finish_on || (corner_ok && center_ok);
 
     let path = engine.out_dir.join(frame_name(pattern, t));
     let path_str = path.to_string_lossy().into_owned();
@@ -5623,7 +7038,7 @@ fn frame_name(pattern: &str, t: u32) -> String {
     }
 }
 
-fn encode_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<u64, String> {
+pub(crate) fn encode_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<u64, String> {
     let file = std::fs::File::create(path).map_err(|e| format!("create {}: {e}", path.display()))?;
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     encoder.set_color(png::ColorType::Rgba);
@@ -6283,17 +7698,171 @@ fn gltf_pose_op<'a>(cx: &mut HostCtx<'a>, args: Args<'a>, engine: &Arc<Engine>) 
     if let Err(m) = apply_gltf_deform(&engine.gpu, &asset.scene, &asset.mesh_ids, &insts, meshes) {
         return Err(cx.error(&m));
     }
+    let arr = gltf_insts_val(cx, &asset.scene, &asset.mesh_ids, &asset.tex_ids, &insts, "gltfPose")?;
+    drop(st);
+    Ok(arr)
+}
+
+fn gltf_insts_val<'a>(
+    cx: &mut HostCtx<'a>,
+    scene: &crate::glb::Scene,
+    mesh_ids: &[u32],
+    tex_ids: &[u32],
+    insts: &[crate::glb::Inst],
+    op_name: &str,
+) -> Result<Val<'a>, Val<'a>> {
     let mut nodes: Vec<Val<'a>> = Vec::with_capacity(insts.len());
     for inst in insts.iter() {
-        let mesh = match asset.mesh_ids.get(inst.prim) {
+        let mesh = match mesh_ids.get(inst.prim) {
             Some(m) => *m,
-            None => return Err(cx.error(&format!("hw: gltfPose primitive {} has no mesh", inst.prim))),
+            None => {
+                return Err(cx.error(&format!("hw: {op_name} primitive {} has no mesh", inst.prim)))
+            }
         };
-        let color = asset.scene.prims[inst.prim].color;
-        let texture = asset.tex_ids.get(inst.prim).copied().unwrap_or(0);
+        let color = match scene.prims.get(inst.prim) {
+            Some(p) => p.color,
+            None => return Err(cx.error(&format!("hw: {op_name} primitive {} is out of range", inst.prim))),
+        };
+        let texture = tex_ids.get(inst.prim).copied().unwrap_or(0);
         nodes.push(glb_node_val(cx, inst, mesh, color, texture, true));
     }
-    let arr = cx.array(&nodes);
+    Ok(cx.array(&nodes))
+}
+
+/// __hw.gltfPoseBlend(handle, clips): blend 1..=8 animation clips into one pose and return node
+/// descriptors using the same shape as gltfPose. CPU deform is applied once for the blended pose.
+fn gltf_pose_blend_op<'a>(
+    cx: &mut HostCtx<'a>,
+    args: Args<'a>,
+    engine: &Arc<Engine>,
+) -> Result<Val<'a>, Val<'a>> {
+    let handle_f = match args.get(0).as_f64() {
+        Some(n) if n.is_finite() && n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => n,
+        _ => {
+            return Err(cx.error(
+                "hw: gltfPoseBlend handle must be a positive integer from hw.kit.gltf",
+            ))
+        }
+    };
+    let handle = handle_f as u32;
+    let clips_v = args.get(1);
+    let n_clips = match cx.array_len(clips_v) {
+        Some(n) if (1..=8).contains(&n) => n as usize,
+        Some(n) => {
+            return Err(cx.error(&format!("hw: gltfPoseBlend needs 1..=8 clips (got {n})")))
+        }
+        None => {
+            return Err(cx.error(
+                "hw: gltfPoseBlend clips must be an array of {animation, time, weight} objects",
+            ))
+        }
+    };
+
+    let mut st = engine.state.lock().unwrap();
+    let State { gltf_assets, meshes, .. } = &mut *st;
+    let Some(asset) = gltf_assets.get(&handle) else {
+        return Err(cx.error(&format!(
+            "hw: gltfPoseBlend unknown handle {handle} (only files with animations have a pose handle)"
+        )));
+    };
+    if !asset.scene.is_animated() {
+        return Err(cx.error(
+            "hw: gltfPoseBlend requires an animated glb (static files have no animations)",
+        ));
+    }
+    let mut clips: Vec<crate::glb::ClipRef> = Vec::with_capacity(n_clips);
+    for i in 0..n_clips {
+        let item = match cx.get_index(clips_v, i as u32) {
+            Ok(v) => v,
+            Err(_) => return Err(cx.error(&format!("hw: gltfPoseBlend clip {i} is not readable"))),
+        };
+        if cx.type_of(item) != "object" {
+            return Err(cx.error(&format!(
+                "hw: gltfPoseBlend clip {i} must be an object {{animation, time, weight}}"
+            )));
+        }
+        let av = cx.get(item, "animation").unwrap_or(Val::undefined());
+        let anim_kind = cx.type_of(av);
+        let anim_index_num = if anim_kind == "number" {
+            match av.as_f64() {
+                Some(n) if n.is_finite() && n >= 0.0 && n.fract() == 0.0 => Some(n as usize),
+                _ => {
+                    return Err(cx.error(&format!(
+                        "hw: gltfPoseBlend clip {i} animation index must be a non-negative integer"
+                    )))
+                }
+            }
+        } else if anim_kind == "string" {
+            None
+        } else if anim_kind == "undefined" || anim_kind == "null" {
+            Some(0)
+        } else {
+            return Err(cx.error(&format!(
+                "hw: gltfPoseBlend clip {i} animation must be an index, a name string, or omitted"
+            )));
+        };
+        let anim_name = if anim_kind == "string" {
+            Some(cx.text(av).unwrap_or_default().to_string())
+        } else {
+            None
+        };
+        let anim_idx = match anim_index_num {
+            Some(idx) => {
+                if idx >= asset.scene.animations.len() {
+                    return Err(cx.error(&format!(
+                        "hw: gltfPoseBlend animation index {idx} is out of range ({} animation(s))",
+                        asset.scene.animations.len()
+                    )));
+                }
+                idx
+            }
+            None => {
+                let name = anim_name.unwrap_or_default();
+                match asset.scene.animations.iter().position(|a| a.name == name) {
+                    Some(idx) => idx,
+                    None => {
+                        return Err(cx.error(&format!(
+                            "hw: gltfPoseBlend unknown animation name \"{name}\""
+                        )))
+                    }
+                }
+            }
+        };
+        let tv = cx.get(item, "time").unwrap_or(Val::undefined());
+        let time = match tv.as_f64() {
+            Some(n) if n.is_finite() => n as f32,
+            _ => {
+                return Err(cx.error(&format!(
+                    "hw: gltfPoseBlend clip {i} time must be a finite number (seconds)"
+                )))
+            }
+        };
+        let wv = cx.get(item, "weight").unwrap_or(Val::undefined());
+        let weight = match wv.as_f64() {
+            Some(n) if n.is_finite() && n >= 0.0 => n as f32,
+            _ => {
+                return Err(cx.error(&format!(
+                    "hw: gltfPoseBlend clip {i} weight must be a finite number >= 0"
+                )))
+            }
+        };
+        clips.push(crate::glb::ClipRef { anim: anim_idx, time, weight });
+    }
+    let insts = match asset.scene.pose_blend(&clips) {
+        Ok(v) => v,
+        Err(m) => return Err(cx.error(&format!("hw: {m}"))),
+    };
+    if let Err(m) = apply_gltf_deform(&engine.gpu, &asset.scene, &asset.mesh_ids, &insts, meshes) {
+        return Err(cx.error(&m));
+    }
+    let arr = gltf_insts_val(
+        cx,
+        &asset.scene,
+        &asset.mesh_ids,
+        &asset.tex_ids,
+        &insts,
+        "gltfPoseBlend",
+    )?;
     drop(st);
     Ok(arr)
 }
@@ -6378,7 +7947,130 @@ pub fn probe_mp4(mp4: &str) -> Result<(u64, String), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::blend_sort_order;
+    use super::{blend_sort_order, ClayCfg, FinishCfg, MatCfg, OutlineCfg, ToonCfg};
+
+    /// CPU mirror of clay_toon (WGSL §2.1): s = max(softness, 0.0001), t = clamp(x,0,1)*bands,
+    /// smoothstep((0.5-s)..(0.5+s), frac(t)).
+    fn clay_toon_cpu(x: f32, bands: f32, softness: f32) -> f32 {
+        let s = softness.max(0.0001);
+        let q = x.clamp(0.0, 1.0);
+        let t = q * bands;
+        let f = t.floor();
+        let fr = t - f;
+        let lo = 0.5 - s;
+        let hi = 0.5 + s;
+        let raw = ((fr - lo) / (hi - lo)).clamp(0.0, 1.0);
+        let ss = raw * raw * (3.0 - 2.0 * raw);
+        (f + ss) / bands
+    }
+
+    fn clay_hash_cpu(i: [i32; 3]) -> u32 {
+        let mut h = (i[0] as u32).wrapping_mul(374761393);
+        h = (h.wrapping_add((i[1] as u32).wrapping_mul(668265263))) ^ (h >> 13);
+        h = (h.wrapping_mul(1274126177)) ^ (h >> 16);
+        h = h.wrapping_add((i[2] as u32).wrapping_mul(2147483647));
+        h = (h ^ (h >> 15)).wrapping_mul(2246822519);
+        h = h ^ (h >> 13);
+        h
+    }
+
+    fn clay_hashf_cpu(i: [i32; 3]) -> f32 {
+        (clay_hash_cpu(i) >> 8) as f32 / 16777215.0
+    }
+
+    fn clay_noise_cpu(p: [f32; 3]) -> f32 {
+        let fl = [p[0].floor(), p[1].floor(), p[2].floor()];
+        let f = [p[0] - fl[0], p[1] - fl[1], p[2] - fl[2]];
+        let i = [fl[0] as i32, fl[1] as i32, fl[2] as i32];
+        let u = [f[0] * f[0] * (3.0 - 2.0 * f[0]), f[1] * f[1] * (3.0 - 2.0 * f[1]), f[2] * f[2] * (3.0 - 2.0 * f[2])];
+        let c = |dx: i32, dy: i32, dz: i32| clay_hashf_cpu([i[0] + dx, i[1] + dy, i[2] + dz]);
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let x00 = mix(c(0, 0, 0), c(1, 0, 0), u[0]);
+        let x10 = mix(c(0, 1, 0), c(1, 1, 0), u[0]);
+        let x01 = mix(c(0, 0, 1), c(1, 0, 1), u[0]);
+        let x11 = mix(c(0, 1, 1), c(1, 1, 1), u[0]);
+        let y0 = mix(x00, x10, u[1]);
+        let y1 = mix(x01, x11, u[1]);
+        mix(y0, y1, u[2])
+    }
+
+    #[test]
+    fn clay_toon_levels_and_boundaries() {
+        let (bands, soft) = (3.0f32, 0.05f32);
+        assert!((clay_toon_cpu(0.05, bands, soft) - 0.0).abs() < 1e-6);
+        assert!((clay_toon_cpu(0.40, bands, soft) - 1.0 / 3.0).abs() < 1e-6);
+        assert!((clay_toon_cpu(0.75, bands, soft) - 2.0 / 3.0).abs() < 1e-6);
+        assert!((clay_toon_cpu(0.99, bands, soft) - 1.0).abs() < 1e-6);
+        // band midpoints (t = k + 0.5): smoothstep is exactly 0.5
+        assert!((clay_toon_cpu(1.0 / 6.0, bands, soft) - 0.5 / 3.0).abs() < 1e-5);
+        assert!((clay_toon_cpu(0.5, bands, soft) - 1.5 / 3.0).abs() < 1e-5);
+        assert!((clay_toon_cpu(5.0 / 6.0, bands, soft) - 2.5 / 3.0).abs() < 1e-5);
+        // clamping outside 0..=1
+        assert!((clay_toon_cpu(-1.0, bands, soft) - 0.0).abs() < 1e-6);
+        assert!((clay_toon_cpu(2.0, bands, soft) - 1.0).abs() < 1e-6);
+        // wider softness spreads the transition (value at t=0.3 moves above the hard level 0)
+        let narrow = clay_toon_cpu(0.1, bands, 0.05);
+        let wide = clay_toon_cpu(0.1, bands, 0.5);
+        assert!(narrow.abs() < 1e-6);
+        assert!(wide > 0.05 && wide < 0.1);
+    }
+
+    #[test]
+    fn clay_hash_noise_deterministic_and_bounded() {
+        assert_eq!(clay_hash_cpu([1, 2, 3]), clay_hash_cpu([1, 2, 3]));
+        assert_ne!(clay_hash_cpu([1, 2, 3]), clay_hash_cpu([3, 2, 1]));
+        for i in -3..=3 {
+            for j in -3..=3 {
+                let h = clay_hashf_cpu([i, j, -i]);
+                assert!((0.0..=1.0).contains(&h), "hashf out of range: {h}");
+            }
+        }
+        let pts = [
+            [0.0f32, 0.0, 0.0],
+            [0.25, 0.5, 0.75],
+            [-1.3, 2.7, 0.1],
+            [4.95, -0.2, 3.33],
+            [12.1, 7.7, -9.9],
+        ];
+        for p in pts {
+            let a = clay_noise_cpu(p);
+            let b = clay_noise_cpu(p);
+            assert_eq!(a, b, "noise must be deterministic at {p:?}");
+            assert!((0.0..=1.0).contains(&a), "noise out of range at {p:?}: {a}");
+        }
+        // varies across lattice cells
+        assert_ne!(clay_noise_cpu([0.25, 0.5, 0.75]), clay_noise_cpu([2.25, 0.5, 0.75]));
+    }
+
+    #[test]
+    fn finish_and_outline_defaults_and_on() {
+        let oc = OutlineCfg::default();
+        assert_eq!(oc.width, 2);
+        assert_eq!(oc.color, [0.08f32, 0.07, 0.10]);
+        assert_eq!(oc.threshold, 0.08);
+        let fc = FinishCfg::default();
+        assert_eq!(fc.aa, 1);
+        assert_eq!(fc.outline, None);
+        assert!(!fc.on());
+        assert!(FinishCfg { aa: 2, outline: None }.on());
+        assert!(FinishCfg { aa: 1, outline: Some(oc) }.on());
+        assert!(FinishCfg { aa: 4, outline: None }.on());
+        assert!(!FinishCfg { aa: 1, outline: None }.on());
+    }
+
+    #[test]
+    fn clay_cfg_defaults_and_uniform() {
+        let d = ClayCfg::default();
+        assert!(!d.toon.on && !d.clay.on);
+        assert_eq!(d.toon, ToonCfg { on: false, bands: 3.0, softness: 0.12 });
+        assert_eq!(d.clay, MatCfg { on: false, grain: 0.25, grain_scale: 9.0, wrap: 0.35, rim: 0.15 });
+        assert_eq!(d.uniform(), [0.0, 0.0, 3.0, 0.12, 0.0, 0.0, 9.0, 0.0]);
+        let toon_only = ClayCfg { toon: ToonCfg { on: true, bands: 4.0, softness: 0.05 }, ..d };
+        assert!(toon_only.style_on());
+        assert_eq!(toon_only.uniform(), [1.0, 1.0, 4.0, 0.05, 0.0, 0.0, 9.0, 0.0]);
+        let clay_on = ClayCfg { clay: MatCfg { on: true, grain: 0.3, grain_scale: 9.0, wrap: 0.5, rim: 0.2 }, ..d };
+        assert_eq!(clay_on.uniform(), [1.0, 0.0, 3.0, 0.12, 0.5, 0.3, 9.0, 0.2]);
+    }
 
     #[test]
     fn blend_sort_empty_and_single() {
