@@ -1,4 +1,4 @@
-// The seven deterministic contracts of design §9, expressed as plain functions so the tear suite
+// The eight deterministic contracts of design §9 (h script added 2026-12-16), as plain functions so the tear suite
 // (contract/*.tear.ts) and the node driver (run.mjs) exercise exactly the same code.
 import fs from "node:fs";
 import path from "node:path";
@@ -300,4 +300,138 @@ export async function concurrency() {
   }
 }
 
-export const CONTRACTS = { determinism, warmCold, ordering, params, cancel, snapshot, concurrency };
+/** Design §9 (h), script: PsychoScript 0.10 line:column diagnostics, script_timeout_ms limits,
+ *  erasable TypeScript, and snapshot field preservation across load_session. */
+export async function script() {
+  const d = await new Daemon("script").start();
+  const waitTerminal = async (jobId, timeoutMs = 60000) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const job = (await d.call({ op: "status", job_id: jobId })).job;
+      if (["done", "failed", "canceled"].includes(job.status)) return job;
+      if (Date.now() > deadline) throw new Error("script contract timeout waiting for " + jobId);
+      await d.sleep(10);
+    }
+  };
+  try {
+    const errs = [];
+    const detail = {};
+    const TS_SCRIPT = SCRIPT.replace("const W = params.width;", "const W: number = params.width;")
+      .replace("const H = params.height;", "const H: number = params.height;");
+
+    // 1. script_timeout_ms=150 infinite loop -> failed TimeoutExceeded; daemon still renders next job
+    const csTimeout = await d.call({
+      op: "create_session",
+      script: "while (true) {}",
+      seed: 1,
+      params: { ...SMALL, frames: 1, script_timeout_ms: 150 },
+    });
+    if (!csTimeout.ok) throw new Error("create_session timeout scene: " + JSON.stringify(csTimeout));
+    const subTimeout = await d.call({ op: "submit", session_id: csTimeout.session_id, params: csTimeout.params });
+    if (!subTimeout.ok) throw new Error("submit timeout scene: " + JSON.stringify(subTimeout));
+    const timeoutJob = await waitTerminal(subTimeout.job_id);
+    const timeoutErr = timeoutJob.error || "";
+    detail.timeout = { status: timeoutJob.status, error: timeoutErr };
+    if (timeoutJob.status !== "failed") errs.push("timeout script status " + timeoutJob.status + " (expected failed)");
+    if (!/TimeoutExceeded/.test(timeoutErr)) errs.push("timeout error missing TimeoutExceeded: " + timeoutErr);
+    if (!/150/.test(timeoutErr)) errs.push("timeout error missing 150ms: " + timeoutErr);
+    const alive = await d.render({ script: SCRIPT, seed: 20261216, params: SMALL });
+    detail.alive = { status: alive.status, frames: alive.frames.length };
+    if (!alive.ok || alive.frames.length !== SMALL.frames) errs.push("daemon did not survive timeout script: " + alive.status);
+
+    // 2. runtime error (user line 2 throw) keeps 2: + message; parse error keeps 1: + ParseError
+    const runtime = await d.render({
+      script: 'const a = 1;\nthrow new Error("tear runtime boom");\n',
+      seed: 1,
+      params: { ...SMALL, frames: 1 },
+    });
+    const runtimeErr = runtime.jobJson?.error || "";
+    detail.runtime_error = { status: runtime.status, error: runtimeErr };
+    if (runtime.status !== "failed") errs.push("runtime error status " + runtime.status + " (expected failed)");
+    if (!runtimeErr.includes("2:")) errs.push("runtime error missing 2: " + runtimeErr);
+    if (!runtimeErr.includes("tear runtime boom")) errs.push("runtime error missing message: " + runtimeErr);
+    const parse = await d.render({
+      script: "const = ;\n",
+      seed: 1,
+      params: { ...SMALL, frames: 1 },
+    });
+    const parseErr = parse.jobJson?.error || "";
+    detail.parse_error = { status: parse.status, error: parseErr };
+    if (parse.status !== "failed") errs.push("parse error status " + parse.status + " (expected failed)");
+    if (!parseErr.includes("1:")) errs.push("parse error missing 1: " + parseErr);
+    if (!parseErr.includes("ParseError")) errs.push("parse error missing ParseError: " + parseErr);
+
+    // 3. erasable TypeScript scene renders
+    const csTs = await d.call({
+      op: "create_session",
+      script: TS_SCRIPT,
+      seed: 7,
+      typescript: true,
+      params: { ...SMALL, frames: 2 },
+    });
+    if (!csTs.ok) throw new Error("create_session typescript scene: " + JSON.stringify(csTs));
+    const subTs = await d.call({ op: "submit", session_id: csTs.session_id, params: csTs.params });
+    if (!subTs.ok) throw new Error("submit typescript scene: " + JSON.stringify(subTs));
+    const tsJob = await waitTerminal(subTs.job_id);
+    const tsFrames = frameMd5s(d.artifacts(subTs.job_id));
+    detail.typescript = { status: tsJob.status, frames: tsFrames.length, pages: tsFrames.map((f) => f.frame) };
+    if (tsJob.status !== "done") errs.push("typescript scene status " + tsJob.status + " error=" + tsJob.error);
+    if (tsFrames.length !== 2) errs.push("typescript scene frame count " + tsFrames.length + " (expected 2)");
+
+    // 4. typescript + script_timeout_ms preserved in the session file; load_session + submit works
+    const csSnap = await d.call({
+      op: "create_session",
+      script: TS_SCRIPT,
+      seed: 9,
+      typescript: true,
+      params: { ...SMALL, frames: 2, script_timeout_ms: 5000 },
+    });
+    if (!csSnap.ok) throw new Error("create_session snapshot scene: " + JSON.stringify(csSnap));
+    const snapFile = d.sessionFile(csSnap.session_id);
+    const snap = JSON.parse(fs.readFileSync(snapFile, "utf8"));
+    detail.snapshot = {
+      file: snapFile,
+      typescript: snap.typescript,
+      script_timeout_ms: snap.params?.script_timeout_ms,
+    };
+    if (snap.typescript !== true) errs.push("session file typescript=" + JSON.stringify(snap.typescript) + " (expected true)");
+    if (snap.params?.script_timeout_ms !== 5000) errs.push("session file script_timeout_ms=" + JSON.stringify(snap.params?.script_timeout_ms) + " (expected 5000)");
+    const loaded = await d.call({ op: "load_session", file: snapFile });
+    if (!loaded.ok) errs.push("load_session failed: " + JSON.stringify(loaded));
+    const loadedId = loaded.session;
+    const loadedFile = loadedId ? JSON.parse(fs.readFileSync(d.sessionFile(loadedId), "utf8")) : null;
+    detail.loaded = {
+      session: loadedId ?? null,
+      typescript: loadedFile?.typescript,
+      script_timeout_ms: loadedFile?.params?.script_timeout_ms,
+    };
+    if (loadedFile?.typescript !== true) errs.push("loaded session typescript=" + JSON.stringify(loadedFile?.typescript) + " (expected true)");
+    if (loadedFile?.params?.script_timeout_ms !== 5000) errs.push("loaded session script_timeout_ms=" + JSON.stringify(loadedFile?.params?.script_timeout_ms) + " (expected 5000)");
+    const subLoaded = loadedId ? await d.call({ op: "submit", session_id: loadedId, params: { ...snap.params } }) : { ok: false };
+    if (!subLoaded.ok) errs.push("submit after load_session failed: " + JSON.stringify(subLoaded));
+    let loadedJob = null;
+    if (subLoaded.ok) {
+      loadedJob = await waitTerminal(subLoaded.job_id);
+      const reFrames = frameMd5s(d.artifacts(subLoaded.job_id));
+      detail.resubmit = { status: loadedJob.status, frames: reFrames.length };
+      if (loadedJob.status !== "done") errs.push("loaded session resubmit status " + loadedJob.status + " error=" + loadedJob.error);
+      if (reFrames.length !== 2) errs.push("loaded session frame count " + reFrames.length + " (expected 2)");
+    }
+
+    // 5. script_timeout_ms=0 -> bad_params
+    const bad = await d.call({
+      op: "create_session",
+      script: SCRIPT,
+      seed: 1,
+      params: { ...SMALL, frames: 1, script_timeout_ms: 0 },
+    });
+    detail.bad_params = { ok: bad.ok, error: bad.error, detail: bad.detail };
+    if (bad.ok || bad.error !== "bad_params") errs.push("script_timeout_ms=0 not rejected with bad_params (ok=" + bad.ok + " error=" + bad.error + ")");
+
+    return { name: "script", ok: errs.length === 0, errs, detail };
+  } finally {
+    await d.cleanup();
+  }
+}
+
+export const CONTRACTS = { determinism, warmCold, ordering, params, cancel, snapshot, concurrency, script };

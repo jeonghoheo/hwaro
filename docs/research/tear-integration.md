@@ -6,6 +6,7 @@
 - 선행 조사(무수정, 인용만): `docs/research/tear/00-facts.md` `01-engine.md` `02-smoke.md` `03-fit.md` `04-risk.md` `05-opencode.md` `06-plan.md` — 2026-12-10, 우리 실측 포함.
 - 안D 설계 정본: `docs/design/webgpu-daemon-design.md` (2026-12-13, 이 저장소).
 - 이 문서의 역할: 12-10 판정을 **뒤집지 않고 기준만 옮긴다**. 새 조사는 "안D 데몬이 그 기준을 처음으로 충족하는가" + baku의 실사용 패턴 + 통합 설계.
+- **2026-12-16 갱신**: 계약 스위트가 8종이 되었다(`TEAR CONTRACT OK (8)` — `contract/script.tear.ts` + `lib/contracts.mjs` `script()`, PsychoScript 0.10 `line:column`·`script_timeout_ms` `TimeoutExceeded`+데몬 생존·erasable TypeScript·스냅샷 `typescript`/`script_timeout_ms` 보존·`script_timeout_ms=0` `bad_params`). node 경로(`bash tear/run.sh --node`)와 tear CLI 경로(`bash tear/run.sh`, @anomaly/tear 0.3.0 npm 설치 후) 모두 실측 검증: 6/6 test files, 8 contracts, CLI 3616ms, `TEAR CONTRACT OK (8)`. 상세는 `docs/design/webgpu-daemon-design.md` §9와 `docs/research/tear/07-contract-suite.md`.
 
 인용 규약: **모든 사실에 file:line** — `tear file:<경로>:<행>` = tear 커밋 클론, `baku file:<경로>:<행>` = baku 커밋 클론, `이 저장소 file:<경로>:<행>` = agent-chat.
 

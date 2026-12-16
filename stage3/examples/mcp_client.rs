@@ -1,5 +1,5 @@
 // Stage 2 MCP client example — spawns `hwarod mcp` and drives the stdio JSON-RPC surface.
-// Scope: stage2 only.
+// Stage 2 + agent-loop MCP surface (6 tools, incl. hwaro_wait).
 //
 //   mcp_client [<hwarod path>]        # HWARO_ROOT, HWARO_SCRIPT, HWARO_MCP_FRAMES, HWARO_MCP_SEED
 //
@@ -190,6 +190,7 @@ fn main() {
                 "hwaro_result",
                 "hwaro_snapshot",
                 "hwaro_cancel",
+                "hwaro_wait",
             ];
             let all = want.iter().all(|w| tools.iter().any(|t| t == w));
             let schemas = res
@@ -198,7 +199,7 @@ fn main() {
                 .map(|l| l.iter().all(|t| t.get("inputSchema").and_then(|s| s.get("type")).and_then(|v| v.as_str()) == Some("object")))
                 .unwrap_or(false);
             ok(
-                tools.len() == 5 && all && schemas,
+                tools.len() == 6 && all && schemas,
                 "tools/list",
                 format!("count={} tools={} inputSchema=object wall_ms={}", tools.len(), tools.join(","), t.elapsed().as_millis()),
                 &mut fails,

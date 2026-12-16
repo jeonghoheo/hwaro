@@ -7,6 +7,7 @@
 mod engine;
 mod glb;
 mod mcp;
+mod preview;
 mod sheet;
 mod store;
 
@@ -352,7 +353,7 @@ fn run_job_inner(app: &Arc<App>, gpu: &Arc<Gpu>, job_id: &str, cancel: &Arc<Atom
         progress,
         cancel.clone(),
     ));
-    let report = match engine::run_script(&engine, &session.script) {
+    let report = match engine::run_script(&engine, &session.script, session.typescript) {
         Ok(report) => report,
         Err(e) => {
             if cancel.load(Ordering::SeqCst) {
@@ -620,8 +621,9 @@ fn load_session(app: &Arc<App>, req: &Value) -> Value {
         Some(id) if !st.sessions.contains_key(&id) => id,
         _ => st.alloc_session_id(),
     };
+    let typescript = snap.get("typescript").and_then(|v| v.as_bool()).unwrap_or(false);
     let stored_as = id.clone();
-    let session = Session { id, script, seed, params: params.clone() };
+    let session = Session { id, script, seed, params: params.clone(), typescript };
     if let Err(e) = st.save_session(&session) {
         return json!({"ok": false, "error": "session_write_failed", "detail": e});
     }
@@ -639,6 +641,7 @@ fn load_session(app: &Arc<App>, req: &Value) -> Value {
         "bytes": text.len(),
         "seed": seed,
         "params": serde_json::to_value(&params).unwrap_or(Value::Null),
+        "typescript": typescript,
         "script_bytes": script_bytes,
         "sessions": sessions,
         "loaded": true,
@@ -731,6 +734,7 @@ fn create_session(app: &Arc<App>, req: &Value) -> Value {
         return json!({"ok": false, "error": "empty_script", "detail": "send script or script_path"});
     }
     let seed = req.get("seed").and_then(|v| v.as_u64()).unwrap_or(0);
+    let typescript = req.get("typescript").and_then(|v| v.as_bool()).unwrap_or(false);
     let ov: ParamsOverride = serde_json::from_value(req.get("params").cloned().unwrap_or_else(|| json!({}))).unwrap_or_default();
     let params = ov.merged(&Params::default());
     if let Err(e) = params.validate() {
@@ -739,7 +743,7 @@ fn create_session(app: &Arc<App>, req: &Value) -> Value {
 
     let mut st = app.store.lock().unwrap();
     let id = st.alloc_session_id();
-    let session = Session { id: id.clone(), script, seed, params: params.clone() };
+    let session = Session { id: id.clone(), script, seed, params: params.clone(), typescript };
     if let Err(e) = st.save_session(&session) {
         return json!({"ok": false, "error": "session_write_failed", "detail": e});
     }
@@ -756,6 +760,7 @@ fn create_session(app: &Arc<App>, req: &Value) -> Value {
         "session_file": file,
         "seed": seed,
         "params": serde_json::to_value(&params).unwrap_or(Value::Null),
+        "typescript": typescript,
         "script_bytes": script_bytes,
     })
 }
@@ -828,7 +833,7 @@ fn submit(app: &Arc<App>, req: &Value) -> Value {
     drop(st);
     let _ = app.tx.send(id.clone());
     log(format!("SUBMIT job={id} session={sid} frames={} texture_bytes={need} queue_depth={depth}", params.frames));
-    json!({"ok": true, "job_id": id, "job": serde_json::to_value(&job).unwrap_or(Value::Null), "queue_depth": depth})
+    json!({"ok": true, "job_id": id, "job": serde_json::to_value(&job).unwrap_or(Value::Null), "queue_depth": depth, "session_typescript": session.typescript})
 }
 
 fn job_lookup(app: &Arc<App>, req: &Value) -> Value {

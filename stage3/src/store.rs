@@ -33,6 +33,10 @@ fn d_sheet_tile_width() -> u32 {
     160
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// S10-A opt-in contact sheet settings. Defaults apply when a field is omitted.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ContactSheetCfg {
@@ -62,11 +66,13 @@ pub struct Params {
     pub fps: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contact_sheet: Option<ContactSheetCfg>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_timeout_ms: Option<u64>,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Params { width: d_w(), height: d_h(), frames: d_f(), fps: d_fps(), contact_sheet: None }
+        Params { width: d_w(), height: d_h(), frames: d_f(), fps: d_fps(), contact_sheet: None, script_timeout_ms: None }
     }
 }
 
@@ -95,6 +101,11 @@ impl Params {
         if let Some(cfg) = &self.contact_sheet {
             crate::sheet::validate_cfg(cfg, self.frames, self.width, self.height)?;
         }
+        if let Some(ms) = self.script_timeout_ms {
+            if !(1..=600000).contains(&ms) {
+                return Err("script_timeout_ms must be within 1..=600000".to_string());
+            }
+        }
         Ok(())
     }
 }
@@ -111,6 +122,8 @@ pub struct ParamsOverride {
     pub fps: Option<u32>,
     #[serde(default)]
     pub contact_sheet: Option<ContactSheetCfg>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_timeout_ms: Option<u64>,
 }
 
 impl ParamsOverride {
@@ -131,6 +144,9 @@ impl ParamsOverride {
         if let Some(v) = &self.contact_sheet {
             p.contact_sheet = Some(v.clone());
         }
+        if let Some(v) = self.script_timeout_ms {
+            p.script_timeout_ms = Some(v);
+        }
         p
     }
 }
@@ -142,6 +158,8 @@ pub struct Session {
     pub script: String,
     pub seed: u64,
     pub params: Params,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub typescript: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -270,5 +288,59 @@ impl Store {
             .filter(|j| j.status == "queued" || j.status == "running")
             .map(|j| j.texture_bytes)
             .sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_session_json_defaults_typescript_false_and_script_timeout_none() {
+        let text = r#"{"id":"s1","script":"console.log(1)","seed":7,"params":{"width":320,"height":240,"frames":2,"fps":24}}"#;
+        let s: Session = serde_json::from_str(text).unwrap();
+        assert!(!s.typescript);
+        assert_eq!(s.params.script_timeout_ms, None);
+        let out = serde_json::to_string(&s).unwrap();
+        assert!(!out.contains("typescript"), "default false must be skipped: {out}");
+        assert!(!out.contains("script_timeout_ms"), "None must be skipped: {out}");
+    }
+
+    #[test]
+    fn session_typescript_and_script_timeout_round_trip() {
+        let s = Session {
+            id: "s2".into(),
+            script: "let x: number = 1".into(),
+            seed: 3,
+            params: Params { script_timeout_ms: Some(150), ..Params::default() },
+            typescript: true,
+        };
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(text.contains("\"typescript\":true"), "missing typescript in {text}");
+        assert!(text.contains("\"script_timeout_ms\":150"), "missing timeout in {text}");
+        let back: Session = serde_json::from_str(&text).unwrap();
+        assert!(back.typescript);
+        assert_eq!(back.params.script_timeout_ms, Some(150));
+    }
+
+    #[test]
+    fn script_timeout_validation_and_merge() {
+        let mut p = Params::default();
+        p.script_timeout_ms = Some(0);
+        assert!(p.validate().is_err());
+        p.script_timeout_ms = Some(600001);
+        assert!(p.validate().is_err());
+        p.script_timeout_ms = Some(1);
+        assert!(p.validate().is_ok());
+        p.script_timeout_ms = Some(600000);
+        assert!(p.validate().is_ok());
+        p.script_timeout_ms = None;
+        assert!(p.validate().is_ok());
+        let base = Params { script_timeout_ms: Some(500), ..Params::default() };
+        let ov: ParamsOverride = serde_json::from_str(r#"{"script_timeout_ms":150}"#).unwrap();
+        let m = ov.merged(&base);
+        assert_eq!(m.script_timeout_ms, Some(150));
+        let empty: ParamsOverride = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty.merged(&base).script_timeout_ms, Some(500));
     }
 }

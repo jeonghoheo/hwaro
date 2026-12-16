@@ -13,7 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-use psychoscript::{Args, Extension, HostCtx, HostFunction, HostValue, ProgramOptions, Run, Runtime, Val};
+use psychoscript::{
+    Args, Clock, CompileOptions, Diagnostic, Extension, HostCtx, HostFunction, HostValue, Limits,
+    ProgramOptions, Run, Runtime, Val,
+};
 
 use crate::store::{Params, TEXTURE_CAP_BYTES};
 
@@ -7867,17 +7870,56 @@ fn gltf_pose_blend_op<'a>(
     Ok(arr)
 }
 
-pub fn run_script(engine: &Arc<Engine>, code: &str) -> Result<ScriptReport, String> {
-    let runtime = Runtime::make().extension(Hw { engine: engine.clone() });
+/// Human-readable diagnostic: location + kind + message, with hints appended. Existing smoke
+/// tests match substrings from the diagnostic message, so the message itself is preserved.
+pub fn format_diagnostic(d: &Diagnostic) -> String {
+    let mut s = match d.location {
+        Some((line, col)) => format!("psychoscript failed at {line}:{col} ({}): {}", d.kind, d.message_lossy()),
+        None => format!("psychoscript failed ({}): {}", d.kind, d.message_lossy()),
+    };
+    let hints = d.suggestions_lossy();
+    if !hints.is_empty() {
+        s.push_str(&format!(" [hint: {}]", hints.join("; ")));
+    }
+    s
+}
+
+pub fn run_script(engine: &Arc<Engine>, code: &str, typescript: bool) -> Result<ScriptReport, String> {
+    let timeout_ms = engine.params.script_timeout_ms.unwrap_or(30_000);
+    let limits = Limits {
+        timeout_ms: Some(timeout_ms),
+        max_output_bytes: Some(1_048_576),
+        max_result_bytes: Some(65_536),
+        max_heap_bytes: Some(268_435_456),
+        max_source_bytes: Some(1_048_576),
+        clock: Clock::ThreadCpu,
+        slice_ms: Some(5_000),
+        max_steps: Some(50_000_000),
+        ..Limits::default()
+    };
+    let runtime = Runtime::make().extension(Hw { engine: engine.clone() }).limits(limits);
     // the kit prelude goes in front of the scene so hw.kit.* exists before the scene runs
     let program_text = format!("{PRELUDE}\n{code}");
-    let program = runtime.program(&program_text, &ProgramOptions::new());
+    let prelude_lines = PRELUDE.matches('\n').count() as u32 + 1;
+    let compiled = runtime
+        .compile_with(
+            &program_text,
+            &CompileOptions::new().typescript(typescript).line_offset(prelude_lines),
+        )
+        .map_err(|d| format_diagnostic(&d))?;
+    let program = runtime.program(&compiled, &ProgramOptions::new().typescript(typescript));
     let outcome = program.run().map_err(|interrupted| format!("psychoscript interrupted: {interrupted:?}"))?;
-    let mut log_lines: Vec<String> = outcome.log_lines().iter().map(|l| l.to_string()).collect();
+    let mut log_lines: Vec<String> = outcome.log_lines();
+    for w in &outcome.warnings {
+        log_lines.push(format!("psychoscript warning {}: {}", w.kind, w.message_lossy()));
+    }
+    if outcome.truncated {
+        log_lines.push("psychoscript warning Truncated: output truncated at max_output_bytes".to_string());
+    }
     // host notes (texture mip levels / format / budget) ride along after the scene's own console.log
     log_lines.extend(engine.op_log.lock().unwrap().drain(..));
     if let Err(diagnostic) = &outcome.result {
-        return Err(format!("psychoscript failed: {diagnostic:?}"));
+        return Err(format_diagnostic(diagnostic));
     }
     let st = engine.state.lock().unwrap();
     Ok(ScriptReport { rendered: st.frame_no, fails: st.fails.clone(), log_lines, texture_bytes: st.tex_bytes })
@@ -7947,7 +7989,33 @@ pub fn probe_mp4(mp4: &str) -> Result<(u64, String), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{blend_sort_order, ClayCfg, FinishCfg, MatCfg, OutlineCfg, ToonCfg};
+    use super::{blend_sort_order, format_diagnostic, ClayCfg, FinishCfg, MatCfg, OutlineCfg, ToonCfg};
+    use psychoscript::{Diagnostic, DiagnosticKind};
+
+    #[test]
+    fn diagnostic_format_location_kind_message_and_hint() {
+        let d = Diagnostic {
+            kind: DiagnosticKind::ExecutionFailure,
+            message: "ReferenceError: intentional failure".into(),
+            location: Some((3, 7)),
+            suggestions: Vec::new(),
+        };
+        let s = format_diagnostic(&d);
+        assert_eq!(s, "psychoscript failed at 3:7 (ExecutionFailure): ReferenceError: intentional failure");
+        assert!(s.contains("intentional failure"));
+        let mut d2 = Diagnostic {
+            kind: DiagnosticKind::ParseError,
+            message: "unexpected token".into(),
+            location: None,
+            suggestions: Vec::new(),
+        };
+        assert_eq!(format_diagnostic(&d2), "psychoscript failed (ParseError): unexpected token");
+        d2.suggestions = vec!["did you mean x?".into(), "check line 2".into()];
+        assert_eq!(
+            format_diagnostic(&d2),
+            "psychoscript failed (ParseError): unexpected token [hint: did you mean x?; check line 2]"
+        );
+    }
 
     /// CPU mirror of clay_toon (WGSL §2.1): s = max(softness, 0.0001), t = clamp(x,0,1)*bands,
     /// smoothstep((0.5-s)..(0.5+s), frac(t)).

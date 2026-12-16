@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Deterministic contract suite for hwarod (design §9). Drives real hwarod child processes over a
 # unix socket, each in its own mktemp root — the dev daemon at stage3/run/hwaro.sock is never touched.
-#   bash run.sh          -> tear MBT path: all seven contracts (contract/*.tear.ts), verdict last
-#   bash run.sh --node   -> the same seven contracts through the plain node driver (run.mjs)
-# Five tear files cover seven contracts: determinism.tear.ts = b (determinism) + c (warm/cold) + f
+#   bash run.sh          -> tear MBT path: all eight contracts (contract/*.tear.ts), verdict last
+#   bash run.sh --node   -> the same eight contracts through the plain node driver (run.mjs)
+# Six tear files cover eight contracts: determinism.tear.ts = b (determinism) + c (warm/cold) + f
 # (snapshot), ordering.tear.ts = a (job contract + ordering), params.tear.ts = d (bad_params),
-# cancel.tear.ts = e (cancel), concurrency.tear.ts = g (live socket / used root refused, 2 daemons).
-# The verdict counts contracts (7), not test files (5) — the names come from lib/contracts.mjs.
+# cancel.tear.ts = e (cancel), concurrency.tear.ts = g (live socket / used root refused, 2 daemons),
+# script.tear.ts = h (PsychoScript line:column, script_timeout_ms, typescript, snapshot fields).
+# The verdict counts contracts (8), not test files (6) — the names come from lib/contracts.mjs.
 set -uo pipefail
 cd "$(dirname "$0")"
 BIN="${HWAROD_BIN:-../target/release/hwarod}"
@@ -19,7 +20,7 @@ if [ "${1:-}" = "--node" ]; then exec node run.mjs; fi
 # default path's cost unchanged.   RUNS=2 bash run.sh
 RUNS="${RUNS:-${TEAR_RUNS:-1}}"
 mkdir -p run
-rm -f run/ordering.json run/params.json run/cancel.json run/concurrency.json
+rm -f run/ordering.json run/params.json run/cancel.json run/concurrency.json run/script.json
 node_modules/.bin/tear test contract/*.tear.ts --fixed --runs "$RUNS" 2>&1 | tee run/tear.log
 rc=${PIPESTATUS[0]}
 files=$(ls contract/*.tear.ts | wc -l | tr -d ' ')

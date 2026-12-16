@@ -4,6 +4,7 @@
 // This server is a thin proxy: every render decision (queue, texture cap, sessions, artifacts)
 // stays inside the warm daemon. If the daemon socket is absent, we spawn `hwarod daemon` once and
 // retry the call — the daemon then owns the GPU and outlives this MCP process.
+use crate::preview::{self, AttachMode};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -92,7 +93,7 @@ pub fn run(root: PathBuf, sock: Option<PathBuf>) -> ! {
             }
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({"tools": tool_defs()})),
-            "tools/call" => tools_call(&mut state, &params),
+            "tools/call" => tools_call(&mut state, &params, &mut out),
             other => Err((-32601, format!("method not found: {other}"))),
         };
         if id.is_none() {
@@ -127,7 +128,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": requested,
         "capabilities": {"tools": {"listChanged": false}},
         "serverInfo": {"name": SERVER_NAME, "version": VERSION},
-        "instructions": "hwaro — warm WebGPU render daemon. hwaro_render runs a Psychoscript scene (hw.kit.* helpers, hw.kit.gltf pose/poseBlend, hw.renderFramePng/hw.frames) with optional width/height/contact_sheet and returns a job id; hwaro_status reports progress; hwaro_result returns MP4, frames/frames_dir/artifacts_dir/frame_pattern/png_count, contact_sheet, js_log_lines/js_log_tail, texture_bytes and wall time (failed jobs return ok=false with isError=true and the terminal error); hwaro_snapshot returns the data-only session snapshot file.",
+        "instructions": "hwaro — warm WebGPU render daemon. hwaro_render runs a Psychoscript 0.10 scene (hw.kit.* helpers, hw.kit.gltf pose/poseBlend, hw.renderFramePng/hw.frames) with optional width/height/contact_sheet, script_timeout_ms (1..=600000, default 30000) and opt-in erasable typescript and returns a job id; hwaro_status reports progress; hwaro_wait polls a job to completion (optional timeout_ms, emits notifications/progress when _meta.progressToken is supplied) and returns the same payload as hwaro_result; hwaro_result returns MP4, frames/frames_dir/artifacts_dir/frame_pattern/png_count, contact_sheet, js_log_lines/js_log_tail, texture_bytes, wall time and an image preview chosen by attach: full|small|none (default small; image content block + structuredContent.attach metadata). Typed errors carry script line:column. Failed/canceled jobs return ok=false with isError=true and the terminal error; hwaro_snapshot returns the data-only session snapshot file (including typescript/script_timeout_ms).",
     })
 }
 
@@ -145,6 +146,8 @@ fn tool_defs() -> Value {
                     "height": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Canvas height in pixels (default 480)."},
                     "frames": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "Frame count (default 120)."},
                     "fps": {"type": "integer", "minimum": 1, "maximum": 120, "description": "MP4 frame rate (default 24)."},
+                    "script_timeout_ms": {"type": "integer", "minimum": 1, "maximum": 600000, "description": "Per-job script execution budget in milliseconds (1..=600000, default 30000; measured as thread CPU time so host rendering is not charged)."},
+                    "typescript": {"type": "boolean", "description": "Opt-in erasable TypeScript mode for the scene source (default false; stored on the session and preserved in snapshots)."},
                     "contact_sheet": {
                         "type": "object",
                         "description": "Opt-in deterministic contact sheet PNG composed from selected frames (default off).",
@@ -172,17 +175,34 @@ fn tool_defs() -> Value {
         },
         {
             "name": "hwaro_result",
-            "description": "Final artifacts of one job: status, MP4 path (checked to exist on disk), frames_dir/artifacts_dir, frame_pattern, png_count, contact_sheet (path+exists, or null), js_log_lines/js_log_tail (last 20 lines), texture_bytes, frame count, MP4 bytes and wall time. A failed job returns ok=false with isError=true and the terminal error.",
+            "description": "Final artifacts of one job: status, MP4 path (checked to exist on disk), frames_dir/artifacts_dir, frame_pattern, png_count, contact_sheet (path+exists, or null), js_log_lines/js_log_tail (last 20 lines), texture_bytes, frame count, MP4 bytes and wall time, plus an image preview content block chosen by attach (default small; structuredContent.attach describes mode/source/path/width/height/bytes/scaled). A failed job returns ok=false with isError=true and the terminal error; a canceled job returns ok=false with status=canceled and note 'job canceled (terminal)'.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"job": {"type": "string", "description": "Job id from hwaro_render."}},
+                "properties": {
+                    "job": {"type": "string", "description": "Job id from hwaro_render."},
+                    "attach": {"type": "string", "enum": ["full", "small", "none"], "description": "Preview image attachment: full = original source PNG bytes (contact_sheet when present, else first frame_*.png); small (default) = max side 512px deterministic box average; none = no image block."}
+                },
+                "required": ["job"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "hwaro_wait",
+            "description": "Wait for one job to reach a terminal status (done|failed|canceled). Polls the daemon every 25ms; when params._meta.progressToken is provided, emits notifications/progress lines (progress = frames_done, total = frames_total, first state and each frame-count increase). On done returns the same result payload as hwaro_result (with attach image preview, default small, plus waited_ms/polls/progress_notifications); failed/canceled return terminal payloads with isError=true. With timeout_ms, returns ok=true done=false timed_out=true and the current status instead of waiting forever.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "job": {"type": "string", "description": "Job id from hwaro_render."},
+                    "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 3600000, "description": "Maximum wait in milliseconds (1..=3600000). Omit to wait until the job finishes."},
+                    "attach": {"type": "string", "enum": ["full", "small", "none"], "description": "Preview image attachment for a done job (default small)."}
+                },
                 "required": ["job"],
                 "additionalProperties": false
             }
         },
         {
             "name": "hwaro_snapshot",
-            "description": "Data-only session snapshot (script + seed + params, no live VM tokens): mode=save returns the snapshot file, mode=load puts that snapshot back into the daemon so it can be submitted again (replay / rollback).",
+            "description": "Data-only session snapshot (script + seed + params + typescript flag, no live VM tokens): mode=save returns the snapshot file including typescript and script_timeout_ms, mode=load puts that snapshot back into the daemon so it can be submitted again (replay / rollback).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -206,28 +226,61 @@ fn tool_defs() -> Value {
     ])
 }
 
-fn tools_call(state: &mut State, params: &Value) -> Result<Value, (i64, String)> {
+fn emit_progress(out: &mut impl Write, token: &Value, progress: u64, total: u64, message: &str) {
+    write_msg(
+        out,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/progress",
+            "params": {
+                "progressToken": token,
+                "progress": progress,
+                "total": total,
+                "message": message,
+            }
+        }),
+    );
+}
+
+/// Attach a preview image block for a done payload (design agent-loop-plan §2.2). Inserts
+/// structuredContent.attach and returns the MCP image content block when one was produced.
+fn apply_attach(mode: AttachMode, payload: &mut Value) -> Result<Option<Value>, String> {
+    let (meta, png) = preview::attach(mode, payload)?;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("attach".to_string(), meta);
+    }
+    Ok(png.map(|bytes| {
+        json!({
+            "type": "image",
+            "data": preview::base64_encode(&bytes),
+            "mimeType": "image/png",
+        })
+    }))
+}
+
+fn tools_call(state: &mut State, params: &Value, out: &mut impl Write) -> Result<Value, (i64, String)> {
     let name = params
         .get("name")
         .and_then(|v| v.as_str())
         .ok_or((-32602, "tools/call requires params.name".to_string()))?;
     let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
     let t = Instant::now();
-    let result = match name {
-        "hwaro_render" => tool_render(state, &args),
-        "hwaro_status" => tool_status(state, &args),
+    let result: Result<(Value, Option<Value>), String> = match name {
+        "hwaro_render" => tool_render(state, &args).map(|p| (p, None)),
+        "hwaro_status" => tool_status(state, &args).map(|p| (p, None)),
         "hwaro_result" => tool_result(state, &args),
-        "hwaro_snapshot" => tool_snapshot(state, &args),
-        "hwaro_cancel" => tool_cancel(state, &args),
+        "hwaro_wait" => tool_wait(state, &args, params, out),
+        "hwaro_snapshot" => tool_snapshot(state, &args).map(|p| (p, None)),
+        "hwaro_cancel" => tool_cancel(state, &args).map(|p| (p, None)),
         other => return Err((-32602, format!("unknown tool: {other}"))),
     };
     let rpc_ms = t.elapsed().as_millis() as u64;
-    let (mut payload, is_error) = match result {
-        Ok(payload) => {
+    let (mut payload, image, is_error) = match result {
+        Ok((payload, image)) => {
             let failed = payload.get("ok").and_then(|v| v.as_bool()) == Some(false);
-            (payload, failed)
+            (payload, image, failed)
         }
-        Err(err) => (json!({"tool": name, "ok": false, "error": err}), true),
+        Err(err) => (json!({"tool": name, "ok": false, "error": err}), None, true),
     };
     if let Some(obj) = payload.as_object_mut() {
         obj.insert("tool".to_string(), json!(name));
@@ -236,8 +289,12 @@ fn tools_call(state: &mut State, params: &Value) -> Result<Value, (i64, String)>
     }
     let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
     log_err(format!("tool={name} is_error={is_error} rpc_ms={rpc_ms}"));
+    let mut content = vec![json!({"type": "text", "text": text})];
+    if let Some(img) = image {
+        content.push(img);
+    }
     Ok(json!({
-        "content": [{"type": "text", "text": text}],
+        "content": content,
         "structuredContent": payload,
         "isError": is_error
     }))
@@ -252,10 +309,16 @@ fn tool_render(state: &mut State, args: &Value) -> Result<Value, String> {
         return Err("hwaro_render requires a non-empty `script` string (or an existing `session`)".to_string());
     }
     let seed = args.get("seed").and_then(|v| v.as_u64()).unwrap_or(0);
+    let typescript = args.get("typescript").and_then(|v| v.as_bool()).unwrap_or(false);
     let mut params = serde_json::Map::new();
     for key in ["width", "height", "frames", "fps"] {
         if let Some(v) = args.get(key).and_then(|v| v.as_u64()) {
             params.insert(key.to_string(), json!(v));
+        }
+    }
+    if let Some(v) = args.get("script_timeout_ms") {
+        if !v.is_null() {
+            params.insert("script_timeout_ms".to_string(), v.clone());
         }
     }
     if let Some(v) = args.get("contact_sheet") {
@@ -269,7 +332,7 @@ fn tool_render(state: &mut State, args: &Value) -> Result<Value, String> {
         None => {
             let created = daemon_call(
                 state,
-                &json!({"op": "create_session", "script": script, "seed": seed, "params": Value::Object(params.clone())}),
+                &json!({"op": "create_session", "script": script, "seed": seed, "typescript": typescript, "params": Value::Object(params.clone())}),
             )?;
             if !is_ok(&created) {
                 return Err(format!("daemon rejected create_session: {created}"));
@@ -306,6 +369,12 @@ fn tool_render(state: &mut State, args: &Value) -> Result<Value, String> {
         "fps": job.get("params").and_then(|p| p.get("fps")).cloned().unwrap_or(Value::Null),
         "contact_sheet": echo_sheet,
         "seed": seed,
+        "typescript": if reuse.is_some() {
+            submitted.get("session_typescript").cloned().unwrap_or(Value::Null)
+        } else {
+            created.get("typescript").cloned().unwrap_or(json!(typescript))
+        },
+        "script_timeout_ms": job.get("params").and_then(|p| p.get("script_timeout_ms")).cloned().unwrap_or(Value::Null),
         "queue_depth": submitted.get("queue_depth").cloned().unwrap_or(Value::Null),
         "texture_bytes": job.get("texture_bytes").cloned().unwrap_or(Value::Null),
     }))
@@ -342,8 +411,44 @@ fn tool_status(state: &mut State, args: &Value) -> Result<Value, String> {
     }))
 }
 
-fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
+fn frames_total_of(job: &Value) -> Value {
+    job.get("params").and_then(|p| p.get("frames")).cloned().unwrap_or(Value::Null)
+}
+
+fn failed_payload(job_id: &str, job: &Value) -> Value {
+    json!({
+        "ok": false,
+        "job": job_id,
+        "status": "failed",
+        "frames_done": job.get("frames_done").cloned().unwrap_or(Value::Null),
+        "frames_total": frames_total_of(job),
+        "error": job.get("error").cloned().unwrap_or(Value::Null),
+        "note": "job failed (terminal)",
+    })
+}
+
+fn canceled_payload(job_id: &str, job: &Value) -> Value {
+    json!({
+        "ok": false,
+        "job": job_id,
+        "status": "canceled",
+        "frames_done": job.get("frames_done").cloned().unwrap_or(Value::Null),
+        "frames_total": frames_total_of(job),
+        "error": job.get("error").cloned().unwrap_or(Value::Null),
+        "note": "job canceled (terminal)",
+    })
+}
+
+fn attach_mode_arg(args: &Value) -> Result<AttachMode, String> {
+    match args.get("attach") {
+        Some(v) if !v.is_null() => AttachMode::parse(v.as_str().unwrap_or("")),
+        _ => Ok(AttachMode::Small),
+    }
+}
+
+fn tool_result(state: &mut State, args: &Value) -> Result<(Value, Option<Value>), String> {
     let job_id = job_arg(args, "job")?;
+    let mode = attach_mode_arg(args)?;
     let res = daemon_call(state, &json!({"op": "result", "job_id": job_id}))?;
     if !is_ok(&res) {
         return Err(format!("daemon result failed: {res}"));
@@ -351,28 +456,32 @@ fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
     let job = res.get("job").cloned().unwrap_or(Value::Null);
     let status = job.get("status").cloned().unwrap_or(Value::Null);
     if status.as_str() == Some("failed") {
-        return Ok(json!({
-            "ok": false,
-            "job": job_id,
-            "status": "failed",
-            "frames_done": job.get("frames_done").cloned().unwrap_or(Value::Null),
-            "frames_total": job.get("params").and_then(|p| p.get("frames")).cloned().unwrap_or(Value::Null),
-            "error": job.get("error").cloned().unwrap_or(Value::Null),
-            "note": "job failed (terminal)",
-        }));
+        return Ok((failed_payload(&job_id, &job), None));
+    }
+    if status.as_str() == Some("canceled") {
+        return Ok((canceled_payload(&job_id, &job), None));
     }
     if status.as_str() != Some("done") {
-        return Ok(json!({
-            "ok": true,
-            "job": job_id,
-            "status": status,
-            "frames_done": job.get("frames_done").cloned().unwrap_or(Value::Null),
-            "frames_total": job.get("params").and_then(|p| p.get("frames")).cloned().unwrap_or(Value::Null),
-            "error": job.get("error").cloned().unwrap_or(Value::Null),
-            "note": "job has not finished yet — poll hwaro_status",
-        }));
+        return Ok((
+            json!({
+                "ok": true,
+                "job": job_id,
+                "status": status,
+                "frames_done": job.get("frames_done").cloned().unwrap_or(Value::Null),
+                "frames_total": frames_total_of(&job),
+                "error": job.get("error").cloned().unwrap_or(Value::Null),
+                "note": "job has not finished yet — poll hwaro_status",
+            }),
+            None,
+        ));
     }
+    let mut payload = build_done_payload(&job_id, &job);
+    let image = apply_attach(mode, &mut payload)?;
+    Ok((payload, image))
+}
 
+/// Shared done-job payload builder: hwaro_result and hwaro_wait(done) return the same fields.
+fn build_done_payload(job_id: &str, job: &Value) -> Value {
     let mp4 = job.get("mp4").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let result_json = job.get("result_json").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
@@ -458,7 +567,7 @@ fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
         }
     };
 
-    Ok(json!({
+    json!({
         "ok": mp4_exists,
         "job": job_id,
         "session": job.get("session_id").cloned().unwrap_or(Value::Null),
@@ -484,7 +593,110 @@ fn tool_result(state: &mut State, args: &Value) -> Result<Value, String> {
         "texture_bytes": texture_bytes,
         "seed": from_detail("seed"),
         "daemon_pid": job.get("daemon_pid").cloned().unwrap_or(Value::Null),
-    }))
+    })
+}
+
+fn add_wait_fields(payload: &mut Value, waited_ms: u64, polls: u64, progress_notifications: u64) {
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("waited_ms".to_string(), json!(waited_ms));
+        obj.insert("polls".to_string(), json!(polls));
+        obj.insert("progress_notifications".to_string(), json!(progress_notifications));
+    }
+}
+
+fn tool_wait(
+    state: &mut State,
+    args: &Value,
+    params: &Value,
+    out: &mut impl Write,
+) -> Result<(Value, Option<Value>), String> {
+    let job_id = job_arg(args, "job")?;
+    let timeout_ms = match args.get("timeout_ms") {
+        Some(v) if !v.is_null() => {
+            let ms = v
+                .as_u64()
+                .ok_or_else(|| "timeout_ms must be within 1..=3600000".to_string())?;
+            if !(1..=3_600_000).contains(&ms) {
+                return Err("timeout_ms must be within 1..=3600000".to_string());
+            }
+            Some(ms)
+        }
+        _ => None,
+    };
+    let mode = attach_mode_arg(args)?;
+    let token = params.get("_meta").and_then(|m| m.get("progressToken")).cloned();
+    let t0 = Instant::now();
+    let deadline = timeout_ms.map(|ms| t0 + Duration::from_millis(ms));
+    let mut polls: u64 = 0;
+    let mut progress_notifications: u64 = 0;
+    let mut last_progress: Option<u64> = None;
+    loop {
+        let res = daemon_call(state, &json!({"op": "status", "job_id": job_id}))?;
+        if !is_ok(&res) {
+            return Err(format!("daemon status failed: {res}"));
+        }
+        polls += 1;
+        let job = res.get("job").cloned().unwrap_or(Value::Null);
+        let status = job.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let frames_done = job.get("frames_done").and_then(|v| v.as_u64()).unwrap_or(0);
+        let frames_total = job
+            .get("params")
+            .and_then(|p| p.get("frames"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        // One notification on the first state, then only when frames_done increases, so
+        // progress is monotonic and never exceeds total even when status changes at a fixed frame.
+        let send_progress = match last_progress {
+            None => true,
+            Some(prev) => frames_done > prev,
+        };
+        if send_progress {
+            last_progress = Some(frames_done);
+            if let Some(tok) = &token {
+                let total = frames_total.max(frames_done);
+                let msg = format!("status={status} frames={frames_done}/{frames_total}");
+                emit_progress(out, tok, frames_done, total, &msg);
+                progress_notifications += 1;
+            }
+        }
+        let waited_ms = t0.elapsed().as_millis() as u64;
+        if status == "done" {
+            let mut payload = build_done_payload(&job_id, &job);
+            let image = apply_attach(mode, &mut payload)?;
+            add_wait_fields(&mut payload, waited_ms, polls, progress_notifications);
+            return Ok((payload, image));
+        }
+        if status == "failed" {
+            let mut payload = failed_payload(&job_id, &job);
+            add_wait_fields(&mut payload, waited_ms, polls, progress_notifications);
+            return Ok((payload, None));
+        }
+        if status == "canceled" {
+            let mut payload = canceled_payload(&job_id, &job);
+            add_wait_fields(&mut payload, waited_ms, polls, progress_notifications);
+            return Ok((payload, None));
+        }
+        if let Some(dl) = deadline {
+            if Instant::now() >= dl {
+                let payload = json!({
+                    "ok": true,
+                    "job": job_id,
+                    "done": false,
+                    "timed_out": true,
+                    "status": status,
+                    "frames_done": frames_done,
+                    "frames_total": frames_total,
+                    "error": job.get("error").cloned().unwrap_or(Value::Null),
+                    "note": "hwaro_wait timeout_ms elapsed — job has not finished",
+                    "waited_ms": waited_ms,
+                    "polls": polls,
+                    "progress_notifications": progress_notifications,
+                });
+                return Ok((payload, None));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 fn tool_cancel(state: &mut State, args: &Value) -> Result<Value, String> {
@@ -543,6 +755,7 @@ fn tool_snapshot(state: &mut State, args: &Value) -> Result<Value, String> {
                 obj.insert("fingerprint".to_string(), json!(fnv1a64(&text)));
                 obj.insert("seed".to_string(), v.get("seed").cloned().unwrap_or(Value::Null));
                 obj.insert("params".to_string(), v.get("params").cloned().unwrap_or(Value::Null));
+                obj.insert("typescript".to_string(), v.get("typescript").cloned().unwrap_or(json!(false)));
                 obj.insert("script_bytes".to_string(), json!(v.get("script").and_then(|s| s.as_str()).map(|s| s.len()).unwrap_or(0)));
                 obj.insert("kind".to_string(), json!("data_only (script + seed + params; no live VM tokens)"));
             }

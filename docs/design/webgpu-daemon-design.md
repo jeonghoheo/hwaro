@@ -102,13 +102,13 @@ API 설계 원칙 (baku의 전략 복제):
 - **필수 seam(경감):** 가상 클록·스케줄러 추상은 **선택으로 강등**(baku도 미사용). 필수는 "자식 프로세스로 결정론적 구동 가능한 데몬" — 고정 토큰·포트·임시 디렉터리 플래그뿐.
 - **경계:** Rust 데몬은 tear 시스템 모드 노드 불가(어댑터 JS/Effect/Cloudflare/browser만). tokio 비지원(roadmap 정책상 in-process hook 미제공) — in-process 결정론 포기로 우회. 라이선스 **MIT 단일**(12-10 기록 "MIT OR Apache-2.0"은 정정). `tear view` 재생은 ffmpeg 불필요, `--video`만 필요.
 - **Stage 3 병행:** tgpu-lite JS 헬퍼는 TS PBT(bun)로 검증 — 이 머신에서 @anomaly/tear 0.3.0 darwin-arm64 구동 실측 있음(12-10 스모크).
-- **계약 목록(7종, 2026-12-14 갱신):** a 잡 순서·동시성 1 · b 결정론 · c 웜/콜드 동등 · d 파라미터(bad_params) · e cancel · f snapshot save→load→재렌더 · **g concurrency** — 살아있는 소켓(`SOCKET IN USE`)·사용 중 root(`ROOT IN USE`)는 exit 2로 거부하고 unlink하지 않으며, 죽은 소켓·죽은 pid는 회수한다. 서로 다른 root+sock의 2데몬 동시 렌더는 프레임 md5가 직렬 참조와 동일하다. 파일 수는 5개(`contract/*.tear.ts`)이고 판정 문자열은 계약 수 7을 센다 — `TEAR CONTRACT OK (7)`.
+- **계약 목록(8종, 2026-12-16 갱신):** a 잡 순서·동시성 1 · b 결정론 · c 웜/콜드 동등 · d 파라미터(bad_params) · e cancel · f snapshot save→load→재렌더 · **g concurrency** — 살아있는 소켓(`SOCKET IN USE`)·사용 중 root(`ROOT IN USE`)는 exit 2로 거부하고 unlink하지 않으며, 죽은 소켓·죽은 pid는 회수한다. 서로 다른 root+sock의 2데몬 동시 렌더는 프레임 md5가 직렬 참조와 동일하다 · **h script**(2026-12-16) — 런타임/파싱 오류의 사용자 `line:column`·kind, `script_timeout_ms` 초과 시 `TimeoutExceeded`와 데몬 생존, erasable `typescript:true` 장면 렌더, 세션 파일·`load_session`의 `typescript`/`script_timeout_ms` 보존과 재제출, `script_timeout_ms=0` → `bad_params`. 파일 수는 6개(`contract/*.tear.ts`)이고 판정 문자열은 계약 수 8을 센다 — `TEAR CONTRACT OK (8)`.
 
 ## 10. OpenCode 퍼스트 표면 (2026-12-13 추가)
 
 사용자 확정: "이거 만들 때 opencode에서 사용하기 편하게 해줘" — 소비자를 OpenCode 세션으로 정의한다. §1의 "CLI + MCP"에서 **MCP가 1등 표면**이고 CLI는 개발·디버깅용 2등이다.
 
-- **MCP 서버 모드**: `hwaro mcp` (stdio). 최소 도구 5종 — `render`(Psychoscript 소스+파라미터→job id) · `status`(job id→진행) · `result`(job id→산출물 경로) · `snapshot`(save/load) · `cancel`. baku 4표면 준용은 그대로.
+- **MCP 서버 모드**: `hwaro mcp` (stdio). 도구 6종(2026-12-16) — `hwaro_render`(Psychoscript 0.10 소스+파라미터→job id; 선택 `typescript`·`script_timeout_ms` 1..=600000) · `hwaro_status`(job id→진행) · `hwaro_result`(job id→산출물 경로+미리보기 `attach: full|small|none`, 기본 small) · **`hwaro_wait`**(종료까지 폴링, 선택 `timeout_ms` 1..=3600000, `_meta.progressToken`이 있으면 `notifications/progress` 발행, done은 `hwaro_result`와 같은 페이로드+waited_ms/polls/progress_notifications) · `hwaro_snapshot`(save/load, `typescript`·`script_timeout_ms` 포함) · `hwaro_cancel`. `hwaro_result`/`hwaro_wait`는 contact_sheet(없으면 첫 `frame_*.png`)을 full=원본 바이트 또는 small=최대 변 512px 정수 박스 평균 이미지 블록(base64 표준·줄바꿈 없음)으로 반환하고 `structuredContent.attach` 메타를 붙인다; 취소 잡은 `ok=false, status=canceled, note="job canceled (terminal)"` 터미널. baku 4표면 준용은 그대로.
 - **등록 DX**: `hwaro mcp --print-config` — opencode.jsonc의 `mcp.servers.hwaro` 블록(`{"type":"local","command":["<hwaro 절대경로>","mcp"]}`)을 그대로 출력해 붙여넣기만 하게 한다. opencode.ai/docs/mcp-servers/ 스키마(2026-12-13 확인). 연결 확인은 `opencode mcp list`.
 - **SKILL.md 배포**: `~/.config/opencode/skills/hwaro/SKILL.md` — "렌더·영상·프레임·씬" 의도에서 세션에 자동 로드. 주입 op 치트시트·스냅샷 패턴·docs/ 포인터를 담는다. Stage 3 키트와 같이 갱신.
 - **저장소 AGENTS.md**: 이 저장소 안 세션의 작업 규칙(빌드·검증·Stage 포인터). Stage 0과 함께 생성 — 구현 시작 전부터 OpenCode 안에서 개발 경험이 일관된다.

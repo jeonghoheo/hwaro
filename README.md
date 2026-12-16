@@ -7,7 +7,7 @@ Rust + [wgpu](https://wgpu.rs) + [Psychoscript](https://crates.io/crates/psychos
 
 ```
 agent (OpenCode / Rune / any MCP client)
-  │   MCP stdio (5 tools)        or        unix socket JSON-lines (7 ops)
+  │   MCP stdio (6 tools)        or        unix socket JSON-lines (7 ops)
   ▼
 hwarod ── warm process, one wgpu device for its whole life
   ├─ job queue        one render at a time, texture budget 128 MiB
@@ -46,7 +46,9 @@ Stage 0–3 통과(2026-12-13) + Stage 4·5·6·7·8·9·10 증분 완료(2026-1
 | 10 | 컨택트시트·glTF loop/구간+poseBlend·카메라 up·MCP 저작/결과/오류 표면 | 통과 | `STAGE10 SMOKE OK` (8프레임 2회 md5, 시트 128x96·md5 `b0998f86...`·픽셀 오차 0, 음성 8종, MCP10 pass=14) · `HAGENT OK` · `cargo test --release` 38/38 · `BASELINE OK (4)` · `MCP SMOKE OK pass=10 fail=0` · `TEAR CONTRACT OK (7)` · 기존 스모크 전부 OK |
 | 11 | 옵트인 클레이/툰 셰이딩·깊이 외곽선·SSAA (기존 경로 비트 동일) | 통과 | `STAGE11 SMOKE OK` (22프레임 2회 22/22 md5·t0=t1=t15·distinct 18, 픽셀 체커 toon/wrap/rim/grain/outline/box + PBR clay `gltf_pbr9_roughness.glb` 4패치 wrap(224,224,224, k=0.878178) + clay+legacy shadow(dark 51,54,57 / lit 136,145,153, diff 4876px), AA box diff ≤0.5/255, 1080p aa2+outline(w2)+shadow+bloom+clay/toon 2회 1920×1080 md5 일치 `1830b4d1da2478a91f75a713dd2a2b74`·render_ms 195/194 avg 194·texture_bytes 24930304, 음성 18종) · `cargo test --release` 42/42 · `BASELINE OK (4)` · `MCP SMOKE OK pass=10 fail=0` mp4 md5 불변 · `TEAR CONTRACT OK (7)` · 기존 스모크 13종 OK |
 
-Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG, **밉·sRGB·detail 옵트인**) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 7종(2데몬 동시성 포함) · **회귀 baseline**(`regress.sh`, 4씬 PNG md5 고정) · **스페큘러 하이라이트·HDR 노출/톤매핑/블룸·방향광 그림자**(Stage 5, 전부 옵트인) · **glTF 임베드 PNG baseColor 텍스처·sampler·노드 TRS 애니메이션(`model.pose`)**(Stage 6) · **Stage 6 하드닝**(Khronos `BoxTextured`/`BoxAnimated` 실렌더, glTF `*Mipmap*` sampler 렌더 프레임, 임베드 텍스처 예산 초과 런타임) · **Stage 7 glTF 재질 확장**(JPEG·PBR 텍스처 슬롯·alpha MASK/BLEND·카메라 허용) · **Stage 8 glTF skins + morph targets/weights**(CPU 스키닝·모프, `GLTF_SKIN`/`GLTF_MORPH` 로그) · **Stage 9 opt-in GGX PBR**(Cook-Torrance GGX·추가 방향광 최대 3개·절차적 hemisphere IBL·`sortBlend`·`maskShadow`, `PBR9_UNIFORM`/`PBR9 mode` 로그) · **Stage 10 저작 표면**(옵트인 contact_sheet PNG, glTF `wrapTime`/`pose(...,opts)` loop·구간·`poseBlend` 1..=8 가중 nlerp, `hw.kit.camera up`, MCP width/height/contact_sheet·결과 필드·failed `isError`, hwagent `--sheet-*`) · **Stage 11 스타일/마감**(옵트인 `hw.kit.clay` 클레이/툰·`postFX` `aa` 1..=4 SSAA·깊이 기반 3D `outline`, `CLAY11`/`FINISH11` 로그·웨이버, 상세는 `stage3/README.md` Stage 11 절).
+**에이전트 루프(2026-12-16, `docs/design/agent-loop-plan.md`)**: PsychoScript `=0.10.0`(+`psychoscript-std =0.8.0`) 업그레이드로 스크립트 `line:column` 진단·erasable TypeScript 옵트인(`typescript`, 세션 스냅샷 보존)·명시적 실행 상한(`Clock::ThreadCpu`, 기본 `script_timeout_ms=30000`, `1..=600000`, `slice_ms=5000`, `max_steps=50M`, `max_heap_bytes=256MiB`, 출력/결과/소스 상한) 적용. MCP 도구 6종(`hwaro_wait` 추가, `_meta.progressToken` 진행 알림·`timeout_ms`), `hwaro_result`/`hwaro_wait` `attach: full|small|none`(기본 small, 512px 정수 박스 평균 이미지 블록 + `structuredContent.attach`), 취소 잡 터미널 정리. tear 계약 8종(`script` 추가), `smoke_agentloop.sh`(`AGENTLOOP SMOKE OK pass=21 fail=0`), 단위테스트 51개.
+
+Stage 3 이후 증분: glTF(.glb) 로더 · 포스트FX(vignette/밝기/대비/채도) · 텍스처(PNG, **밉·sRGB·detail 옵트인**) · 조명(방향광+앰비언트) · 추형(box/sphere/plane) · tear 계약 8종(2데몬 동시성·script 포함) · **회귀 baseline**(`regress.sh`, 4씬 PNG md5 고정) · **스페큘러 하이라이트·HDR 노출/톤매핑/블룸·방향광 그림자**(Stage 5, 전부 옵트인) · **glTF 임베드 PNG baseColor 텍스처·sampler·노드 TRS 애니메이션(`model.pose`)**(Stage 6) · **Stage 6 하드닝**(Khronos `BoxTextured`/`BoxAnimated` 실렌더, glTF `*Mipmap*` sampler 렌더 프레임, 임베드 텍스처 예산 초과 런타임) · **Stage 7 glTF 재질 확장**(JPEG·PBR 텍스처 슬롯·alpha MASK/BLEND·카메라 허용) · **Stage 8 glTF skins + morph targets/weights**(CPU 스키닝·모프, `GLTF_SKIN`/`GLTF_MORPH` 로그) · **Stage 9 opt-in GGX PBR**(Cook-Torrance GGX·추가 방향광 최대 3개·절차적 hemisphere IBL·`sortBlend`·`maskShadow`, `PBR9_UNIFORM`/`PBR9 mode` 로그) · **Stage 10 저작 표면**(옵트인 contact_sheet PNG, glTF `wrapTime`/`pose(...,opts)` loop·구간·`poseBlend` 1..=8 가중 nlerp, `hw.kit.camera up`, MCP width/height/contact_sheet·결과 필드·failed `isError`, hwagent `--sheet-*`) · **Stage 11 스타일/마감**(옵트인 `hw.kit.clay` 클레이/툰·`postFX` `aa` 1..=4 SSAA·깊이 기반 3D `outline`, `CLAY11`/`FINISH11` 로그·웨이버, 상세는 `stage3/README.md` Stage 11 절).
 
 ## 빠른 시작
 
@@ -67,8 +69,9 @@ bash smoke_gltf8.sh     # glTF skins·morph targets/weights 검사(9프레임, �
 bash smoke_pbr9.sh      # Stage 9: opt-in GGX PBR·4광원·hemisphere IBL·sortBlend·maskShadow 검사(19프레임, 음성 6종) → PBR9 SMOKE OK
 bash smoke_stage10.sh   # Stage 10: 컨택트시트·poseBlend/loop·카메라 up·hwagent·MCP stdio 검사 → STAGE10 SMOKE OK
 bash smoke_stage11.sh   # Stage 11: 클레이/툰·깊이 외곽선·SSAA·PBR clay·clay shadow·1080p 예산·픽셀 체커·음성 18종(22프레임) → STAGE11 SMOKE OK
-bash smoke_mcp.sh       # MCP stdio 5툴 E2E 2회(48프레임 MP4 md5 일치) → MCP SMOKE OK pass=10 fail=0
-bash tear/run.sh        # 계약 7종(순서·결정론·파라미터·취소·스냅샷·동시성) → TEAR CONTRACT OK (7)
+bash smoke_agentloop.sh # 에이전트 루프: MCP 6툴·wait progress·attach full/small/none·TS·timeout·line:column → AGENTLOOP SMOKE OK pass=N fail=0
+bash smoke_mcp.sh       # MCP stdio 6툴 E2E 2회(48프레임 MP4 md5 일치) → MCP SMOKE OK pass=10 fail=0
+bash tear/run.sh        # 계약 8종(순서·결정론·파라미터·취소·스냅샷·동시성·script) → TEAR CONTRACT OK (8)
 bash regress.sh         # 4씬 PNG md5 회귀 게이트(baseline 대조)  → BASELINE OK (4)
 ```
 
@@ -94,7 +97,7 @@ opencode mcp add hwaro --global -- "$PWD/stage3/target/release/hwarod" mcp
 
 ![MCP E2E 데모](docs/images/mcp_gltf.gif)
 
-*`stage3/scenes/mcp_demo_scene.js` — 48프레임·24fps, MCP 5툴(`hwarod mcp` stdio) 경유로 렌더한 MP4에서 만든 GIF(256px·12fps로 축소). 왼쪽 `assets/BoxTextured.glb`, 오른쪽 `assets/BoxAnimated.glb`(`pose(time)`를 프레임 수에 맞춰 루프)를 kit 바닥·조명·궤도 카메라 위에 배치한다.*
+*`stage3/scenes/mcp_demo_scene.js` — 48프레임·24fps, MCP 6툴(`hwarod mcp` stdio) 경유로 렌더한 MP4에서 만든 GIF(256px·12fps로 축소). 왼쪽 `assets/BoxTextured.glb`, 오른쪽 `assets/BoxAnimated.glb`(`pose(time)`를 프레임 수에 맞춰 루프)를 kit 바닥·조명·궤도 카메라 위에 배치한다.*
 
 - 검증: `bash stage3/smoke_mcp.sh` → 두 고립 root에서 `MCP SMOKE OK pass=10 fail=0` 2회, 48프레임·24fps MP4 `aad847a858c42ead5cfe277df2d9ea18`(78,573B) md5 2회 일치, 48/48 PNG md5 일치. 장면·실측·로그 경로는 [`stage3/README.md`](stage3/README.md).
 - GIF 재생성(MCP 산출 MP4 → `docs/images/mcp_gltf.gif`):
@@ -147,7 +150,7 @@ for (let t = 0; t < hw.frames(); t++) {
 - **스냅샷은 데이터 전용**: 살아있는 VM 토큰·GPU 핸들은 저장하지 않는다. 세션 = 코드 + 시드 + 파라미터 → 재생·롤백 가능.
 - **자원 중재**: 동시 렌더 1, 텍스처 예산 128MiB, 초과 잡은 명시적 `texture_budget_exceeded`로 거부.
 - **취소**: 대기 잡은 즉시, 실행 중 잡은 프레임 경계에서. 부분 산출물은 남기지 않는다(`artifacts_removed` 로그).
-- **검증은 tear**: `hwarod`를 자식 프로세스로 띄워 계약 7종을 반복 실행(`RUNS=n`). 반복 실행이 실제로 cancel 경합(TOCTOU)을 잡아내 수정으로 이어졌다 — `docs/research/tear/07-contract-suite.md`
+- **검증은 tear**: `hwarod`를 자식 프로세스로 띄워 계약 8종(`script` 포함)을 반복 실행(`RUNS=n`). 반복 실행이 실제로 cancel 경합(TOCTOU)을 잡아내 수정으로 이어졌다 — `docs/research/tear/07-contract-suite.md`
 
 ## 저장소 구조
 

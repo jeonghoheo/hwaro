@@ -16,8 +16,45 @@ lambert light, and the `hw.kit.*` layer in Psychoscript.
     bash stage3/smoke_pbr9.sh # Stage 9: opt-in GGX PBR / 4 lights / hemisphere IBL / sortBlend / maskShadow (19 frames, 6 negatives) -> PBR9 SMOKE OK
     bash stage3/smoke_stage10.sh # Stage 10: contact sheet / poseBlend+loop / camera up / hwagent / MCP stdio -> STAGE10 SMOKE OK
     bash stage3/smoke_stage11.sh # Stage 11: opt-in clay/toon + depth outline + SSAA + PBR clay + clay shadow + 1080p budget (22 frames, 18 negatives) -> STAGE11 SMOKE OK
-    bash stage3/smoke_mcp.sh  # MCP stdio E2E (5 tools) x2 isolated roots, 48 frames @24fps -> MCP SMOKE OK pass=10 fail=0
-    bash stage3/tear/run.sh   # 7 deterministic contracts on child daemons -> TEAR CONTRACT OK (7)
+    bash stage3/smoke_agentloop.sh # agent loop: 6 MCP tools, hwaro_wait progress, attach full/small/none, TypeScript, timeout, line:column -> AGENTLOOP SMOKE OK pass=21 fail=0
+    bash stage3/smoke_mcp.sh  # MCP stdio E2E (6 tools) x2 isolated roots, 48 frames @24fps -> MCP SMOKE OK pass=10 fail=0
+    bash stage3/tear/run.sh   # 8 deterministic contracts on child daemons -> TEAR CONTRACT OK (8)
+
+## Agent loop: PsychoScript 0.10, limits, hwaro_wait + preview attach (2026-12-16)
+
+Plan: `docs/design/agent-loop-plan.md`, API facts: `docs/research/psychoscript-0.10.0-api.md`.
+
+- **PsychoScript 0.10.0** (`psychoscript = "=0.10.0"`, `psychoscript-std = "=0.8.0"`): scenes compile through
+  `compile_with(CompileOptions::new().typescript(typescript).line_offset(prelude_lines))` and run with explicit
+  `Limits` — `Clock::ThreadCpu` (host render work is not charged), `timeout_ms` default 30000 or
+  `params.script_timeout_ms` (1..=600000), `slice_ms=5000`, `max_steps=50_000_000`,
+  `max_heap_bytes=268435456`, `max_output_bytes=1048576`, `max_result_bytes=65536`,
+  `max_source_bytes=1048576`. Diagnostics are human-readable:
+  `psychoscript failed at {line}:{col} ({kind}): {message} [hint: ...]` (line/col are the scene's own
+  lines; the prelude offset is removed). `outcome.warnings` and `outcome.truncated` become log lines.
+  `typescript: true` on `hwaro_render` / `create_session` enables erasable TypeScript and is stored on
+  the `Session` (`#[serde(default, skip_serializing_if = "is_false")]`); old session JSON stays valid.
+- **MCP (6 tools)**: `hwaro_wait` polls a job every 25ms until a terminal status. With
+  `params._meta.progressToken` it emits `notifications/progress` lines (progressToken/progress/total/message,
+  progress = frames_done, total = frames_total; first state, then only when frames_done increases).
+  Optional `timeout_ms` (1..=3600000) returns
+  `ok=true, done=false, timed_out=true` and the current status; omitted waits until the job ends. Done uses
+  the same builder as `hwaro_result` plus `waited_ms`/`polls`/`progress_notifications`; failed/canceled
+  are terminal with `isError=true` (`canceled`: `ok=false`, `note="job canceled (terminal)"`).
+- **Preview attach**: `hwaro_result` and `hwaro_wait(done)` accept `attach: "full"|"small"|"none"` (default
+  `small`). Source is the job's `contact_sheet.png` when the file exists, else the first sorted
+  `frame_*.png` in `frames_dir`/`artifacts_dir`. `full` is the original PNG bytes; `small` caps the longer
+  side at 512px with deterministic integer box averaging (original reused when both sides are <=512);
+  `none` adds no image block. The image is content block 1 (`{type:"image", data:<standard base64, no
+  newlines>, mimeType:"image/png"}`); content block 0 stays the JSON text and
+  `structuredContent.attach` carries `{mode, attached, source, path, width, height, bytes, source_width,
+  source_height, scaled, reason?}`. Non-done/failed jobs never attach.
+- **Verification**: `bash smoke_agentloop.sh` (Rust-only helper `examples/mcp_agentloop.rs`, no python3/jq)
+  measures `AGENTLOOP SMOKE OK pass=21 fail=0`; `bash tear/run.sh --node` and `bash tear/run.sh` (tear
+  CLI, @anomaly/tear 0.3.0) both add contract `h/script` (`TEAR CONTRACT OK (8)`, 6/6 test files).
+  `cargo test --release` = 51 passed; `MCP SMOKE OK pass=10 fail=0`, `STAGE10 SMOKE OK`,
+  `STAGE11 SMOKE OK`, `PBR9 SMOKE OK`, `GLTF7 SMOKE OK`; existing `smoke_mcp` MP4 md5/bytes and
+  `regress.sh` `BASELINE OK (4)` are unchanged.
 
 ## MCP E2E smoke + demo (unit ②/MCP)
 

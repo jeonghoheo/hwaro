@@ -27,9 +27,13 @@ path = "examples/mcp_stage10.rs"
 name = "stage11_check"
 path = "examples/stage11_check.rs"
 
+[[example]]
+name = "mcp_agentloop"
+path = "examples/mcp_agentloop.rs"
+
 [dependencies]
-psychoscript = "=0.9.0"
-psychoscript-std = "=0.7.0"
+psychoscript = "=0.10.0"
+psychoscript-std = "=0.8.0"
 wgpu = "31.0.1"
 pollster = "0.4"
 png = "0.18.1"

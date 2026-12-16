@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# stage3 smoke_mcp.sh — MCP E2E smoke over the real stdio path (hwarod mcp, 5 tools).
+# stage3 smoke_mcp.sh — MCP E2E smoke over the real stdio path (hwarod mcp, 6 tools).
 #
 #   bash smoke_mcp.sh
 #     build (run/mcp_build.log) -> two isolated E2E runs of target/release/examples/mcp_client
