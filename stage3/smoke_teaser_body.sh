@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# stage3 smoke_teaser_body.sh — teaser body B0 end-to-end smoke:
-#   static scene checks (kit-only, deterministic) -> Blender headless rebuild twice into
+# stage3 smoke_teaser_body.sh — teaser body B1 end-to-end smoke:
+#   static scene checks (kit-only, deterministic, 13 shots) -> Blender headless rebuild twice into
 #   run/teaser_body_smoke_build{1,2} (2 builds md5 identical + matching assets + build_meta ok)
-#   -> GLB byte/structure checks -> own daemon/root/socket -> hwagent run-scene --runs 2
-#   (8 frames 1920x1080) -> dims/md5 determinism/8 distinct shots/pixel sanity/js_log/shots/
-#   result status=done -> artifacts/teaser_body -> daemon shutdown and socket cleanup.
+#   -> GLB byte/structure checks (2 primitives, 2 materials, 2 embedded 512 PNGs, skin/weights) ->
+#   own daemon/root/socket -> hwagent run-scene --runs 2 (13 frames 1920x1080) -> dims/md5
+#   determinism/13 distinct shots/pixel sanity/js_log/shots/result status=done ->
+#   artifacts/teaser_body -> daemon shutdown and socket cleanup.
 #   Last line on success: TEASER BODY OK (exit 0), else TEASER BODY FAILED (exit 1).
 # Writes only run/teaser_body_smoke_* and artifacts/teaser_body. No external interpreter tokens.
 set -euo pipefail
@@ -27,17 +28,17 @@ CHECKS_LOG=run/teaser_body_smoke_checks.log
 OUT=artifacts/teaser_body
 W=1920
 H=1080
-FRAMES=8
+FRAMES=13
 SEED=20261216
-SHOTS="jh_front,jh_threequarter,jh_side,lena_front,lena_threequarter,lena_side,hand_closeup,test_pose"
-SHOT_NAMES=(jh_front jh_threequarter jh_side lena_front lena_threequarter lena_side hand_closeup test_pose)
+SHOTS="jh_front,jh_threequarter,jh_side,jh_back,lena_front,lena_threequarter,lena_side,lena_back,jh_detail,lena_detail,glove_closeup,boots_detail,test_pose_pair"
+SHOT_NAMES=(jh_front jh_threequarter jh_side jh_back lena_front lena_threequarter lena_side lena_back jh_detail lena_detail glove_closeup boots_detail test_pose_pair)
 
 fails=0
 T0=$(date +%s)
 ok()  { printf '  ok    %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 
-echo "== stage3 teaser body B0 smoke ($ROOT)"
+echo "== stage3 teaser body B1 smoke ($ROOT)"
 
 # --- 0. own namespace only --------------------------------------------------
 mkdir -p run artifacts
@@ -46,7 +47,7 @@ rm -f "$SOCK" "$DLOG" "$BLOG1" "$BLOG2" "$CLOG" "$CHECKS_LOG"
 mkdir -p "$OUT" "$DRUN" "$RUN1" "$RUN2"
 ok "clean: $OUT, $DRUN, $RUN1, $RUN2 rebuilt (other run/artifacts untouched)"
 
-# --- 1. static scene checks: kit-only, deterministic ------------------------
+# --- 1. static scene checks: kit-only, deterministic, 13 shots -------------
 n_tri=$(grep -c 'hw\.tri' "$SCENE" || true)
 n_reset=$(grep -c 'hw\.reset' "$SCENE" || true)
 n_rand=$(grep -c 'Math\.random\|Date\.now\|new Date' "$SCENE" || true)
@@ -73,6 +74,21 @@ if grep -q 'hw\.kit\.gltf("assets/teaser/body/jeongho_body.glb")' "$SCENE" \
 else
   bad "scene missing gltf paths / clay / postFX / TEASER BODY|FRAME log lines / testpose"
 fi
+if grep -q 'tonemap: "none"' "$SCENE" && grep -q 'bloom: 0.0' "$SCENE"; then
+  ok "scene uses 8-bit finish path (tonemap none, bloom 0; 128MiB texture budget)"
+else
+  bad "scene missing 8-bit finish settings (tonemap none / bloom 0)"
+fi
+miss_names=0
+for sname in "${SHOT_NAMES[@]}"; do
+  if ! grep -q "name: \"${sname}\"" "$SCENE"; then
+    bad "scene missing shot definition: $sname"
+    miss_names=$((miss_names + 1))
+  fi
+done
+if [ "$miss_names" -eq 0 ]; then
+  ok "scene defines all $FRAMES shots (jh/lena front, 3/4, side, back + details + test pose)"
+fi
 FORBIDDEN_I="py""thon3"
 FORBIDDEN_J="j""q"
 n_forbid_i=$(grep -c "$FORBIDDEN_I" "${BASH_SOURCE[0]}" || true)
@@ -86,13 +102,16 @@ fi
 # --- 2. Blender rebuild twice -> md5 determinism + assets match + meta ok ---
 build_once() { # $1 out_dir, $2 log, $3 label
   local out="$1" log="$2" label="$3"
+  local bt0 bt1
+  bt0=$(date +%s)
   if "$BLENDER" -b --factory-startup --python "$BUILD_SCRIPT" -- "$out" >"$log" 2>&1 \
      && grep -q 'BUILD OK teaser_body' "$log" \
      && [ -s "$out/jeongho_body.glb" ] && [ -s "$out/lena_body.glb" ] \
      && [ -s "$out/build_meta.json" ] \
      && grep -q '"ok": true' "$out/build_meta.json" \
      && ! grep -q '"ok": false' "$out/build_meta.json"; then
-    ok "$label: $(grep 'BUILD OK teaser_body' "$log" | tail -1)"
+    bt1=$(date +%s)
+    ok "$label ($((bt1 - bt0))s): $(grep 'BUILD OK teaser_body' "$log" | tail -1)"
   else
     bad "$label failed (see $log)"
     tail -20 "$log" || true
@@ -110,6 +129,17 @@ for ch in jeongho lena; do
     bad "glb md5 mismatch ${ch}: assets=$a_assets build1=$a_b1 build2=$a_b2"
   fi
 done
+if [ -s "assets/teaser/body/build_meta.json" ] \
+   && grep -q '"primitives": 2' "assets/teaser/body/build_meta.json" \
+   && grep -q '"materials": 2' "assets/teaser/body/build_meta.json" \
+   && grep -q '"images": 2' "assets/teaser/body/build_meta.json" \
+   && grep -q '"joints": 104' "assets/teaser/body/build_meta.json" \
+   && grep -q '"max_influences": 4' "assets/teaser/body/build_meta.json" \
+   && grep -q '"zero_weight_vertices": 0' "assets/teaser/body/build_meta.json"; then
+  ok "build_meta B1: primitives 2 / materials 2 / images 2 / joints 104 / max_influences 4 / zero_weight 0"
+else
+  bad "build_meta missing expected B1 contract values (primitives/materials/images/joints/weights)"
+fi
 
 # --- 3. GLB structure checks (hwaro constraints, raw greps on GLB bytes) ----
 for ch in jeongho lena; do
@@ -137,6 +167,15 @@ for ch in jeongho lena; do
     ok "glb structure ${ch}: no JOINTS_1/WEIGHTS_1/TEXCOORD_1"
   else
     bad "glb structure ${ch}: forbidden JOINTS_1/WEIGHTS_1/TEXCOORD_1 present"
+  fi
+  n_png=$(grep -a -o 'image/png' "$g" | wc -l | tr -d ' ' || true)
+  prim_line=$(grep -a -o '"primitives":\[[^]]*\]' "$g" | head -1 || true)
+  n_prim=$(printf '%s' "$prim_line" | grep -o '"indices"' | wc -l | tr -d ' ' || true)
+  if [ "$n_png" -eq 2 ] && [ "$n_prim" -eq 2 ] \
+     && printf '%s' "$prim_line" | grep -q '"material":1'; then
+    ok "glb structure ${ch}: 2 primitives (materials 0/1), 2 embedded PNG images"
+  else
+    bad "glb structure ${ch}: primitives=$n_prim pngs=$n_png (want 2/2 with material 1)"
   fi
 done
 
@@ -184,7 +223,7 @@ if [ "$ready" -ne 1 ]; then
 fi
 ok "daemon ready on $SOCK (root=$DRUN pid=$DPID)"
 
-# --- 5. hwagent: 2 renders, 8 frames 1920x1080, validation, copy, summary ---
+# --- 5. hwagent: 2 renders, 13 frames 1920x1080, validation, copy, summary --
 RUN_T0=$(date +%s)
 if "$AGENT" run-scene \
   --scene "$SCENE" --out "$OUT" --run-root "$DRUN" --sock "$SOCK" \

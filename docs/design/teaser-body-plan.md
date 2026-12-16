@@ -1,7 +1,7 @@
 # 티저 바디 B0 계획 — MPFB2 CC0 전신(목 아래)·손·리그 기술 게이트
 
 - 기준일: 2026-12-16
-- 상태: **B0 완료·검증(2026-12-16, 미커밋) — 사용자 판정 대기** (사용자 선택: 병행 트랙 A — 몸·복장·리그, "응 저렇게 착수해")
+- 상태: **B0 완료·검증·커밋(ad74ce8, 2026-12-16)** — B1(자체 판정 재수정·복장·피부 텍스처) 착수: `docs/design/teaser-body-b1-plan.md` (사용자 지시: "이제 니가 보고 이상한거 없는지 판단하에 재수정들어가줘 그리고 옷같은거도 입혀봐")
 - 작업 트리: `/Users/heojeongho/.local/share/opencode/worktree/e49238/teaser-body` (브랜치 `feat/teaser-body`, 기준 `main` `ac0baf1`)
 - 병행 세션: `teaser` 워크트리(`feat/teaser`)에서 정호·레나 헤드/얼굴 A안 제작 중 — 이 트랙은 그 파일·문서를 건드리지 않는다.
 - 참고(read-only 복사, ignored): `stage3/run/teaser_body_ref/` — heads 계획·빌드 스크립트·build_meta·헤드 GLB, `character-anatomy-spec.md`(2026-12-16 개정), `teaser-plan.md`, Stage 12 캐릭터 문서·스크립트.

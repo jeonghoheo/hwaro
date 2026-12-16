@@ -1,4 +1,390 @@
 {
+  "b1": {
+    "aggregate": {
+      "jeongho": {
+        "glb_bytes": 3681680,
+        "glb_images": 2,
+        "glb_materials": 2,
+        "glb_md5": "499e21407feb177ebfb76efb23c65631",
+        "glb_primitives": 2,
+        "glb_triangles": 101368,
+        "glb_vertices": 52169,
+        "outfit_parts": 34,
+        "outfit_triangles": 83020,
+        "outfit_vertices": 42023
+      },
+      "lena": {
+        "glb_bytes": 3634876,
+        "glb_images": 2,
+        "glb_materials": 2,
+        "glb_md5": "7f516708f633ede57015832f00d19d58",
+        "glb_primitives": 2,
+        "glb_triangles": 99868,
+        "glb_vertices": 51408,
+        "outfit_parts": 31,
+        "outfit_triangles": 81664,
+        "outfit_vertices": 41333
+      }
+    },
+    "date": "2026-12-16",
+    "encoding": "all embedded PNG pixels stored as lin_to_srgb(display sRGB palette) per heads enc_arr/leads disp convention",
+    "limits": [
+      "procedural clay approximation, no cloth simulation, single pose frame",
+      "head/hair/face/headband/earrings/glasses are out of this track (head session)",
+      "real head GLB assembly not rendered in this track (placement contract numbers only)",
+      "visible visual inspection of final preview frames recorded in README/review (main)"
+    ],
+    "materials": [
+      "skin (512x512 base-UV painted, lin_to_srgb)",
+      "outfit palette atlas (512x512, 16x16 cells x 32 px, lin_to_srgb, unused cells mid grey)"
+    ],
+    "outfit_manifest": {
+      "jeongho": "olive/charcoal parka: smooth yoke torso shell (shoulder caps) + inner lining + hem band + front placket + zipper + 4 buttons + 2 toggles + 2 flap pockets w/ snaps + slanted welt lines + side/back seams + larger draped hood w/ seam; compact shearling collar band + 30 full-circle puffs; cream knit turtleneck (2 ribbed bands); navy scarf (2 loops + knot + smooth Catmull tail + 4 fringe); 5-finger gloves (body-surface shell, CC1) + overlapping glove/knit/sleeve cuff cylinders; dark slate pants (shell ending inside boot shaft); brown boots (shell over pants + rounded toe boxes + thick sole + heel + cuff + tongue + 4 lace bars).",
+      "lena": "mint A-line wool coat: smooth yoke torso shell (shoulder caps) + inner lining + hem band + front edge strip + 2 lapels + standing collar band + side/back seams; belt + silver/pearl buckle; 5 pearl buttons (3 above belt, 2 below) + 2 flap pockets w/ pearl buttons; cream knit scarf (2 loops + knot + smooth Catmull tail + 4 fringe); cream 5-finger gloves (body-surface shell, CC1) + overlapping glove/sleeve cuff cylinders; dark leggings (shell ending inside boot shaft); brown fur boots (shell over leggings + rounded toe boxes + thick sole + heel + fur ring + 20-puff fur cluster)."
+    },
+    "palette_display": {
+      "boot_jh": [
+        0.46,
+        0.31,
+        0.2
+      ],
+      "boot_jh_dk": [
+        0.3,
+        0.2,
+        0.13
+      ],
+      "boot_lena": [
+        0.52,
+        0.33,
+        0.2
+      ],
+      "boot_lena_dk": [
+        0.36,
+        0.22,
+        0.13
+      ],
+      "coat_jh": [
+        0.48,
+        0.53,
+        0.44
+      ],
+      "coat_jh_dk": [
+        0.34,
+        0.38,
+        0.31
+      ],
+      "coat_jh_lining": [
+        0.68,
+        0.58,
+        0.4
+      ],
+      "fur": [
+        0.95,
+        0.88,
+        0.75
+      ],
+      "fur_dk": [
+        0.84,
+        0.74,
+        0.6
+      ],
+      "glove_jh": [
+        0.32,
+        0.34,
+        0.42
+      ],
+      "glove_jh_dk": [
+        0.24,
+        0.26,
+        0.33
+      ],
+      "glove_lena": [
+        0.97,
+        0.93,
+        0.84
+      ],
+      "glove_lena_dk": [
+        0.88,
+        0.82,
+        0.71
+      ],
+      "knit_cream": [
+        1.0,
+        0.97,
+        0.89
+      ],
+      "knit_cream_sh": [
+        0.95,
+        0.9,
+        0.8
+      ],
+      "lace": [
+        0.76,
+        0.65,
+        0.49
+      ],
+      "leg_lena": [
+        0.22,
+        0.19,
+        0.26
+      ],
+      "leg_lena_dk": [
+        0.16,
+        0.14,
+        0.19
+      ],
+      "mint": [
+        0.61,
+        0.87,
+        0.76
+      ],
+      "mint_dk": [
+        0.43,
+        0.69,
+        0.58
+      ],
+      "mint_lt": [
+        0.74,
+        0.94,
+        0.86
+      ],
+      "pants_jh": [
+        0.34,
+        0.37,
+        0.46
+      ],
+      "pants_jh_dk": [
+        0.26,
+        0.28,
+        0.36
+      ],
+      "pearl": [
+        0.99,
+        0.975,
+        0.94
+      ],
+      "scarf_navy": [
+        0.32,
+        0.42,
+        0.62
+      ],
+      "scarf_navy_dk": [
+        0.23,
+        0.31,
+        0.48
+      ],
+      "shearling": [
+        0.99,
+        0.91,
+        0.78
+      ],
+      "shearling_dk": [
+        0.89,
+        0.79,
+        0.65
+      ],
+      "silver": [
+        0.788,
+        0.8,
+        0.831
+      ],
+      "silver_dk": [
+        0.62,
+        0.639,
+        0.675
+      ],
+      "sole": [
+        0.14,
+        0.13,
+        0.12
+      ],
+      "zip": [
+        0.86,
+        0.84,
+        0.78
+      ]
+    },
+    "palette_stored_encoded": {
+      "boot_jh": [
+        0.70837,
+        0.59262,
+        0.48453
+      ],
+      "boot_jh_dk": [
+        0.58383,
+        0.48453,
+        0.39588
+      ],
+      "boot_lena": [
+        0.74838,
+        0.60971,
+        0.48453
+      ],
+      "boot_lena_dk": [
+        0.63425,
+        0.50639,
+        0.39588
+      ],
+      "coat_jh": [
+        0.72203,
+        0.75478,
+        0.69436
+      ],
+      "coat_jh_dk": [
+        0.61803,
+        0.64996,
+        0.59262
+      ],
+      "coat_jh_lining": [
+        0.84339,
+        0.78578,
+        0.66519
+      ],
+      "fur": [
+        0.97769,
+        0.94528,
+        0.88083
+      ],
+      "fur_dk": [
+        0.92607,
+        0.87561,
+        0.79774
+      ],
+      "glove_jh": [
+        0.60124,
+        0.61803,
+        0.67998
+      ],
+      "glove_jh_dk": [
+        0.52711,
+        0.54685,
+        0.60971
+      ],
+      "glove_lena": [
+        0.9867,
+        0.96858,
+        0.92607
+      ],
+      "glove_lena_dk": [
+        0.94528,
+        0.91627,
+        0.8597
+      ],
+      "knit_cream": [
+        1.0,
+        0.9867,
+        0.95
+      ],
+      "knit_cream_sh": [
+        0.97769,
+        0.95469,
+        0.90633
+      ],
+      "lace": [
+        0.886,
+        0.82666,
+        0.72873
+      ],
+      "leg_lena": [
+        0.50639,
+        0.47312,
+        0.54685
+      ],
+      "leg_lena_dk": [
+        0.43663,
+        0.41002,
+        0.47312
+      ],
+      "mint": [
+        0.80363,
+        0.94052,
+        0.886
+      ],
+      "mint_dk": [
+        0.68722,
+        0.84887,
+        0.78578
+      ],
+      "mint_lt": [
+        0.87561,
+        0.97315,
+        0.93574
+      ],
+      "pants_jh": [
+        0.61803,
+        0.64217,
+        0.70837
+      ],
+      "pants_jh_dk": [
+        0.54685,
+        0.56573,
+        0.63425
+      ],
+      "pearl": [
+        0.99559,
+        0.98893,
+        0.97315
+      ],
+      "scarf_navy": [
+        0.60124,
+        0.67998,
+        0.80947
+      ],
+      "scarf_navy_dk": [
+        0.51688,
+        0.59262,
+        0.72203
+      ],
+      "shearling": [
+        0.99559,
+        0.95935,
+        0.89624
+      ],
+      "shearling_dk": [
+        0.95,
+        0.90131,
+        0.82666
+      ],
+      "silver": [
+        0.9003,
+        0.90633,
+        0.92168
+      ],
+      "silver_dk": [
+        0.80947,
+        0.82041,
+        0.84063
+      ],
+      "sole": [
+        0.41002,
+        0.39588,
+        0.38109
+      ],
+      "zip": [
+        0.93574,
+        0.92607,
+        0.89624
+      ]
+    },
+    "plan": "docs/design/teaser-body-b1-plan.md",
+    "preview_scene": "stage3/scenes/teaser_body_scene.js (1920x1080, 13 shots, kit-only, 8-bit finish path: clay toon bands 3 softness 0.50 + wrap 0.52 grain 0.026 grainScale 10 rim 0.13; postFX aa 2 exposure 1.0 tonemap none bloom 0 brightness 1.02 contrast 1.03 saturation 1.05 vignette 0.03 outline width 1 threshold 0.08 color 0.08/0.075/0.10; warm retro studio wall+cream panel+coral/mustard accents+floor plane; HDR path disabled for 128MiB texture budget)",
+    "scope": "B0 self-audit fixes (skin lin_to_srgb 512 UV-projected paint, warm clay/postFX preview without HDR path) + original procedural B1 outfit (single skinned mesh, 2 primitives / 2 materials / 2 embedded 512 PNG)",
+    "shots": [
+      "jh_front",
+      "jh_threequarter",
+      "jh_side",
+      "jh_back",
+      "lena_front",
+      "lena_threequarter",
+      "lena_side",
+      "lena_back",
+      "jh_detail",
+      "lena_detail",
+      "glove_closeup",
+      "boots_detail",
+      "test_pose_pair"
+    ]
+  },
   "blender_version": "5.3.0",
   "characters": {
     "jeongho": {
@@ -59,13 +445,53 @@
           "ok": true
         },
         {
-          "detail": "finite=True max_disp=0.6822 stretch=[0.2452,2.6247] deg_tris=0 min_area_ratio=0.147",
+          "detail": "finite=True max_disp=0.6845 stretch=[0.1955,2.6247] deg_tris=0 min_area_ratio=0.147 parts=35",
           "name": "test_pose_deform",
+          "ok": true
+        },
+        {
+          "detail": "parts=35 worst_stretch=2.6247 worst_min_area_ratio=0.1466",
+          "name": "test_pose_parts_ok",
+          "ok": true
+        },
+        {
+          "detail": "seam=1.47610 ring=48 perim=0.4021 center=(0.00000,-0.09919) off=1.61030 cut=-0.13421 body_v=10146 body_t=18348 joints=104 diffs={'seam_y': 3e-06, 'ring_vertices': 0, 'body_perimeter_m': 4.3e-05, 'center_x_m': 0.0, 'center_z_m': 1e-06, 'head_offset_y_m': 5e-06, 'neck_cut_y_m': 2e-06, 'body_vertices': 0, 'body_triangles': 0}",
+          "name": "contract_unchanged",
+          "ok": true
+        },
+        {
+          "detail": "prims=2 materials=2 images=2 textures=2 skins=1 joints=104 anim=['testpose'] dur=1.000",
+          "name": "glb_b1_contract",
+          "ok": true
+        },
+        {
+          "detail": "glb_max_y=1.47610 seam_y=1.47610 outfit_max_y=1.47310",
+          "name": "glb_aabb_max_y_seam",
+          "ok": true
+        },
+        {
+          "detail": "glb_min_y=0.000000 outfit_min_y=0.000000",
+          "name": "glb_min_y_zero",
+          "ok": true
+        },
+        {
+          "detail": "glb_x_center=0.000000 (xmin=-0.62935 xmax=0.62935)",
+          "name": "glb_x_center_zero",
+          "ok": true
+        },
+        {
+          "detail": "parts=34 max_inf=4 zero=0",
+          "name": "outfit_weights_ok",
+          "ok": true
+        },
+        {
+          "detail": "outfit_max_y=1.47310 (limit 1.47585) outfit_min_y=0.000000 clamped=0",
+          "name": "outfit_seam_limit",
           "ok": true
         }
       ],
       "glb": {
-        "accessors": 283,
+        "accessors": 289,
         "animation_channels": [
           312
         ],
@@ -76,18 +502,18 @@
         "animations": 1,
         "bounds": {
           "max": [
-            0.62736,
+            0.62935,
             1.4761,
-            0.26032
+            0.26212
           ],
           "min": [
-            -0.62736,
+            -0.62935,
             0.0,
-            -0.24027
+            -0.33371
           ]
         },
         "buffers": 1,
-        "bytes": 844332,
+        "bytes": 3681680,
         "checks": [
           {
             "detail": "used=0 required=0 extension_keys=0",
@@ -95,13 +521,33 @@
             "ok": true
           },
           {
-            "detail": "buffers=1 uri=False byteLength=752512 bin=752512",
+            "detail": "buffers=1 uri=0 byteLength=3587900 bin=3587900",
             "name": "single_embedded_buffer",
             "ok": true
           },
           {
-            "detail": "images=1 [jeongho_skin:128x128:image/png]",
+            "detail": "images=2 [jeongho_skin:512x512:image/png, jeongho_outfit_atlas:512x512:image/png]",
             "name": "embedded_png_images",
+            "ok": true
+          },
+          {
+            "detail": "count=2 dims=[(512, 512), (512, 512)]",
+            "name": "images_two_512_png",
+            "ok": true
+          },
+          {
+            "detail": "textures=2",
+            "name": "textures_count",
+            "ok": true
+          },
+          {
+            "detail": "texture_sources_ok=True textures=2",
+            "name": "texture_sources_valid",
+            "ok": true
+          },
+          {
+            "detail": "materials=2 [jeongho_skin_mat:True, jeongho_outfit_mat:True]",
+            "name": "materials_two_textured",
             "ok": true
           },
           {
@@ -110,12 +556,12 @@
             "ok": true
           },
           {
-            "detail": "accessors=283 sparse=False",
+            "detail": "accessors=289 sparse=False",
             "name": "no_sparse_accessors",
             "ok": true
           },
           {
-            "detail": "prims=1 attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0'] indices=True",
+            "detail": "prims=2 [p0:mat=0:attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0']:idx=True; p1:mat=1:attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0']:idx=True]",
             "name": "primitive_attributes",
             "ok": true
           },
@@ -130,56 +576,123 @@
             "ok": true
           },
           {
+            "detail": "skins=1 joints=104",
+            "name": "skin_joints_104",
+            "ok": true
+          },
+          {
             "detail": "animations=['testpose'] channels=[312] duration=1.000",
             "name": "animation_testpose",
             "ok": true
           },
           {
-            "detail": "sum=[1.000000,1.000000] w=[0.00000,1.00000] max_joint=103 joints=104",
+            "detail": "verts=52169 sum=[1.000000,1.000000] comp=[0.00000,1.00000] min_pos=0.00010 influences=[1..4] zero=0 max_joint=103 joints=104",
             "name": "weights_normalized_joints_valid",
             "ok": true
           },
           {
-            "detail": "min=[-0.62736, 0.0, -0.24027] max=[0.62736, 1.4761, 0.26032]",
+            "detail": "min=[-0.62935, 0.0, -0.33371] max=[0.62935, 1.4761, 0.26212]",
             "name": "position_finite_bounds",
             "ok": true
           },
           {
-            "detail": "indices=55044 vertices=10146",
+            "detail": "prims=2 indices=[p0:55044,p1:249060] triangles=101368 verts=52169",
             "name": "indices_valid",
+            "ok": true
+          },
+          {
+            "detail": "prims=2 all NORMAL VEC3 float count==POSITION",
+            "name": "normals_valid_accessors",
+            "ok": true
+          },
+          {
+            "detail": "prims=2 all TEXCOORD_0 VEC2 float count==POSITION",
+            "name": "texcoord0_valid_accessors",
+            "ok": true
+          },
+          {
+            "detail": "prims=2",
+            "name": "primitives_two",
             "ok": true
           }
         ],
         "extensions_required": 0,
         "extensions_used": 0,
         "image_desc": [
-          "jeongho_skin:128x128:image/png"
+          "jeongho_skin:512x512:image/png",
+          "jeongho_outfit_atlas:512x512:image/png"
         ],
-        "images": 1,
+        "images": 2,
+        "influence_histogram": {
+          "1": 8604,
+          "2": 17545,
+          "3": 14414,
+          "4": 11606
+        },
         "joints": 104,
-        "materials": 1,
-        "md5": "e87d34fad0bad9459b57cc1b62e82ec4",
+        "materials": 2,
+        "max_influences": 4,
+        "md5": "499e21407feb177ebfb76efb23c65631",
         "meshes": 1,
+        "min_influences": 1,
         "ok": true,
         "path": "assets/teaser/body/jeongho_body.glb",
         "post": {
-          "bin_bytes": 752512,
-          "json_bytes": 91792
+          "bin_bytes": 3587900,
+          "json_bytes": 93752
         },
-        "primitives": 1,
+        "prim_details": [
+          {
+            "attrs": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "material": 0,
+            "prim": 0,
+            "triangles": 18348,
+            "vertices": 10146,
+            "weights": {
+              "sum_min": 0.0001,
+              "zero_vertices": 0
+            }
+          },
+          {
+            "attrs": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "material": 1,
+            "prim": 1,
+            "triangles": 83020,
+            "vertices": 42023,
+            "weights": {
+              "sum_min": 0.0001,
+              "zero_vertices": 0
+            }
+          }
+        ],
+        "primitives": 2,
         "samplers": 1,
         "skins": 1,
-        "textures": 1,
-        "triangles": 18348,
-        "vertices": 10146,
+        "textures": 2,
+        "triangles": 101368,
+        "vertices": 52169,
         "weight_min_max": [
           0.0,
           1.0
         ],
+        "weight_min_positive": 0.0001,
         "weight_sum_range": [
           1.0,
           1.0
-        ]
+        ],
+        "zero_weight_vertices": 0
       },
       "height_fit": {
         "body_below_cut_pre_m": 1.54562,
@@ -225,6 +738,2334 @@
         "scale_from_eye_sep": 0.10876
       },
       "ok": true,
+      "outfit": {
+        "character": "jeongho",
+        "coat_colors": [
+          "coat_jh",
+          "coat_jh_dk",
+          "coat_jh_lining"
+        ],
+        "coat_hem_y_m": 0.73,
+        "coat_profile": {
+          "ease_at_hem_m": 0.048,
+          "ease_at_top_m": 0.034,
+          "grid_points": 47,
+          "grid_step_m": 0.02,
+          "hem_rx_m": 0.2586,
+          "hem_ry_m": 0.14,
+          "max_body_containment_ratio": 0.8994,
+          "superellipse_exp": 0.9,
+          "top_ring_y_m": 1.4621,
+          "top_rx_m": 0.0971,
+          "top_ry_m": 0.0971,
+          "y_max_m": 1.4621,
+          "y_min_m": 0.73
+        },
+        "coat_top_y_m": 1.4621,
+        "isolated_components_note": "single skinned mesh with 2 material slots (skin + outfit atlas)",
+        "outfit_bounds_hw": {
+          "max": [
+            0.62935,
+            1.4731,
+            0.26212
+          ],
+          "min": [
+            -0.62935,
+            0.0,
+            -0.33371
+          ]
+        },
+        "parts": [
+          {
+            "chunks": 1,
+            "colors": [
+              "coat_jh"
+            ],
+            "name": "coat_body",
+            "triangles": 4048,
+            "vertices": 2068,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 3.2e-05,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "coat_jh_lining"
+            ],
+            "name": "coat_lining",
+            "triangles": 1144,
+            "vertices": 660,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.000112,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "coat_jh_dk"
+            ],
+            "name": "hem_band",
+            "triangles": 640,
+            "vertices": 320,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.012681,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 3,
+            "colors": [
+              "coat_jh_dk"
+            ],
+            "name": "coat_seams",
+            "triangles": 468,
+            "vertices": 240,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 0.003297,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "coat_jh_dk"
+            ],
+            "name": "placket",
+            "triangles": 204,
+            "vertices": 104,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.030563,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "zip"
+            ],
+            "name": "zipper",
+            "triangles": 312,
+            "vertices": 160,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.31094,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 4,
+            "colors": [
+              "coat_jh_lining"
+            ],
+            "name": "buttons",
+            "triangles": 672,
+            "vertices": 344,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.003474,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 4,
+            "colors": [
+              "coat_jh_lining"
+            ],
+            "name": "toggles",
+            "triangles": 340,
+            "vertices": 178,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.047934,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 4,
+            "colors": [
+              "coat_jh_dk"
+            ],
+            "name": "pockets",
+            "triangles": 616,
+            "vertices": 316,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.275,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "coat_jh_lining"
+            ],
+            "name": "pocket_snaps",
+            "triangles": 240,
+            "vertices": 124,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.243242,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "coat_jh"
+            ],
+            "name": "hood",
+            "triangles": 400,
+            "vertices": 202,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "coat_jh_dk"
+            ],
+            "name": "hood_seam",
+            "triangles": 120,
+            "vertices": 62,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "knit_cream_sh",
+              "knit_cream"
+            ],
+            "name": "turtleneck",
+            "triangles": 1296,
+            "vertices": 648,
+            "weight_method": "procedural_neck_chain",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 1,
+              "min_positive_weight": 0.018342,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "shearling_dk"
+            ],
+            "name": "shearling_collar",
+            "triangles": 560,
+            "vertices": 282,
+            "weight_method": "procedural_neck_chain",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 2,
+              "min_positive_weight": 0.069541,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 30,
+            "colors": [
+              "shearling_dk",
+              "shearling"
+            ],
+            "name": "shearling_puffs",
+            "triangles": 3600,
+            "vertices": 1860,
+            "weight_method": "rigid_procedural_neck",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 3,
+              "min_positive_weight": 0.045712,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "scarf_navy"
+            ],
+            "name": "scarf_loop",
+            "triangles": 720,
+            "vertices": 360,
+            "weight_method": "procedural_neck_chain",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 2,
+              "min_positive_weight": 0.055588,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "scarf_navy_dk"
+            ],
+            "name": "scarf_loop_dk",
+            "triangles": 720,
+            "vertices": 360,
+            "weight_method": "procedural_neck_chain",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 2,
+              "min_positive_weight": 0.045976,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "scarf_navy"
+            ],
+            "name": "scarf_knot",
+            "triangles": 224,
+            "vertices": 114,
+            "weight_method": "rigid_procedural_neck",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.409259,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "scarf_navy"
+            ],
+            "name": "scarf_tail",
+            "triangles": 312,
+            "vertices": 158,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 0.000247,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 4,
+            "colors": [
+              "scarf_navy_dk"
+            ],
+            "name": "scarf_fringe",
+            "triangles": 192,
+            "vertices": 104,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "glove_jh"
+            ],
+            "name": "gloves",
+            "triangles": 26720,
+            "vertices": 13410,
+            "weight_method": "body_inherit_top4_normalized_cc1",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 1.3e-05,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "boot_jh"
+            ],
+            "name": "boots",
+            "triangles": 18800,
+            "vertices": 9446,
+            "weight_method": "body_inherit_top4_normalized_cc1",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 1.2e-05,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "pants_jh"
+            ],
+            "name": "pants",
+            "triangles": 10368,
+            "vertices": 5273,
+            "weight_method": "body_inherit_top4_normalized_cc1",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 2,
+              "min_positive_weight": 5e-06,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "coat_jh"
+            ],
+            "name": "sleeves",
+            "triangles": 2296,
+            "vertices": 1178,
+            "weight_method": "procedural_arm_chain_by_ring",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 1,
+              "min_positive_weight": 0.006695,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "coat_jh"
+            ],
+            "name": "shoulder_caps",
+            "triangles": 792,
+            "vertices": 400,
+            "weight_method": "rigid_procedural_shoulder_blend",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.5,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "sole"
+            ],
+            "name": "boot_soles",
+            "triangles": 448,
+            "vertices": 228,
+            "weight_method": "rigid_foot_bone",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "sole"
+            ],
+            "name": "boot_heels",
+            "triangles": 128,
+            "vertices": 68,
+            "weight_method": "rigid_foot_bone",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "boot_jh"
+            ],
+            "name": "boot_foot_boxes",
+            "triangles": 2912,
+            "vertices": 1460,
+            "weight_method": "rigid_foot_bone",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "boot_jh_dk"
+            ],
+            "name": "boot_cuffs",
+            "triangles": 896,
+            "vertices": 448,
+            "weight_method": "procedural_leg_chain",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.005475,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "boot_jh_dk"
+            ],
+            "name": "boot_tongues",
+            "triangles": 336,
+            "vertices": 172,
+            "weight_method": "rigid_procedural_leg",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 8,
+            "colors": [
+              "lace"
+            ],
+            "name": "boot_laces",
+            "triangles": 768,
+            "vertices": 400,
+            "weight_method": "rigid_procedural_leg",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "glove_jh"
+            ],
+            "name": "glove_wrist_bands",
+            "triangles": 576,
+            "vertices": 292,
+            "weight_method": "procedural_arm_chain",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.019586,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "knit_cream"
+            ],
+            "name": "glove_knit_cuffs",
+            "triangles": 576,
+            "vertices": 292,
+            "weight_method": "procedural_arm_chain",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.035105,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "coat_jh_dk"
+            ],
+            "name": "sleeve_cuffs",
+            "triangles": 576,
+            "vertices": 292,
+            "weight_method": "procedural_arm_chain",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          }
+        ],
+        "parts_count": 34,
+        "seam_clamp": {
+          "clamped_vertices": 0,
+          "seam_limit_y_m": 1.47585
+        },
+        "shell_info": {
+          "boots": {
+            "source_faces": 2350
+          },
+          "gloves": {
+            "source_faces": 3340
+          },
+          "pants": {
+            "source_faces": 1296
+          },
+          "sleeves": {
+            "method": "procedural_arm_tube",
+            "segments": 28,
+            "stations": 21
+          }
+        },
+        "triangles": 83020,
+        "vertices": 42023,
+        "weight_histogram": {
+          "1": 7313,
+          "2": 13891,
+          "3": 12096,
+          "4": 8723
+        }
+      },
+      "outfit_atlas": {
+        "cell_px": 32,
+        "cells": 16,
+        "cells_meta": {
+          "boot_jh": {
+            "cell": [
+              13,
+              0
+            ],
+            "display_rgb": [
+              0.46,
+              0.31,
+              0.2
+            ],
+            "index": 13,
+            "stored_rgb": [
+              0.70837,
+              0.59262,
+              0.48453
+            ]
+          },
+          "boot_jh_dk": {
+            "cell": [
+              14,
+              0
+            ],
+            "display_rgb": [
+              0.3,
+              0.2,
+              0.13
+            ],
+            "index": 14,
+            "stored_rgb": [
+              0.58383,
+              0.48453,
+              0.39588
+            ]
+          },
+          "boot_lena": {
+            "cell": [
+              8,
+              1
+            ],
+            "display_rgb": [
+              0.52,
+              0.33,
+              0.2
+            ],
+            "index": 24,
+            "stored_rgb": [
+              0.74838,
+              0.60971,
+              0.48453
+            ]
+          },
+          "boot_lena_dk": {
+            "cell": [
+              9,
+              1
+            ],
+            "display_rgb": [
+              0.36,
+              0.22,
+              0.13
+            ],
+            "index": 25,
+            "stored_rgb": [
+              0.63425,
+              0.50639,
+              0.39588
+            ]
+          },
+          "coat_jh": {
+            "cell": [
+              0,
+              0
+            ],
+            "display_rgb": [
+              0.48,
+              0.53,
+              0.44
+            ],
+            "index": 0,
+            "stored_rgb": [
+              0.72203,
+              0.75478,
+              0.69436
+            ]
+          },
+          "coat_jh_dk": {
+            "cell": [
+              1,
+              0
+            ],
+            "display_rgb": [
+              0.34,
+              0.38,
+              0.31
+            ],
+            "index": 1,
+            "stored_rgb": [
+              0.61803,
+              0.64996,
+              0.59262
+            ]
+          },
+          "coat_jh_lining": {
+            "cell": [
+              2,
+              0
+            ],
+            "display_rgb": [
+              0.68,
+              0.58,
+              0.4
+            ],
+            "index": 2,
+            "stored_rgb": [
+              0.84339,
+              0.78578,
+              0.66519
+            ]
+          },
+          "fur": {
+            "cell": [
+              10,
+              1
+            ],
+            "display_rgb": [
+              0.95,
+              0.88,
+              0.75
+            ],
+            "index": 26,
+            "stored_rgb": [
+              0.97769,
+              0.94528,
+              0.88083
+            ]
+          },
+          "fur_dk": {
+            "cell": [
+              11,
+              1
+            ],
+            "display_rgb": [
+              0.84,
+              0.74,
+              0.6
+            ],
+            "index": 27,
+            "stored_rgb": [
+              0.92607,
+              0.87561,
+              0.79774
+            ]
+          },
+          "glove_jh": {
+            "cell": [
+              11,
+              0
+            ],
+            "display_rgb": [
+              0.32,
+              0.34,
+              0.42
+            ],
+            "index": 11,
+            "stored_rgb": [
+              0.60124,
+              0.61803,
+              0.67998
+            ]
+          },
+          "glove_jh_dk": {
+            "cell": [
+              12,
+              0
+            ],
+            "display_rgb": [
+              0.24,
+              0.26,
+              0.33
+            ],
+            "index": 12,
+            "stored_rgb": [
+              0.52711,
+              0.54685,
+              0.60971
+            ]
+          },
+          "glove_lena": {
+            "cell": [
+              12,
+              1
+            ],
+            "display_rgb": [
+              0.97,
+              0.93,
+              0.84
+            ],
+            "index": 28,
+            "stored_rgb": [
+              0.9867,
+              0.96858,
+              0.92607
+            ]
+          },
+          "glove_lena_dk": {
+            "cell": [
+              13,
+              1
+            ],
+            "display_rgb": [
+              0.88,
+              0.82,
+              0.71
+            ],
+            "index": 29,
+            "stored_rgb": [
+              0.94528,
+              0.91627,
+              0.8597
+            ]
+          },
+          "knit_cream": {
+            "cell": [
+              5,
+              0
+            ],
+            "display_rgb": [
+              1.0,
+              0.97,
+              0.89
+            ],
+            "index": 5,
+            "stored_rgb": [
+              1.0,
+              0.9867,
+              0.95
+            ]
+          },
+          "knit_cream_sh": {
+            "cell": [
+              6,
+              0
+            ],
+            "display_rgb": [
+              0.95,
+              0.9,
+              0.8
+            ],
+            "index": 6,
+            "stored_rgb": [
+              0.97769,
+              0.95469,
+              0.90633
+            ]
+          },
+          "lace": {
+            "cell": [
+              0,
+              1
+            ],
+            "display_rgb": [
+              0.76,
+              0.65,
+              0.49
+            ],
+            "index": 16,
+            "stored_rgb": [
+              0.886,
+              0.82666,
+              0.72873
+            ]
+          },
+          "leg_lena": {
+            "cell": [
+              6,
+              1
+            ],
+            "display_rgb": [
+              0.22,
+              0.19,
+              0.26
+            ],
+            "index": 22,
+            "stored_rgb": [
+              0.50639,
+              0.47312,
+              0.54685
+            ]
+          },
+          "leg_lena_dk": {
+            "cell": [
+              7,
+              1
+            ],
+            "display_rgb": [
+              0.16,
+              0.14,
+              0.19
+            ],
+            "index": 23,
+            "stored_rgb": [
+              0.43663,
+              0.41002,
+              0.47312
+            ]
+          },
+          "mint": {
+            "cell": [
+              2,
+              1
+            ],
+            "display_rgb": [
+              0.61,
+              0.87,
+              0.76
+            ],
+            "index": 18,
+            "stored_rgb": [
+              0.80363,
+              0.94052,
+              0.886
+            ]
+          },
+          "mint_dk": {
+            "cell": [
+              3,
+              1
+            ],
+            "display_rgb": [
+              0.43,
+              0.69,
+              0.58
+            ],
+            "index": 19,
+            "stored_rgb": [
+              0.68722,
+              0.84887,
+              0.78578
+            ]
+          },
+          "mint_lt": {
+            "cell": [
+              4,
+              1
+            ],
+            "display_rgb": [
+              0.74,
+              0.94,
+              0.86
+            ],
+            "index": 20,
+            "stored_rgb": [
+              0.87561,
+              0.97315,
+              0.93574
+            ]
+          },
+          "pants_jh": {
+            "cell": [
+              9,
+              0
+            ],
+            "display_rgb": [
+              0.34,
+              0.37,
+              0.46
+            ],
+            "index": 9,
+            "stored_rgb": [
+              0.61803,
+              0.64217,
+              0.70837
+            ]
+          },
+          "pants_jh_dk": {
+            "cell": [
+              10,
+              0
+            ],
+            "display_rgb": [
+              0.26,
+              0.28,
+              0.36
+            ],
+            "index": 10,
+            "stored_rgb": [
+              0.54685,
+              0.56573,
+              0.63425
+            ]
+          },
+          "pearl": {
+            "cell": [
+              5,
+              1
+            ],
+            "display_rgb": [
+              0.99,
+              0.975,
+              0.94
+            ],
+            "index": 21,
+            "stored_rgb": [
+              0.99559,
+              0.98893,
+              0.97315
+            ]
+          },
+          "scarf_navy": {
+            "cell": [
+              7,
+              0
+            ],
+            "display_rgb": [
+              0.32,
+              0.42,
+              0.62
+            ],
+            "index": 7,
+            "stored_rgb": [
+              0.60124,
+              0.67998,
+              0.80947
+            ]
+          },
+          "scarf_navy_dk": {
+            "cell": [
+              8,
+              0
+            ],
+            "display_rgb": [
+              0.23,
+              0.31,
+              0.48
+            ],
+            "index": 8,
+            "stored_rgb": [
+              0.51688,
+              0.59262,
+              0.72203
+            ]
+          },
+          "shearling": {
+            "cell": [
+              3,
+              0
+            ],
+            "display_rgb": [
+              0.99,
+              0.91,
+              0.78
+            ],
+            "index": 3,
+            "stored_rgb": [
+              0.99559,
+              0.95935,
+              0.89624
+            ]
+          },
+          "shearling_dk": {
+            "cell": [
+              4,
+              0
+            ],
+            "display_rgb": [
+              0.89,
+              0.79,
+              0.65
+            ],
+            "index": 4,
+            "stored_rgb": [
+              0.95,
+              0.90131,
+              0.82666
+            ]
+          },
+          "silver": {
+            "cell": [
+              14,
+              1
+            ],
+            "display_rgb": [
+              0.788,
+              0.8,
+              0.831
+            ],
+            "index": 30,
+            "stored_rgb": [
+              0.9003,
+              0.90633,
+              0.92168
+            ]
+          },
+          "silver_dk": {
+            "cell": [
+              15,
+              1
+            ],
+            "display_rgb": [
+              0.62,
+              0.639,
+              0.675
+            ],
+            "index": 31,
+            "stored_rgb": [
+              0.80947,
+              0.82041,
+              0.84063
+            ]
+          },
+          "sole": {
+            "cell": [
+              15,
+              0
+            ],
+            "display_rgb": [
+              0.14,
+              0.13,
+              0.12
+            ],
+            "index": 15,
+            "stored_rgb": [
+              0.41002,
+              0.39588,
+              0.38109
+            ]
+          },
+          "zip": {
+            "cell": [
+              1,
+              1
+            ],
+            "display_rgb": [
+              0.86,
+              0.84,
+              0.78
+            ],
+            "index": 17,
+            "stored_rgb": [
+              0.93574,
+              0.92607,
+              0.89624
+            ]
+          }
+        },
+        "encoding": "lin_to_srgb(display palette) stored in PNG (hwaro sRGB-texture->linear->RGBA8 convention)",
+        "name": "jeongho_outfit_atlas",
+        "palette_order": [
+          "coat_jh",
+          "coat_jh_dk",
+          "coat_jh_lining",
+          "shearling",
+          "shearling_dk",
+          "knit_cream",
+          "knit_cream_sh",
+          "scarf_navy",
+          "scarf_navy_dk",
+          "pants_jh",
+          "pants_jh_dk",
+          "glove_jh",
+          "glove_jh_dk",
+          "boot_jh",
+          "boot_jh_dk",
+          "sole",
+          "lace",
+          "zip",
+          "mint",
+          "mint_dk",
+          "mint_lt",
+          "pearl",
+          "leg_lena",
+          "leg_lena_dk",
+          "boot_lena",
+          "boot_lena_dk",
+          "fur",
+          "fur_dk",
+          "glove_lena",
+          "glove_lena_dk",
+          "silver",
+          "silver_dk"
+        ],
+        "png_bytes": 41997,
+        "png_md5": "13ef55e8fb74933d6044c832d5ae8aac",
+        "size": 512,
+        "unused_cell_display": 0.5,
+        "unused_cell_stored": 0.73536,
+        "used_cells": 32
+      },
+      "pose_parts": {
+        "body": {
+          "edges": 19315,
+          "edges_over_1p5": 44,
+          "edges_under_0p5": 11,
+          "finite": true,
+          "max_displacement_m": 0.68215,
+          "max_edge_stretch": 2.6247,
+          "max_triangle_area_ratio": 2.6066,
+          "min_edge_stretch": 0.2452,
+          "min_triangle_area_ratio": 0.1466,
+          "posed_degenerate_triangles": 0,
+          "triangles": 18348,
+          "vertices": 10146,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0391,
+              1.4761,
+              -0.0658
+            ],
+            "ratio": 2.6247
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.4225,
+              1.198,
+              -0.1028
+            ],
+            "ratio": 0.2452
+          }
+        },
+        "boot_cuffs": {
+          "edges": 896,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.2877,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 896,
+          "vertices": 448,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.223,
+              0.2661,
+              -0.0906
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1239,
+              0.276,
+              -0.1307
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boot_foot_boxes": {
+          "edges": 2968,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.52059,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 0.9999,
+          "posed_degenerate_triangles": 0,
+          "triangles": 2912,
+          "vertices": 1460,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1955,
+              0.0636,
+              -0.2083
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.2024,
+              0.0643,
+              -0.2083
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boot_heels": {
+          "edges": 144,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.51764,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 128,
+          "vertices": 68,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1511,
+              0.024,
+              -0.1743
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1647,
+              0.048,
+              -0.1622
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boot_laces": {
+          "edges": 816,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.47512,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 768,
+          "vertices": 400,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1788,
+              0.1838,
+              -0.0714
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.217,
+              0.1784,
+              -0.0777
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boot_soles": {
+          "edges": 464,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.55643,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 448,
+          "vertices": 228,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.2824,
+              0.017,
+              -0.0775
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.2567,
+              0.0,
+              -0.1622
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boot_tongues": {
+          "edges": 360,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.42314,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 336,
+          "vertices": 172,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1858,
+              0.1854,
+              -0.0779
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1821,
+              0.095,
+              -0.0697
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boots": {
+          "edges": 18844,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.53329,
+          "max_edge_stretch": 1.0821,
+          "max_triangle_area_ratio": 1.0836,
+          "min_edge_stretch": 0.8923,
+          "min_triangle_area_ratio": 0.8889,
+          "posed_degenerate_triangles": 0,
+          "triangles": 18800,
+          "vertices": 9446,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1986,
+              0.0217,
+              0.089
+            ],
+            "ratio": 1.0821
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.1982,
+              0.0272,
+              0.0829
+            ],
+            "ratio": 0.8923
+          }
+        },
+        "buttons": {
+          "edges": 720,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 672,
+          "vertices": 344,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.036,
+              1.014,
+              0.041
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.036,
+              1.0223,
+              0.0491
+            ],
+            "ratio": 1.0
+          }
+        },
+        "coat_body": {
+          "edges": 4092,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 4048,
+          "vertices": 2068,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.043,
+              1.26,
+              -0.2644
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0,
+              1.06,
+              0.0378
+            ],
+            "ratio": 1.0
+          }
+        },
+        "coat_lining": {
+          "edges": 1232,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 1144,
+          "vertices": 660,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.2144,
+              0.87,
+              -0.1355
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1316,
+              0.84,
+              -0.0047
+            ],
+            "ratio": 1.0
+          }
+        },
+        "coat_seams": {
+          "edges": 486,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 468,
+          "vertices": 240,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0015,
+              1.2142,
+              -0.2597
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0015,
+              1.1549,
+              -0.2532
+            ],
+            "ratio": 1.0
+          }
+        },
+        "glove_knit_cuffs": {
+          "edges": 624,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.38861,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 576,
+          "vertices": 292,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.5209,
+              1.0668,
+              0.0945
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.5265,
+              1.0032,
+              0.0616
+            ],
+            "ratio": 1.0
+          }
+        },
+        "glove_wrist_bands": {
+          "edges": 624,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.42713,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 576,
+          "vertices": 292,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.5241,
+              1.0562,
+              0.0996
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.5786,
+              1.0274,
+              0.0746
+            ],
+            "ratio": 1.0
+          }
+        },
+        "gloves": {
+          "edges": 26768,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.68452,
+          "max_edge_stretch": 1.0294,
+          "max_triangle_area_ratio": 1.0365,
+          "min_edge_stretch": 0.9585,
+          "min_triangle_area_ratio": 0.9505,
+          "posed_degenerate_triangles": 0,
+          "triangles": 26720,
+          "vertices": 13410,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.5619,
+              0.9727,
+              0.2056
+            ],
+            "ratio": 1.0294
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.5615,
+              0.9738,
+              0.2029
+            ],
+            "ratio": 0.9585
+          }
+        },
+        "hem_band": {
+          "edges": 640,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 640,
+          "vertices": 320,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1191,
+              0.7346,
+              -0.2391
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1191,
+              0.7654,
+              -0.2391
+            ],
+            "ratio": 1.0
+          }
+        },
+        "hood": {
+          "edges": 420,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 400,
+          "vertices": 202,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0,
+              1.3074,
+              -0.2584
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0,
+              1.3074,
+              -0.2584
+            ],
+            "ratio": 1.0
+          }
+        },
+        "hood_seam": {
+          "edges": 126,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 120,
+          "vertices": 62,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0803,
+              1.3864,
+              -0.3245
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.0803,
+              1.3864,
+              -0.3245
+            ],
+            "ratio": 1.0
+          }
+        },
+        "pants": {
+          "edges": 10458,
+          "edges_over_1p5": 22,
+          "edges_under_0p5": 35,
+          "finite": true,
+          "max_displacement_m": 0.24887,
+          "max_edge_stretch": 1.6678,
+          "max_triangle_area_ratio": 1.6801,
+          "min_edge_stretch": 0.2546,
+          "min_triangle_area_ratio": 0.1649,
+          "posed_degenerate_triangles": 0,
+          "triangles": 10368,
+          "vertices": 5273,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1701,
+              0.4336,
+              -0.0617
+            ],
+            "ratio": 1.6678
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.165,
+              0.5134,
+              -0.1794
+            ],
+            "ratio": 0.2546
+          }
+        },
+        "placket": {
+          "edges": 204,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 204,
+          "vertices": 104,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.01,
+              1.2452,
+              0.0557
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.01,
+              1.0065,
+              0.0427
+            ],
+            "ratio": 1.0
+          }
+        },
+        "pocket_snaps": {
+          "edges": 260,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 240,
+          "vertices": 124,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.147,
+              0.8816,
+              0.0261
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.147,
+              0.8816,
+              0.0261
+            ],
+            "ratio": 1.0
+          }
+        },
+        "pockets": {
+          "edges": 656,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 616,
+          "vertices": 316,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.129,
+              1.0182,
+              0.0069
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.1307,
+              1.0183,
+              0.0096
+            ],
+            "ratio": 1.0
+          }
+        },
+        "scarf_fringe": {
+          "edges": 216,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 192,
+          "vertices": 104,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0338,
+              1.1916,
+              0.0684
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0338,
+              1.1916,
+              0.0684
+            ],
+            "ratio": 1.0
+          }
+        },
+        "scarf_knot": {
+          "edges": 238,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.01277,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 0.9944,
+          "min_edge_stretch": 0.9944,
+          "min_triangle_area_ratio": 0.9889,
+          "posed_degenerate_triangles": 0,
+          "triangles": 224,
+          "vertices": 114,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.046,
+              1.4115,
+              -0.0084
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0513,
+              1.3967,
+              0.0149
+            ],
+            "ratio": 0.9944
+          }
+        },
+        "scarf_loop": {
+          "edges": 720,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.01727,
+          "max_edge_stretch": 1.1257,
+          "max_triangle_area_ratio": 1.1252,
+          "min_edge_stretch": 0.9329,
+          "min_triangle_area_ratio": 0.876,
+          "posed_degenerate_triangles": 0,
+          "triangles": 720,
+          "vertices": 360,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1165,
+              1.4279,
+              -0.0787
+            ],
+            "ratio": 1.1257
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1165,
+              1.4279,
+              -0.1197
+            ],
+            "ratio": 0.9329
+          }
+        },
+        "scarf_loop_dk": {
+          "edges": 720,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.03016,
+          "max_edge_stretch": 1.1802,
+          "max_triangle_area_ratio": 1.125,
+          "min_edge_stretch": 0.9544,
+          "min_triangle_area_ratio": 0.8811,
+          "posed_degenerate_triangles": 0,
+          "triangles": 720,
+          "vertices": 360,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1165,
+              1.445,
+              -0.0787
+            ],
+            "ratio": 1.1802
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0845,
+              1.445,
+              -0.1299
+            ],
+            "ratio": 0.9544
+          }
+        },
+        "scarf_tail": {
+          "edges": 324,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 312,
+          "vertices": 158,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0398,
+              1.2536,
+              0.0664
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0269,
+              1.2802,
+              0.0709
+            ],
+            "ratio": 1.0
+          }
+        },
+        "shearling_collar": {
+          "edges": 570,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0309,
+          "max_edge_stretch": 1.1966,
+          "max_triangle_area_ratio": 1.1819,
+          "min_edge_stretch": 0.9521,
+          "min_triangle_area_ratio": 0.8888,
+          "posed_degenerate_triangles": 0,
+          "triangles": 560,
+          "vertices": 282,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1124,
+              1.4416,
+              -0.0624
+            ],
+            "ratio": 1.1966
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1074,
+              1.465,
+              -0.13
+            ],
+            "ratio": 0.9521
+          }
+        },
+        "shearling_puffs": {
+          "edges": 3900,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.02768,
+          "max_edge_stretch": 0.9998,
+          "max_triangle_area_ratio": 0.9941,
+          "min_edge_stretch": 0.9934,
+          "min_triangle_area_ratio": 0.9871,
+          "posed_degenerate_triangles": 0,
+          "triangles": 3600,
+          "vertices": 1860,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0801,
+              1.4479,
+              -0.0093
+            ],
+            "ratio": 0.9998
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0899,
+              1.431,
+              -0.1626
+            ],
+            "ratio": 0.9934
+          }
+        },
+        "shoulder_caps": {
+          "edges": 828,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 792,
+          "vertices": 400,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.2575,
+              1.3326,
+              -0.1443
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1649,
+              1.3446,
+              -0.0876
+            ],
+            "ratio": 1.0
+          }
+        },
+        "sleeve_cuffs": {
+          "edges": 624,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.33887,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 576,
+          "vertices": 292,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.4967,
+              1.0288,
+              -0.0021
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.5402,
+              1.0353,
+              0.0089
+            ],
+            "ratio": 1.0
+          }
+        },
+        "sleeves": {
+          "edges": 2352,
+          "edges_over_1p5": 54,
+          "edges_under_0p5": 66,
+          "finite": true,
+          "max_displacement_m": 0.31955,
+          "max_edge_stretch": 1.5737,
+          "max_triangle_area_ratio": 1.5731,
+          "min_edge_stretch": 0.1955,
+          "min_triangle_area_ratio": 0.1748,
+          "posed_degenerate_triangles": 0,
+          "triangles": 2296,
+          "vertices": 1178,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.2762,
+              1.2926,
+              -0.0512
+            ],
+            "ratio": 1.5737
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.3784,
+              1.1845,
+              -0.0454
+            ],
+            "ratio": 0.1955
+          }
+        },
+        "toggles": {
+          "edges": 370,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 340,
+          "vertices": 178,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.05,
+              0.7913,
+              0.0312
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.05,
+              0.7813,
+              0.0371
+            ],
+            "ratio": 1.0
+          }
+        },
+        "turtleneck": {
+          "edges": 1296,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.02712,
+          "max_edge_stretch": 1.1261,
+          "max_triangle_area_ratio": 1.0964,
+          "min_edge_stretch": 0.943,
+          "min_triangle_area_ratio": 0.8914,
+          "posed_degenerate_triangles": 0,
+          "triangles": 1296,
+          "vertices": 648,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.088,
+              1.4377,
+              -0.0837
+            ],
+            "ratio": 1.1261
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0924,
+              1.3891,
+              -0.0992
+            ],
+            "ratio": 0.943
+          }
+        },
+        "zipper": {
+          "edges": 328,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 312,
+          "vertices": 160,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0012,
+              1.2749,
+              0.0579
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0012,
+              1.0513,
+              0.047
+            ],
+            "ratio": 1.0
+          }
+        }
+      },
+      "pose_validation_method": "rig.pose_validation = combined body+outfit mesh at testpose frame 12 (T=0.5 s, 24 fps); pose_parts = per-part summary; body-only weight stats remain in rig.* (B0 contract unchanged)",
       "proportions": {
         "arm_length_m": 0.7564,
         "arm_ratio": 0.4398,
@@ -687,18 +3528,18 @@
         "max_influences": 4,
         "min_influences": 1,
         "pose_validation": {
-          "edges": 19315,
-          "edges_over_1p5": 44,
-          "edges_under_0p5": 11,
+          "edges": 103603,
+          "edges_over_1p5": 120,
+          "edges_under_0p5": 112,
           "finite": true,
-          "max_displacement_m": 0.68215,
+          "max_displacement_m": 0.68452,
           "max_displacement_vertex": {
             "rest_hw": [
-              -0.6087,
-              0.9062,
-              0.2371
+              -0.6102,
+              0.9059,
+              0.2382
             ],
-            "v": 1044,
+            "v": 23009,
             "weights": [
               [
                 "finger3-3.R",
@@ -712,22 +3553,22 @@
             "area_posed_m2": 1.3291e-05,
             "area_ratio": 0.1466,
             "area_rest_m2": 9.0692e-05,
-            "dominant": "lowerarm01.L",
+            "dominant": "lowerarm01.R",
             "mid_hw": [
-              0.4225,
+              -0.4225,
               1.198,
               -0.0968
             ],
             "tri_verts": [
-              7338,
-              7330,
-              7316
+              2262,
+              2240,
+              2254
             ]
           },
-          "min_edge_stretch": 0.2452,
+          "min_edge_stretch": 0.1955,
           "min_triangle_area_ratio": 0.1466,
           "posed_degenerate_triangles": 0,
-          "posed_min_triangle_area_m2": 2.163e-07,
+          "posed_min_triangle_area_m2": 2.238e-09,
           "top_max_edges": [
             {
               "a": {
@@ -1026,283 +3867,284 @@
             {
               "a": {
                 "rest_hw": [
-                  -0.4187,
-                  1.2014,
-                  -0.1049
+                  0.3738,
+                  1.1884,
+                  -0.0474
                 ],
-                "v": 2240,
-                "weights": [
-                  [
-                    "lowerarm01.R",
-                    0.546
-                  ],
-                  [
-                    "upperarm02.R",
-                    0.454
-                  ]
-                ]
-              },
-              "b": {
-                "rest_hw": [
-                  -0.4262,
-                  1.1945,
-                  -0.1006
-                ],
-                "v": 2254,
-                "weights": [
-                  [
-                    "lowerarm01.R",
-                    0.843
-                  ],
-                  [
-                    "upperarm02.R",
-                    0.157
-                  ]
-                ]
-              },
-              "mid_hw": [
-                -0.4225,
-                1.198,
-                -0.1028
-              ],
-              "posed_len_m": 0.00272,
-              "ratio": 0.2452,
-              "rest_len_m": 0.01109
-            },
-            {
-              "a": {
-                "rest_hw": [
-                  0.4187,
-                  1.2014,
-                  -0.1049
-                ],
-                "v": 7316,
-                "weights": [
-                  [
-                    "lowerarm01.L",
-                    0.546
-                  ],
-                  [
-                    "upperarm02.L",
-                    0.454
-                  ]
-                ]
-              },
-              "b": {
-                "rest_hw": [
-                  0.4262,
-                  1.1945,
-                  -0.1006
-                ],
-                "v": 7330,
-                "weights": [
-                  [
-                    "lowerarm01.L",
-                    0.843
-                  ],
-                  [
-                    "upperarm02.L",
-                    0.157
-                  ]
-                ]
-              },
-              "mid_hw": [
-                0.4225,
-                1.198,
-                -0.1028
-              ],
-              "posed_len_m": 0.00272,
-              "ratio": 0.2452,
-              "rest_len_m": 0.01109
-            },
-            {
-              "a": {
-                "rest_hw": [
-                  -0.4079,
-                  1.2122,
-                  -0.092
-                ],
-                "v": 2223,
-                "weights": [
-                  [
-                    "upperarm02.R",
-                    0.578
-                  ],
-                  [
-                    "lowerarm01.R",
-                    0.422
-                  ]
-                ]
-              },
-              "b": {
-                "rest_hw": [
-                  -0.4157,
-                  1.2045,
-                  -0.0888
-                ],
-                "v": 2237,
-                "weights": [
-                  [
-                    "lowerarm01.R",
-                    0.514
-                  ],
-                  [
-                    "upperarm02.R",
-                    0.486
-                  ]
-                ]
-              },
-              "mid_hw": [
-                -0.4118,
-                1.2083,
-                -0.0904
-              ],
-              "posed_len_m": 0.0041,
-              "ratio": 0.36,
-              "rest_len_m": 0.01138
-            },
-            {
-              "a": {
-                "rest_hw": [
-                  0.4079,
-                  1.2122,
-                  -0.092
-                ],
-                "v": 7299,
+                "v": 47240,
                 "weights": [
                   [
                     "upperarm02.L",
-                    0.578
+                    0.519
                   ],
                   [
                     "lowerarm01.L",
-                    0.422
+                    0.481
                   ]
                 ]
               },
               "b": {
                 "rest_hw": [
-                  0.4157,
-                  1.2045,
-                  -0.0888
+                  0.3829,
+                  1.1805,
+                  -0.0435
                 ],
-                "v": 7313,
+                "v": 47268,
                 "weights": [
                   [
                     "lowerarm01.L",
-                    0.514
+                    0.54
                   ],
                   [
                     "upperarm02.L",
-                    0.486
+                    0.46
                   ]
                 ]
               },
               "mid_hw": [
-                0.4118,
-                1.2083,
-                -0.0904
+                0.3784,
+                1.1845,
+                -0.0454
               ],
-              "posed_len_m": 0.0041,
-              "ratio": 0.36,
-              "rest_len_m": 0.01138
+              "posed_len_m": 0.00248,
+              "ratio": 0.1955,
+              "rest_len_m": 0.01268
             },
             {
               "a": {
                 "rest_hw": [
-                  0.1944,
-                  0.5037,
-                  -0.1606
+                  -0.3738,
+                  1.1884,
+                  -0.0474
                 ],
-                "v": 8576,
+                "v": 48029,
                 "weights": [
                   [
-                    "upperleg02.L",
-                    0.615
+                    "upperarm02.R",
+                    0.519
                   ],
                   [
-                    "lowerleg01.L",
-                    0.385
+                    "lowerarm01.R",
+                    0.481
                   ]
                 ]
               },
               "b": {
                 "rest_hw": [
-                  0.1963,
-                  0.4908,
-                  -0.1701
+                  -0.3829,
+                  1.1805,
+                  -0.0435
                 ],
-                "v": 8604,
+                "v": 48057,
                 "weights": [
                   [
-                    "lowerleg01.L",
-                    0.538
+                    "lowerarm01.R",
+                    0.54
                   ],
                   [
-                    "upperleg02.L",
-                    0.462
+                    "upperarm02.R",
+                    0.46
                   ]
                 ]
               },
               "mid_hw": [
-                0.1953,
-                0.4972,
-                -0.1654
+                -0.3784,
+                1.1845,
+                -0.0454
               ],
-              "posed_len_m": 0.00645,
-              "ratio": 0.3985,
-              "rest_len_m": 0.01619
+              "posed_len_m": 0.00248,
+              "ratio": 0.1955,
+              "rest_len_m": 0.01268
             },
             {
               "a": {
                 "rest_hw": [
-                  0.1734,
-                  0.5271,
-                  -0.1667
+                  0.382,
+                  1.1969,
+                  -0.0487
                 ],
-                "v": 8570,
+                "v": 47239,
                 "weights": [
                   [
-                    "upperleg02.L",
-                    0.754
+                    "upperarm02.L",
+                    0.519
                   ],
                   [
-                    "lowerleg01.L",
-                    0.246
+                    "lowerarm01.L",
+                    0.481
                   ]
                 ]
               },
               "b": {
                 "rest_hw": [
-                  0.1752,
-                  0.5063,
-                  -0.1706
+                  0.3912,
+                  1.189,
+                  -0.0447
                 ],
-                "v": 8581,
+                "v": 47267,
                 "weights": [
                   [
-                    "upperleg02.L",
-                    0.53
+                    "lowerarm01.L",
+                    0.54
                   ],
                   [
-                    "lowerleg01.L",
-                    0.47
+                    "upperarm02.L",
+                    0.46
                   ]
                 ]
               },
               "mid_hw": [
-                0.1743,
-                0.5167,
-                -0.1686
+                0.3866,
+                1.193,
+                -0.0467
               ],
-              "posed_len_m": 0.00852,
-              "ratio": 0.4009,
-              "rest_len_m": 0.02125
+              "posed_len_m": 0.00255,
+              "ratio": 0.1993,
+              "rest_len_m": 0.01278
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.382,
+                  1.1969,
+                  -0.0487
+                ],
+                "v": 48030,
+                "weights": [
+                  [
+                    "upperarm02.R",
+                    0.519
+                  ],
+                  [
+                    "lowerarm01.R",
+                    0.481
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.3912,
+                  1.189,
+                  -0.0447
+                ],
+                "v": 48058,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.54
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.46
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.3866,
+                1.193,
+                -0.0467
+              ],
+              "posed_len_m": 0.00255,
+              "ratio": 0.1993,
+              "rest_len_m": 0.01278
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.3665,
+                  1.1791,
+                  -0.0487
+                ],
+                "v": 47241,
+                "weights": [
+                  [
+                    "upperarm02.L",
+                    0.519
+                  ],
+                  [
+                    "lowerarm01.L",
+                    0.481
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.3758,
+                  1.1711,
+                  -0.0447
+                ],
+                "v": 47269,
+                "weights": [
+                  [
+                    "lowerarm01.L",
+                    0.54
+                  ],
+                  [
+                    "upperarm02.L",
+                    0.46
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.3711,
+                1.1751,
+                -0.0467
+              ],
+              "posed_len_m": 0.00279,
+              "ratio": 0.2166,
+              "rest_len_m": 0.01289
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  -0.3665,
+                  1.1791,
+                  -0.0487
+                ],
+                "v": 48028,
+                "weights": [
+                  [
+                    "upperarm02.R",
+                    0.519
+                  ],
+                  [
+                    "lowerarm01.R",
+                    0.481
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  -0.3758,
+                  1.1711,
+                  -0.0447
+                ],
+                "v": 48056,
+                "weights": [
+                  [
+                    "lowerarm01.R",
+                    0.54
+                  ],
+                  [
+                    "upperarm02.R",
+                    0.46
+                  ]
+                ]
+              },
+              "mid_hw": [
+                -0.3711,
+                1.1751,
+                -0.0467
+              ],
+              "posed_len_m": 0.00279,
+              "ratio": 0.2166,
+              "rest_len_m": 0.01289
             }
           ],
-          "triangles": 18348,
+          "triangles": 101368,
           "triangles_area_ratio_above_3": 0,
           "triangles_area_ratio_below_0p1": 0,
+          "vertices": 52169,
           "worst_max_edge": {
             "mid_hw": [
               -0.0391,
@@ -1313,11 +4155,11 @@
           },
           "worst_min_edge": {
             "mid_hw": [
-              -0.4225,
-              1.198,
-              -0.1028
+              0.3784,
+              1.1845,
+              -0.0454
             ],
-            "ratio": 0.2452
+            "ratio": 0.1955
           }
         },
         "source": "rigs/standard/rig.default.json + rigs/standard/weights.default.json",
@@ -1400,6 +4242,42 @@
           0.0748
         ],
         "ring_vertices": 48
+      },
+      "skin_texture": {
+        "deterministic": true,
+        "display_palette": {
+          "base": [
+            0.915,
+            0.775,
+            0.665
+          ],
+          "shade": [
+            0.8,
+            0.62,
+            0.53
+          ]
+        },
+        "encoding": "lin_to_srgb(display sRGB) stored in PNG (hwaro sRGB-texture->linear->RGBA8 path lands on display palette)",
+        "name": "jeongho_skin",
+        "paint_source": "3D projection over base.obj UV layout (512): subtle joint/extremity shade from rig landmarks (elbows, knees, wrists, ankles, finger/toe tips) + deterministic micro variation",
+        "png_bytes": 125247,
+        "png_md5": "90b1747a635710a58eaad8690fcf5869",
+        "size": 512,
+        "stored_encoded_palette": {
+          "base": [
+            0.96167,
+            0.8937,
+            0.83508
+          ],
+          "shade": [
+            0.90633,
+            0.80947,
+            0.75478
+          ]
+        },
+        "unmapped_texels": "encoded base colour",
+        "uv_mapped_pct": 41.72,
+        "uv_mapped_pixels": 109371
       },
       "targets": {
         "body": [
@@ -1610,13 +4488,53 @@
           "ok": true
         },
         {
-          "detail": "finite=True max_disp=0.5838 stretch=[0.1951,2.3876] deg_tris=0 min_area_ratio=0.127",
+          "detail": "finite=True max_disp=0.5863 stretch=[0.1114,2.3876] deg_tris=0 min_area_ratio=0.083 parts=32",
           "name": "test_pose_deform",
+          "ok": true
+        },
+        {
+          "detail": "parts=32 worst_stretch=2.3876 worst_min_area_ratio=0.0829",
+          "name": "test_pose_parts_ok",
+          "ok": true
+        },
+        {
+          "detail": "seam=1.33589 ring=52 perim=0.3701 center=(0.00000,-0.09321) off=1.46761 cut=-0.13172 body_v=10075 body_t=18204 joints=104 diffs={'seam_y': 1e-06, 'ring_vertices': 0, 'body_perimeter_m': 3.7e-05, 'center_x_m': 0.0, 'center_z_m': 2e-06, 'head_offset_y_m': 3e-06, 'neck_cut_y_m': 3e-06, 'body_vertices': 0, 'body_triangles': 0}",
+          "name": "contract_unchanged",
+          "ok": true
+        },
+        {
+          "detail": "prims=2 materials=2 images=2 textures=2 skins=1 joints=104 anim=['testpose'] dur=1.000",
+          "name": "glb_b1_contract",
+          "ok": true
+        },
+        {
+          "detail": "glb_max_y=1.33589 seam_y=1.33589 outfit_max_y=1.33353",
+          "name": "glb_aabb_max_y_seam",
+          "ok": true
+        },
+        {
+          "detail": "glb_min_y=0.000000 outfit_min_y=0.000000",
+          "name": "glb_min_y_zero",
+          "ok": true
+        },
+        {
+          "detail": "glb_x_center=0.000000 (xmin=-0.59496 xmax=0.59496)",
+          "name": "glb_x_center_zero",
+          "ok": true
+        },
+        {
+          "detail": "parts=31 max_inf=4 zero=0",
+          "name": "outfit_weights_ok",
+          "ok": true
+        },
+        {
+          "detail": "outfit_max_y=1.33353 (limit 1.33564) outfit_min_y=0.000000 clamped=0",
+          "name": "outfit_seam_limit",
           "ok": true
         }
       ],
       "glb": {
-        "accessors": 286,
+        "accessors": 292,
         "animation_channels": [
           312
         ],
@@ -1627,18 +4545,18 @@
         "animations": 1,
         "bounds": {
           "max": [
-            0.59296,
+            0.59496,
             1.33589,
-            0.21272
+            0.21449
           ],
           "min": [
-            -0.59296,
+            -0.59496,
             0.0,
-            -0.21322
+            -0.24737
           ]
         },
         "buffers": 1,
-        "bytes": 841368,
+        "bytes": 3634876,
         "checks": [
           {
             "detail": "used=0 required=0 extension_keys=0",
@@ -1646,13 +4564,33 @@
             "ok": true
           },
           {
-            "detail": "buffers=1 uri=False byteLength=748976 bin=748976",
+            "detail": "buffers=1 uri=0 byteLength=3540524 bin=3540524",
             "name": "single_embedded_buffer",
             "ok": true
           },
           {
-            "detail": "images=1 [lena_skin:128x128:image/png]",
+            "detail": "images=2 [lena_skin:512x512:image/png, lena_outfit_atlas:512x512:image/png]",
             "name": "embedded_png_images",
+            "ok": true
+          },
+          {
+            "detail": "count=2 dims=[(512, 512), (512, 512)]",
+            "name": "images_two_512_png",
+            "ok": true
+          },
+          {
+            "detail": "textures=2",
+            "name": "textures_count",
+            "ok": true
+          },
+          {
+            "detail": "texture_sources_ok=True textures=2",
+            "name": "texture_sources_valid",
+            "ok": true
+          },
+          {
+            "detail": "materials=2 [lena_skin_mat:True, lena_outfit_mat:True]",
+            "name": "materials_two_textured",
             "ok": true
           },
           {
@@ -1661,12 +4599,12 @@
             "ok": true
           },
           {
-            "detail": "accessors=286 sparse=False",
+            "detail": "accessors=292 sparse=False",
             "name": "no_sparse_accessors",
             "ok": true
           },
           {
-            "detail": "prims=1 attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0'] indices=True",
+            "detail": "prims=2 [p0:mat=0:attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0']:idx=True; p1:mat=1:attrs=['JOINTS_0', 'NORMAL', 'POSITION', 'TEXCOORD_0', 'WEIGHTS_0']:idx=True]",
             "name": "primitive_attributes",
             "ok": true
           },
@@ -1681,56 +4619,123 @@
             "ok": true
           },
           {
+            "detail": "skins=1 joints=104",
+            "name": "skin_joints_104",
+            "ok": true
+          },
+          {
             "detail": "animations=['testpose'] channels=[312] duration=1.000",
             "name": "animation_testpose",
             "ok": true
           },
           {
-            "detail": "sum=[1.000000,1.000000] w=[0.00000,1.00000] max_joint=103 joints=104",
+            "detail": "verts=51408 sum=[1.000000,1.000000] comp=[0.00000,1.00000] min_pos=0.00010 influences=[1..4] zero=0 max_joint=103 joints=104",
             "name": "weights_normalized_joints_valid",
             "ok": true
           },
           {
-            "detail": "min=[-0.59296, 0.0, -0.21322] max=[0.59296, 1.33589, 0.21272]",
+            "detail": "min=[-0.59496, 0.0, -0.24737] max=[0.59496, 1.33589, 0.21449]",
             "name": "position_finite_bounds",
             "ok": true
           },
           {
-            "detail": "indices=54612 vertices=10075",
+            "detail": "prims=2 indices=[p0:54612,p1:244992] triangles=99868 verts=51408",
             "name": "indices_valid",
+            "ok": true
+          },
+          {
+            "detail": "prims=2 all NORMAL VEC3 float count==POSITION",
+            "name": "normals_valid_accessors",
+            "ok": true
+          },
+          {
+            "detail": "prims=2 all TEXCOORD_0 VEC2 float count==POSITION",
+            "name": "texcoord0_valid_accessors",
+            "ok": true
+          },
+          {
+            "detail": "prims=2",
+            "name": "primitives_two",
             "ok": true
           }
         ],
         "extensions_required": 0,
         "extensions_used": 0,
         "image_desc": [
-          "lena_skin:128x128:image/png"
+          "lena_skin:512x512:image/png",
+          "lena_outfit_atlas:512x512:image/png"
         ],
-        "images": 1,
+        "images": 2,
+        "influence_histogram": {
+          "1": 7233,
+          "2": 20310,
+          "3": 12313,
+          "4": 11552
+        },
         "joints": 104,
-        "materials": 1,
-        "md5": "5655e617758b0d23111b762c2455a685",
+        "materials": 2,
+        "max_influences": 4,
+        "md5": "7f516708f633ede57015832f00d19d58",
         "meshes": 1,
+        "min_influences": 1,
         "ok": true,
         "path": "assets/teaser/body/lena_body.glb",
         "post": {
-          "bin_bytes": 748976,
-          "json_bytes": 92364
+          "bin_bytes": 3540524,
+          "json_bytes": 94324
         },
-        "primitives": 1,
+        "prim_details": [
+          {
+            "attrs": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "material": 0,
+            "prim": 0,
+            "triangles": 18204,
+            "vertices": 10075,
+            "weights": {
+              "sum_min": 0.0001,
+              "zero_vertices": 0
+            }
+          },
+          {
+            "attrs": [
+              "JOINTS_0",
+              "NORMAL",
+              "POSITION",
+              "TEXCOORD_0",
+              "WEIGHTS_0"
+            ],
+            "material": 1,
+            "prim": 1,
+            "triangles": 81664,
+            "vertices": 41333,
+            "weights": {
+              "sum_min": 0.0001,
+              "zero_vertices": 0
+            }
+          }
+        ],
+        "primitives": 2,
         "samplers": 1,
         "skins": 1,
-        "textures": 1,
-        "triangles": 18204,
-        "vertices": 10075,
+        "textures": 2,
+        "triangles": 99868,
+        "vertices": 51408,
         "weight_min_max": [
           0.0,
           1.0
         ],
+        "weight_min_positive": 0.0001,
         "weight_sum_range": [
           1.0,
           1.0
-        ]
+        ],
+        "zero_weight_vertices": 0
       },
       "height_fit": {
         "body_below_cut_pre_m": 1.43686,
@@ -1776,6 +4781,2190 @@
         "scale_from_eye_sep": 0.108745
       },
       "ok": true,
+      "outfit": {
+        "belt_y_m": 1.0219,
+        "character": "lena",
+        "coat_colors": [
+          "mint",
+          "mint_dk",
+          "mint_lt"
+        ],
+        "coat_hem_y_m": 0.64,
+        "coat_profile": {
+          "ease_at_hem_m": 0.062,
+          "ease_at_top_m": 0.036,
+          "grid_points": 44,
+          "grid_step_m": 0.02,
+          "hem_rx_m": 0.2561,
+          "hem_ry_m": 0.141,
+          "max_body_containment_ratio": 0.9372,
+          "superellipse_exp": 0.9,
+          "top_ring_y_m": 1.3219,
+          "top_rx_m": 0.0945,
+          "top_ry_m": 0.0945,
+          "y_max_m": 1.3219,
+          "y_min_m": 0.64
+        },
+        "coat_top_y_m": 1.3219,
+        "isolated_components_note": "single skinned mesh with 2 material slots (skin + outfit atlas)",
+        "outfit_bounds_hw": {
+          "max": [
+            0.59496,
+            1.33353,
+            0.21449
+          ],
+          "min": [
+            -0.59496,
+            0.0,
+            -0.24737
+          ]
+        },
+        "parts": [
+          {
+            "chunks": 1,
+            "colors": [
+              "mint"
+            ],
+            "name": "coat_body",
+            "triangles": 3784,
+            "vertices": 1936,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 3.3e-05,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "mint_lt"
+            ],
+            "name": "coat_lining",
+            "triangles": 1144,
+            "vertices": 660,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.000225,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "hem_band",
+            "triangles": 640,
+            "vertices": 320,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.01158,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 3,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "coat_seams",
+            "triangles": 468,
+            "vertices": 240,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 0.01444,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "front_edge",
+            "triangles": 152,
+            "vertices": 78,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.099462,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "lapels",
+            "triangles": 280,
+            "vertices": 144,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 0.00036,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "collar_band",
+            "triangles": 432,
+            "vertices": 218,
+            "weight_method": "procedural_neck_chain",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 2,
+              "min_positive_weight": 0.000441,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "belt",
+            "triangles": 640,
+            "vertices": 320,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.116782,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "silver_dk"
+            ],
+            "name": "buckle",
+            "triangles": 196,
+            "vertices": 100,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.116782,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "pearl"
+            ],
+            "name": "buckle_pearl",
+            "triangles": 168,
+            "vertices": 86,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.116782,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 5,
+            "colors": [
+              "pearl"
+            ],
+            "name": "pearl_buttons",
+            "triangles": 840,
+            "vertices": 430,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.032698,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "pockets",
+            "triangles": 448,
+            "vertices": 228,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.012073,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "pearl"
+            ],
+            "name": "pocket_buttons",
+            "triangles": 240,
+            "vertices": 124,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.004239,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "knit_cream"
+            ],
+            "name": "scarf_loop",
+            "triangles": 720,
+            "vertices": 360,
+            "weight_method": "procedural_neck_chain",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.089199,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "knit_cream_sh"
+            ],
+            "name": "scarf_loop_dk",
+            "triangles": 720,
+            "vertices": 360,
+            "weight_method": "procedural_neck_chain",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 2,
+              "min_positive_weight": 0.073467,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "knit_cream"
+            ],
+            "name": "scarf_knot",
+            "triangles": 224,
+            "vertices": 114,
+            "weight_method": "rigid_procedural_neck",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.246285,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "knit_cream"
+            ],
+            "name": "scarf_tail",
+            "triangles": 312,
+            "vertices": 158,
+            "weight_method": "procedural_torso_spine_pelvis_clavicle",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 6.2e-05,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 4,
+            "colors": [
+              "knit_cream_sh"
+            ],
+            "name": "scarf_fringe",
+            "triangles": 192,
+            "vertices": 104,
+            "weight_method": "rigid_procedural_torso",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.44899,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "glove_lena"
+            ],
+            "name": "gloves",
+            "triangles": 26720,
+            "vertices": 13410,
+            "weight_method": "body_inherit_top4_normalized_cc1",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 1.3e-05,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "boot_lena"
+            ],
+            "name": "boots",
+            "triangles": 18896,
+            "vertices": 9494,
+            "weight_method": "body_inherit_top4_normalized_cc1",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 1,
+              "min_positive_weight": 1.2e-05,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 1,
+            "colors": [
+              "leg_lena"
+            ],
+            "name": "leggings",
+            "triangles": 10304,
+            "vertices": 5239,
+            "weight_method": "body_inherit_top4_normalized_cc1",
+            "weights": {
+              "max_influences": 4,
+              "min_influences": 2,
+              "min_positive_weight": 5e-06,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "mint"
+            ],
+            "name": "sleeves",
+            "triangles": 2184,
+            "vertices": 1122,
+            "weight_method": "procedural_arm_chain_by_ring",
+            "weights": {
+              "max_influences": 3,
+              "min_influences": 1,
+              "min_positive_weight": 0.005479,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "mint"
+            ],
+            "name": "shoulder_caps",
+            "triangles": 792,
+            "vertices": 400,
+            "weight_method": "rigid_procedural_shoulder_blend",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.5,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "sole"
+            ],
+            "name": "boot_soles",
+            "triangles": 448,
+            "vertices": 228,
+            "weight_method": "rigid_foot_bone",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "sole"
+            ],
+            "name": "boot_heels",
+            "triangles": 128,
+            "vertices": 68,
+            "weight_method": "rigid_foot_bone",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "boot_lena"
+            ],
+            "name": "boot_foot_boxes",
+            "triangles": 2912,
+            "vertices": 1460,
+            "weight_method": "rigid_foot_bone",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "fur"
+            ],
+            "name": "fur_rings",
+            "triangles": 1152,
+            "vertices": 576,
+            "weight_method": "procedural_leg_chain",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.002182,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 40,
+            "colors": [
+              "fur_dk",
+              "fur"
+            ],
+            "name": "fur_clusters",
+            "triangles": 4800,
+            "vertices": 2480,
+            "weight_method": "rigid_procedural_limb",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.270975,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "glove_lena"
+            ],
+            "name": "glove_wrist_bands",
+            "triangles": 576,
+            "vertices": 292,
+            "weight_method": "procedural_arm_chain",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 2,
+              "min_positive_weight": 0.042882,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "glove_lena_dk"
+            ],
+            "name": "glove_cuffs",
+            "triangles": 576,
+            "vertices": 292,
+            "weight_method": "procedural_arm_chain",
+            "weights": {
+              "max_influences": 2,
+              "min_influences": 1,
+              "min_positive_weight": 0.017428,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          },
+          {
+            "chunks": 2,
+            "colors": [
+              "mint_dk"
+            ],
+            "name": "sleeve_cuffs",
+            "triangles": 576,
+            "vertices": 292,
+            "weight_method": "procedural_arm_chain",
+            "weights": {
+              "max_influences": 1,
+              "min_influences": 1,
+              "min_positive_weight": 1.0,
+              "sum_max": 1.0,
+              "sum_min": 1.0,
+              "zero_weight_vertices": 0
+            }
+          }
+        ],
+        "parts_count": 31,
+        "seam_clamp": {
+          "clamped_vertices": 0,
+          "seam_limit_y_m": 1.33564
+        },
+        "shell_info": {
+          "boots": {
+            "source_faces": 2362
+          },
+          "gloves": {
+            "source_faces": 3340
+          },
+          "leggings": {
+            "source_faces": 1288
+          },
+          "sleeves": {
+            "method": "procedural_arm_tube",
+            "segments": 28,
+            "stations": 20
+          }
+        },
+        "triangles": 81664,
+        "vertices": 41333,
+        "weight_histogram": {
+          "1": 5956,
+          "2": 16667,
+          "3": 10004,
+          "4": 8706
+        }
+      },
+      "outfit_atlas": {
+        "cell_px": 32,
+        "cells": 16,
+        "cells_meta": {
+          "boot_jh": {
+            "cell": [
+              13,
+              0
+            ],
+            "display_rgb": [
+              0.46,
+              0.31,
+              0.2
+            ],
+            "index": 13,
+            "stored_rgb": [
+              0.70837,
+              0.59262,
+              0.48453
+            ]
+          },
+          "boot_jh_dk": {
+            "cell": [
+              14,
+              0
+            ],
+            "display_rgb": [
+              0.3,
+              0.2,
+              0.13
+            ],
+            "index": 14,
+            "stored_rgb": [
+              0.58383,
+              0.48453,
+              0.39588
+            ]
+          },
+          "boot_lena": {
+            "cell": [
+              8,
+              1
+            ],
+            "display_rgb": [
+              0.52,
+              0.33,
+              0.2
+            ],
+            "index": 24,
+            "stored_rgb": [
+              0.74838,
+              0.60971,
+              0.48453
+            ]
+          },
+          "boot_lena_dk": {
+            "cell": [
+              9,
+              1
+            ],
+            "display_rgb": [
+              0.36,
+              0.22,
+              0.13
+            ],
+            "index": 25,
+            "stored_rgb": [
+              0.63425,
+              0.50639,
+              0.39588
+            ]
+          },
+          "coat_jh": {
+            "cell": [
+              0,
+              0
+            ],
+            "display_rgb": [
+              0.48,
+              0.53,
+              0.44
+            ],
+            "index": 0,
+            "stored_rgb": [
+              0.72203,
+              0.75478,
+              0.69436
+            ]
+          },
+          "coat_jh_dk": {
+            "cell": [
+              1,
+              0
+            ],
+            "display_rgb": [
+              0.34,
+              0.38,
+              0.31
+            ],
+            "index": 1,
+            "stored_rgb": [
+              0.61803,
+              0.64996,
+              0.59262
+            ]
+          },
+          "coat_jh_lining": {
+            "cell": [
+              2,
+              0
+            ],
+            "display_rgb": [
+              0.68,
+              0.58,
+              0.4
+            ],
+            "index": 2,
+            "stored_rgb": [
+              0.84339,
+              0.78578,
+              0.66519
+            ]
+          },
+          "fur": {
+            "cell": [
+              10,
+              1
+            ],
+            "display_rgb": [
+              0.95,
+              0.88,
+              0.75
+            ],
+            "index": 26,
+            "stored_rgb": [
+              0.97769,
+              0.94528,
+              0.88083
+            ]
+          },
+          "fur_dk": {
+            "cell": [
+              11,
+              1
+            ],
+            "display_rgb": [
+              0.84,
+              0.74,
+              0.6
+            ],
+            "index": 27,
+            "stored_rgb": [
+              0.92607,
+              0.87561,
+              0.79774
+            ]
+          },
+          "glove_jh": {
+            "cell": [
+              11,
+              0
+            ],
+            "display_rgb": [
+              0.32,
+              0.34,
+              0.42
+            ],
+            "index": 11,
+            "stored_rgb": [
+              0.60124,
+              0.61803,
+              0.67998
+            ]
+          },
+          "glove_jh_dk": {
+            "cell": [
+              12,
+              0
+            ],
+            "display_rgb": [
+              0.24,
+              0.26,
+              0.33
+            ],
+            "index": 12,
+            "stored_rgb": [
+              0.52711,
+              0.54685,
+              0.60971
+            ]
+          },
+          "glove_lena": {
+            "cell": [
+              12,
+              1
+            ],
+            "display_rgb": [
+              0.97,
+              0.93,
+              0.84
+            ],
+            "index": 28,
+            "stored_rgb": [
+              0.9867,
+              0.96858,
+              0.92607
+            ]
+          },
+          "glove_lena_dk": {
+            "cell": [
+              13,
+              1
+            ],
+            "display_rgb": [
+              0.88,
+              0.82,
+              0.71
+            ],
+            "index": 29,
+            "stored_rgb": [
+              0.94528,
+              0.91627,
+              0.8597
+            ]
+          },
+          "knit_cream": {
+            "cell": [
+              5,
+              0
+            ],
+            "display_rgb": [
+              1.0,
+              0.97,
+              0.89
+            ],
+            "index": 5,
+            "stored_rgb": [
+              1.0,
+              0.9867,
+              0.95
+            ]
+          },
+          "knit_cream_sh": {
+            "cell": [
+              6,
+              0
+            ],
+            "display_rgb": [
+              0.95,
+              0.9,
+              0.8
+            ],
+            "index": 6,
+            "stored_rgb": [
+              0.97769,
+              0.95469,
+              0.90633
+            ]
+          },
+          "lace": {
+            "cell": [
+              0,
+              1
+            ],
+            "display_rgb": [
+              0.76,
+              0.65,
+              0.49
+            ],
+            "index": 16,
+            "stored_rgb": [
+              0.886,
+              0.82666,
+              0.72873
+            ]
+          },
+          "leg_lena": {
+            "cell": [
+              6,
+              1
+            ],
+            "display_rgb": [
+              0.22,
+              0.19,
+              0.26
+            ],
+            "index": 22,
+            "stored_rgb": [
+              0.50639,
+              0.47312,
+              0.54685
+            ]
+          },
+          "leg_lena_dk": {
+            "cell": [
+              7,
+              1
+            ],
+            "display_rgb": [
+              0.16,
+              0.14,
+              0.19
+            ],
+            "index": 23,
+            "stored_rgb": [
+              0.43663,
+              0.41002,
+              0.47312
+            ]
+          },
+          "mint": {
+            "cell": [
+              2,
+              1
+            ],
+            "display_rgb": [
+              0.61,
+              0.87,
+              0.76
+            ],
+            "index": 18,
+            "stored_rgb": [
+              0.80363,
+              0.94052,
+              0.886
+            ]
+          },
+          "mint_dk": {
+            "cell": [
+              3,
+              1
+            ],
+            "display_rgb": [
+              0.43,
+              0.69,
+              0.58
+            ],
+            "index": 19,
+            "stored_rgb": [
+              0.68722,
+              0.84887,
+              0.78578
+            ]
+          },
+          "mint_lt": {
+            "cell": [
+              4,
+              1
+            ],
+            "display_rgb": [
+              0.74,
+              0.94,
+              0.86
+            ],
+            "index": 20,
+            "stored_rgb": [
+              0.87561,
+              0.97315,
+              0.93574
+            ]
+          },
+          "pants_jh": {
+            "cell": [
+              9,
+              0
+            ],
+            "display_rgb": [
+              0.34,
+              0.37,
+              0.46
+            ],
+            "index": 9,
+            "stored_rgb": [
+              0.61803,
+              0.64217,
+              0.70837
+            ]
+          },
+          "pants_jh_dk": {
+            "cell": [
+              10,
+              0
+            ],
+            "display_rgb": [
+              0.26,
+              0.28,
+              0.36
+            ],
+            "index": 10,
+            "stored_rgb": [
+              0.54685,
+              0.56573,
+              0.63425
+            ]
+          },
+          "pearl": {
+            "cell": [
+              5,
+              1
+            ],
+            "display_rgb": [
+              0.99,
+              0.975,
+              0.94
+            ],
+            "index": 21,
+            "stored_rgb": [
+              0.99559,
+              0.98893,
+              0.97315
+            ]
+          },
+          "scarf_navy": {
+            "cell": [
+              7,
+              0
+            ],
+            "display_rgb": [
+              0.32,
+              0.42,
+              0.62
+            ],
+            "index": 7,
+            "stored_rgb": [
+              0.60124,
+              0.67998,
+              0.80947
+            ]
+          },
+          "scarf_navy_dk": {
+            "cell": [
+              8,
+              0
+            ],
+            "display_rgb": [
+              0.23,
+              0.31,
+              0.48
+            ],
+            "index": 8,
+            "stored_rgb": [
+              0.51688,
+              0.59262,
+              0.72203
+            ]
+          },
+          "shearling": {
+            "cell": [
+              3,
+              0
+            ],
+            "display_rgb": [
+              0.99,
+              0.91,
+              0.78
+            ],
+            "index": 3,
+            "stored_rgb": [
+              0.99559,
+              0.95935,
+              0.89624
+            ]
+          },
+          "shearling_dk": {
+            "cell": [
+              4,
+              0
+            ],
+            "display_rgb": [
+              0.89,
+              0.79,
+              0.65
+            ],
+            "index": 4,
+            "stored_rgb": [
+              0.95,
+              0.90131,
+              0.82666
+            ]
+          },
+          "silver": {
+            "cell": [
+              14,
+              1
+            ],
+            "display_rgb": [
+              0.788,
+              0.8,
+              0.831
+            ],
+            "index": 30,
+            "stored_rgb": [
+              0.9003,
+              0.90633,
+              0.92168
+            ]
+          },
+          "silver_dk": {
+            "cell": [
+              15,
+              1
+            ],
+            "display_rgb": [
+              0.62,
+              0.639,
+              0.675
+            ],
+            "index": 31,
+            "stored_rgb": [
+              0.80947,
+              0.82041,
+              0.84063
+            ]
+          },
+          "sole": {
+            "cell": [
+              15,
+              0
+            ],
+            "display_rgb": [
+              0.14,
+              0.13,
+              0.12
+            ],
+            "index": 15,
+            "stored_rgb": [
+              0.41002,
+              0.39588,
+              0.38109
+            ]
+          },
+          "zip": {
+            "cell": [
+              1,
+              1
+            ],
+            "display_rgb": [
+              0.86,
+              0.84,
+              0.78
+            ],
+            "index": 17,
+            "stored_rgb": [
+              0.93574,
+              0.92607,
+              0.89624
+            ]
+          }
+        },
+        "encoding": "lin_to_srgb(display palette) stored in PNG (hwaro sRGB-texture->linear->RGBA8 convention)",
+        "name": "lena_outfit_atlas",
+        "palette_order": [
+          "coat_jh",
+          "coat_jh_dk",
+          "coat_jh_lining",
+          "shearling",
+          "shearling_dk",
+          "knit_cream",
+          "knit_cream_sh",
+          "scarf_navy",
+          "scarf_navy_dk",
+          "pants_jh",
+          "pants_jh_dk",
+          "glove_jh",
+          "glove_jh_dk",
+          "boot_jh",
+          "boot_jh_dk",
+          "sole",
+          "lace",
+          "zip",
+          "mint",
+          "mint_dk",
+          "mint_lt",
+          "pearl",
+          "leg_lena",
+          "leg_lena_dk",
+          "boot_lena",
+          "boot_lena_dk",
+          "fur",
+          "fur_dk",
+          "glove_lena",
+          "glove_lena_dk",
+          "silver",
+          "silver_dk"
+        ],
+        "png_bytes": 41997,
+        "png_md5": "13ef55e8fb74933d6044c832d5ae8aac",
+        "size": 512,
+        "unused_cell_display": 0.5,
+        "unused_cell_stored": 0.73536,
+        "used_cells": 32
+      },
+      "pose_parts": {
+        "belt": {
+          "edges": 640,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 640,
+          "vertices": 320,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0,
+              1.0294,
+              -0.1941
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1518,
+              1.0368,
+              -0.1221
+            ],
+            "ratio": 1.0
+          }
+        },
+        "body": {
+          "edges": 19172,
+          "edges_over_1p5": 67,
+          "edges_under_0p5": 13,
+          "finite": true,
+          "max_displacement_m": 0.58377,
+          "max_edge_stretch": 2.3876,
+          "max_triangle_area_ratio": 2.209,
+          "min_edge_stretch": 0.1951,
+          "min_triangle_area_ratio": 0.1274,
+          "posed_degenerate_triangles": 0,
+          "triangles": 18204,
+          "vertices": 10075,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0156,
+              1.3359,
+              -0.0516
+            ],
+            "ratio": 2.3876
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.4135,
+              1.0753,
+              -0.0753
+            ],
+            "ratio": 0.1951
+          }
+        },
+        "boot_foot_boxes": {
+          "edges": 2968,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.45247,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 2912,
+          "vertices": 1460,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1881,
+              0.0606,
+              -0.1505
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1883,
+              0.0598,
+              -0.1505
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boot_heels": {
+          "edges": 144,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.45135,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 128,
+          "vertices": 68,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.2298,
+              0.0,
+              -0.0896
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.2259,
+              0.0384,
+              -0.1496
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boot_soles": {
+          "edges": 464,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.48429,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 448,
+          "vertices": 228,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.106,
+              0.015,
+              0.0175
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1189,
+              0.0258,
+              0.1036
+            ],
+            "ratio": 1.0
+          }
+        },
+        "boots": {
+          "edges": 18940,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.4612,
+          "max_edge_stretch": 1.0697,
+          "max_triangle_area_ratio": 1.0739,
+          "min_edge_stretch": 0.898,
+          "min_triangle_area_ratio": 0.8889,
+          "posed_degenerate_triangles": 0,
+          "triangles": 18896,
+          "vertices": 9494,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1778,
+              0.0197,
+              0.0943
+            ],
+            "ratio": 1.0697
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.178,
+              0.0256,
+              0.0871
+            ],
+            "ratio": 0.898
+          }
+        },
+        "buckle": {
+          "edges": 210,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 196,
+          "vertices": 100,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0,
+              0.9981,
+              0.0789
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0,
+              0.9981,
+              0.0789
+            ],
+            "ratio": 1.0
+          }
+        },
+        "buckle_pearl": {
+          "edges": 180,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 168,
+          "vertices": 86,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0,
+              1.0094,
+              0.0868
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0,
+              1.0094,
+              0.0868
+            ],
+            "ratio": 1.0
+          }
+        },
+        "coat_body": {
+          "edges": 3828,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 3784,
+          "vertices": 1936,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0,
+              0.97,
+              0.0597
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0,
+              1.05,
+              -0.1809
+            ],
+            "ratio": 1.0
+          }
+        },
+        "coat_lining": {
+          "edges": 1232,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 1144,
+          "vertices": 660,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.0,
+              0.89,
+              0.04
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1256,
+              0.75,
+              -0.205
+            ],
+            "ratio": 1.0
+          }
+        },
+        "coat_seams": {
+          "edges": 486,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 468,
+          "vertices": 240,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.2299,
+              0.7612,
+              -0.0956
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.2297,
+              0.762,
+              -0.092
+            ],
+            "ratio": 1.0
+          }
+        },
+        "collar_band": {
+          "edges": 441,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.02921,
+          "max_edge_stretch": 1.1564,
+          "max_triangle_area_ratio": 1.1367,
+          "min_edge_stretch": 0.941,
+          "min_triangle_area_ratio": 0.8992,
+          "posed_degenerate_triangles": 0,
+          "triangles": 432,
+          "vertices": 218,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0992,
+              1.3176,
+              -0.0507
+            ],
+            "ratio": 1.1564
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.0835,
+              1.2954,
+              -0.1118
+            ],
+            "ratio": 0.941
+          }
+        },
+        "front_edge": {
+          "edges": 152,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 152,
+          "vertices": 78,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.001,
+              0.9514,
+              0.0587
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.001,
+              1.0617,
+              0.0712
+            ],
+            "ratio": 1.0
+          }
+        },
+        "fur_clusters": {
+          "edges": 5200,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.24609,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 4800,
+          "vertices": 2480,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1111,
+              0.2312,
+              -0.0575
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.2631,
+              0.2605,
+              -0.07
+            ],
+            "ratio": 1.0
+          }
+        },
+        "fur_rings": {
+          "edges": 1152,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.25968,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 1152,
+          "vertices": 576,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1933,
+              0.2213,
+              -0.145
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1331,
+              0.2478,
+              -0.1436
+            ],
+            "ratio": 1.0
+          }
+        },
+        "glove_cuffs": {
+          "edges": 624,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.34711,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 576,
+          "vertices": 292,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.4681,
+              0.9346,
+              0.0582
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.4938,
+              0.9434,
+              0.085
+            ],
+            "ratio": 1.0
+          }
+        },
+        "glove_wrist_bands": {
+          "edges": 624,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.38542,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 576,
+          "vertices": 292,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.5451,
+              0.9114,
+              0.0557
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.5427,
+              0.8923,
+              0.0648
+            ],
+            "ratio": 1.0
+          }
+        },
+        "gloves": {
+          "edges": 26768,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.58627,
+          "max_edge_stretch": 1.0322,
+          "max_triangle_area_ratio": 1.0422,
+          "min_edge_stretch": 0.9545,
+          "min_triangle_area_ratio": 0.9447,
+          "posed_degenerate_triangles": 0,
+          "triangles": 26720,
+          "vertices": 13410,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.5398,
+              0.8613,
+              0.1706
+            ],
+            "ratio": 1.0322
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.5394,
+              0.8624,
+              0.1685
+            ],
+            "ratio": 0.9545
+          }
+        },
+        "hem_band": {
+          "edges": 640,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 640,
+          "vertices": 320,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1803,
+              0.6446,
+              -0.1625
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.2511,
+              0.6446,
+              -0.0399
+            ],
+            "ratio": 1.0
+          }
+        },
+        "lapels": {
+          "edges": 280,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 280,
+          "vertices": 144,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.104,
+              1.2919,
+              -0.0056
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.0851,
+              1.2625,
+              0.0172
+            ],
+            "ratio": 1.0
+          }
+        },
+        "leggings": {
+          "edges": 10392,
+          "edges_over_1p5": 27,
+          "edges_under_0p5": 39,
+          "finite": true,
+          "max_displacement_m": 0.21307,
+          "max_edge_stretch": 1.6941,
+          "max_triangle_area_ratio": 1.6803,
+          "min_edge_stretch": 0.1114,
+          "min_triangle_area_ratio": 0.0829,
+          "posed_degenerate_triangles": 0,
+          "triangles": 10304,
+          "vertices": 5239,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1417,
+              0.3706,
+              -0.0385
+            ],
+            "ratio": 1.6941
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1451,
+              0.4326,
+              -0.1261
+            ],
+            "ratio": 0.1114
+          }
+        },
+        "pearl_buttons": {
+          "edges": 900,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 840,
+          "vertices": 430,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.01,
+              1.0723,
+              0.0779
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.01,
+              0.7481,
+              0.0675
+            ],
+            "ratio": 1.0
+          }
+        },
+        "pocket_buttons": {
+          "edges": 260,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 240,
+          "vertices": 124,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.129,
+              0.8557,
+              0.0432
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.129,
+              0.865,
+              0.0464
+            ],
+            "ratio": 1.0
+          }
+        },
+        "pockets": {
+          "edges": 476,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 448,
+          "vertices": 228,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1291,
+              0.8329,
+              0.0271
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.1266,
+              0.8439,
+              0.0239
+            ],
+            "ratio": 1.0
+          }
+        },
+        "scarf_fringe": {
+          "edges": 216,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 192,
+          "vertices": 104,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0706,
+              1.0616,
+              0.0855
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.0706,
+              1.0616,
+              0.0855
+            ],
+            "ratio": 1.0
+          }
+        },
+        "scarf_knot": {
+          "edges": 238,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.00832,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 0.9957,
+          "min_edge_stretch": 0.9957,
+          "min_triangle_area_ratio": 0.9915,
+          "posed_degenerate_triangles": 0,
+          "triangles": 224,
+          "vertices": 114,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.046,
+              1.2585,
+              0.0159
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.0414,
+              1.2455,
+              0.0373
+            ],
+            "ratio": 0.9957
+          }
+        },
+        "scarf_loop": {
+          "edges": 720,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0158,
+          "max_edge_stretch": 1.1565,
+          "max_triangle_area_ratio": 1.1306,
+          "min_edge_stretch": 0.9316,
+          "min_triangle_area_ratio": 0.8703,
+          "posed_degenerate_triangles": 0,
+          "triangles": 720,
+          "vertices": 360,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1402,
+              1.2784,
+              -0.0685
+            ],
+            "ratio": 1.1565
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1402,
+              1.2784,
+              -0.1179
+            ],
+            "ratio": 0.9316
+          }
+        },
+        "scarf_loop_dk": {
+          "edges": 720,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.02963,
+          "max_edge_stretch": 1.1803,
+          "max_triangle_area_ratio": 1.125,
+          "min_edge_stretch": 0.9536,
+          "min_triangle_area_ratio": 0.8824,
+          "posed_degenerate_triangles": 0,
+          "triangles": 720,
+          "vertices": 360,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.1121,
+              1.3063,
+              -0.0735
+            ],
+            "ratio": 1.1803
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.089,
+              1.2973,
+              -0.1089
+            ],
+            "ratio": 0.9536
+          }
+        },
+        "scarf_tail": {
+          "edges": 324,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 312,
+          "vertices": 158,
+          "worst_max_edge": {
+            "mid_hw": [
+              -0.0712,
+              1.2548,
+              0.052
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              -0.0363,
+              1.2089,
+              0.0765
+            ],
+            "ratio": 1.0
+          }
+        },
+        "shoulder_caps": {
+          "edges": 828,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.0,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 792,
+          "vertices": 400,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.1913,
+              1.2677,
+              -0.0813
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.1989,
+              1.2635,
+              -0.0682
+            ],
+            "ratio": 1.0
+          }
+        },
+        "sleeve_cuffs": {
+          "edges": 624,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 0,
+          "finite": true,
+          "max_displacement_m": 0.2966,
+          "max_edge_stretch": 1.0,
+          "max_triangle_area_ratio": 1.0,
+          "min_edge_stretch": 1.0,
+          "min_triangle_area_ratio": 1.0,
+          "posed_degenerate_triangles": 0,
+          "triangles": 576,
+          "vertices": 292,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.5291,
+              0.9684,
+              0.0502
+            ],
+            "ratio": 1.0
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.4853,
+              0.9087,
+              0.029
+            ],
+            "ratio": 1.0
+          }
+        },
+        "sleeves": {
+          "edges": 2240,
+          "edges_over_1p5": 0,
+          "edges_under_0p5": 30,
+          "finite": true,
+          "max_displacement_m": 0.2687,
+          "max_edge_stretch": 1.4978,
+          "max_triangle_area_ratio": 1.4953,
+          "min_edge_stretch": 0.3944,
+          "min_triangle_area_ratio": 0.3851,
+          "posed_degenerate_triangles": 0,
+          "triangles": 2184,
+          "vertices": 1122,
+          "worst_max_edge": {
+            "mid_hw": [
+              0.2484,
+              1.1704,
+              -0.1495
+            ],
+            "ratio": 1.4978
+          },
+          "worst_min_edge": {
+            "mid_hw": [
+              0.3809,
+              1.0644,
+              -0.0413
+            ],
+            "ratio": 0.3944
+          }
+        }
+      },
+      "pose_validation_method": "rig.pose_validation = combined body+outfit mesh at testpose frame 12 (T=0.5 s, 24 fps); pose_parts = per-part summary; body-only weight stats remain in rig.* (B0 contract unchanged)",
       "proportions": {
         "arm_length_m": 0.6937,
         "arm_ratio": 0.4418,
@@ -2238,18 +7427,18 @@
         "max_influences": 4,
         "min_influences": 1,
         "pose_validation": {
-          "edges": 19172,
-          "edges_over_1p5": 67,
-          "edges_under_0p5": 13,
+          "edges": 102083,
+          "edges_over_1p5": 94,
+          "edges_under_0p5": 82,
           "finite": true,
-          "max_displacement_m": 0.58377,
+          "max_displacement_m": 0.58627,
           "max_displacement_vertex": {
             "rest_hw": [
-              -0.579,
-              0.8082,
-              0.1913
+              -0.5793,
+              0.8083,
+              0.1937
             ],
-            "v": 1011,
+            "v": 20257,
             "weights": [
               [
                 "finger3-3.R",
@@ -2260,25 +7449,25 @@
           "max_edge_stretch": 2.3876,
           "max_triangle_area_ratio": 2.209,
           "min_area_ratio_example": {
-            "area_posed_m2": 7.328e-06,
-            "area_ratio": 0.1274,
-            "area_rest_m2": 5.7535e-05,
-            "dominant": "lowerarm01.L",
+            "area_posed_m2": 2.732e-06,
+            "area_ratio": 0.0829,
+            "area_rest_m2": 3.2962e-05,
+            "dominant": "upperleg02.L",
             "mid_hw": [
-              0.4134,
-              1.0758,
-              -0.0802
+              0.1383,
+              0.4323,
+              -0.1255
             ],
             "tri_verts": [
-              7269,
-              7247,
-              7244
+              43919,
+              40081,
+              42502
             ]
           },
-          "min_edge_stretch": 0.1951,
-          "min_triangle_area_ratio": 0.1274,
+          "min_edge_stretch": 0.1114,
+          "min_triangle_area_ratio": 0.0829,
           "posed_degenerate_triangles": 0,
-          "posed_min_triangle_area_m2": 1.50329e-07,
+          "posed_min_triangle_area_m2": 1.554e-09,
           "top_max_edges": [
             {
               "a": {
@@ -2585,6 +7774,190 @@
             {
               "a": {
                 "rest_hw": [
+                  0.1453,
+                  0.4295,
+                  -0.1266
+                ],
+                "v": 42551,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.558
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.442
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1449,
+                  0.4357,
+                  -0.1256
+                ],
+                "v": 43919,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.648
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.352
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1451,
+                0.4326,
+                -0.1261
+              ],
+              "posed_len_m": 0.0007,
+              "ratio": 0.1114,
+              "rest_len_m": 0.0063
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.156,
+                  0.4312,
+                  -0.1262
+                ],
+                "v": 40080,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.56
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.44
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1558,
+                  0.4378,
+                  -0.1251
+                ],
+                "v": 42526,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.65
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.35
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1559,
+                0.4345,
+                -0.1256
+              ],
+              "posed_len_m": 0.00089,
+              "ratio": 0.1331,
+              "rest_len_m": 0.00667
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1667,
+                  0.4333,
+                  -0.1243
+                ],
+                "v": 42540,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.582
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.418
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1665,
+                  0.4396,
+                  -0.1227
+                ],
+                "v": 43920,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.666
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.334
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1666,
+                0.4365,
+                -0.1235
+              ],
+              "posed_len_m": 0.00104,
+              "ratio": 0.159,
+              "rest_len_m": 0.00653
+            },
+            {
+              "a": {
+                "rest_hw": [
+                  0.1354,
+                  0.4276,
+                  -0.1259
+                ],
+                "v": 40081,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.552
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.448
+                  ]
+                ]
+              },
+              "b": {
+                "rest_hw": [
+                  0.1345,
+                  0.4337,
+                  -0.125
+                ],
+                "v": 42502,
+                "weights": [
+                  [
+                    "upperleg02.L",
+                    0.644
+                  ],
+                  [
+                    "lowerleg01.L",
+                    0.356
+                  ]
+                ]
+              },
+              "mid_hw": [
+                0.1349,
+                0.4307,
+                -0.1255
+              ],
+              "posed_len_m": 0.00107,
+              "ratio": 0.1736,
+              "rest_len_m": 0.00618
+            },
+            {
+              "a": {
+                "rest_hw": [
                   -0.4105,
                   1.0781,
                   -0.0768
@@ -2673,195 +8046,12 @@
               "posed_len_m": 0.00169,
               "ratio": 0.1951,
               "rest_len_m": 0.00864
-            },
-            {
-              "a": {
-                "rest_hw": [
-                  0.1552,
-                  0.4432,
-                  -0.119
-                ],
-                "v": 8499,
-                "weights": [
-                  [
-                    "upperleg02.L",
-                    0.754
-                  ],
-                  [
-                    "lowerleg01.L",
-                    0.246
-                  ]
-                ]
-              },
-              "b": {
-                "rest_hw": [
-                  0.1554,
-                  0.4304,
-                  -0.1212
-                ],
-                "v": 8510,
-                "weights": [
-                  [
-                    "upperleg02.L",
-                    0.53
-                  ],
-                  [
-                    "lowerleg01.L",
-                    0.47
-                  ]
-                ]
-              },
-              "mid_hw": [
-                0.1553,
-                0.4368,
-                -0.1201
-              ],
-              "posed_len_m": 0.00302,
-              "ratio": 0.2317,
-              "rest_len_m": 0.01304
-            },
-            {
-              "a": {
-                "rest_hw": [
-                  0.1338,
-                  0.4384,
-                  -0.1189
-                ],
-                "v": 8486,
-                "weights": [
-                  [
-                    "upperleg02.L",
-                    0.748
-                  ],
-                  [
-                    "lowerleg01.L",
-                    0.252
-                  ]
-                ]
-              },
-              "b": {
-                "rest_hw": [
-                  0.1354,
-                  0.4272,
-                  -0.1198
-                ],
-                "v": 8511,
-                "weights": [
-                  [
-                    "upperleg02.L",
-                    0.562
-                  ],
-                  [
-                    "lowerleg01.L",
-                    0.438
-                  ]
-                ]
-              },
-              "mid_hw": [
-                0.1346,
-                0.4328,
-                -0.1193
-              ],
-              "posed_len_m": 0.00314,
-              "ratio": 0.2767,
-              "rest_len_m": 0.01134
-            },
-            {
-              "a": {
-                "rest_hw": [
-                  0.1736,
-                  0.4453,
-                  -0.1126
-                ],
-                "v": 8497,
-                "weights": [
-                  [
-                    "upperleg02.L",
-                    0.766
-                  ],
-                  [
-                    "lowerleg01.L",
-                    0.234
-                  ]
-                ]
-              },
-              "b": {
-                "rest_hw": [
-                  0.1747,
-                  0.4337,
-                  -0.1163
-                ],
-                "v": 8505,
-                "weights": [
-                  [
-                    "upperleg02.L",
-                    0.615
-                  ],
-                  [
-                    "lowerleg01.L",
-                    0.385
-                  ]
-                ]
-              },
-              "mid_hw": [
-                0.1742,
-                0.4395,
-                -0.1145
-              ],
-              "posed_len_m": 0.00414,
-              "ratio": 0.3384,
-              "rest_len_m": 0.01223
-            },
-            {
-              "a": {
-                "rest_hw": [
-                  0.1747,
-                  0.4337,
-                  -0.1163
-                ],
-                "v": 8505,
-                "weights": [
-                  [
-                    "upperleg02.L",
-                    0.615
-                  ],
-                  [
-                    "lowerleg01.L",
-                    0.385
-                  ]
-                ]
-              },
-              "b": {
-                "rest_hw": [
-                  0.1772,
-                  0.4189,
-                  -0.1208
-                ],
-                "v": 8533,
-                "weights": [
-                  [
-                    "lowerleg01.L",
-                    0.538
-                  ],
-                  [
-                    "upperleg02.L",
-                    0.462
-                  ]
-                ]
-              },
-              "mid_hw": [
-                0.1759,
-                0.4263,
-                -0.1185
-              ],
-              "posed_len_m": 0.00637,
-              "ratio": 0.4063,
-              "rest_len_m": 0.01567
             }
           ],
-          "triangles": 18204,
+          "triangles": 99868,
           "triangles_area_ratio_above_3": 0,
-          "triangles_area_ratio_below_0p1": 0,
+          "triangles_area_ratio_below_0p1": 4,
+          "vertices": 51408,
           "worst_max_edge": {
             "mid_hw": [
               -0.0156,
@@ -2872,11 +8062,11 @@
           },
           "worst_min_edge": {
             "mid_hw": [
-              -0.4135,
-              1.0753,
-              -0.0753
+              0.1451,
+              0.4326,
+              -0.1261
             ],
-            "ratio": 0.1951
+            "ratio": 0.1114
           }
         },
         "source": "rigs/standard/rig.default.json + rigs/standard/weights.default.json",
@@ -2959,6 +8149,42 @@
           0.073
         ],
         "ring_vertices": 52
+      },
+      "skin_texture": {
+        "deterministic": true,
+        "display_palette": {
+          "base": [
+            0.945,
+            0.805,
+            0.71
+          ],
+          "shade": [
+            0.845,
+            0.655,
+            0.565
+          ]
+        },
+        "encoding": "lin_to_srgb(display sRGB) stored in PNG (hwaro sRGB-texture->linear->RGBA8 path lands on display palette)",
+        "name": "lena_skin",
+        "paint_source": "3D projection over base.obj UV layout (512): subtle joint/extremity shade from rig landmarks (elbows, knees, wrists, ankles, finger/toe tips) + deterministic micro variation",
+        "png_bytes": 125544,
+        "png_md5": "9371fcc7327b99e3af9b7f0c5089ba01",
+        "size": 512,
+        "stored_encoded_palette": {
+          "base": [
+            0.97542,
+            0.90883,
+            0.8597
+          ],
+          "shade": [
+            0.9285,
+            0.82948,
+            0.77665
+          ]
+        },
+        "unmapped_texels": "encoded base colour",
+        "uv_mapped_pct": 41.11,
+        "uv_mapped_pixels": 107758
       },
       "targets": {
         "body": [
@@ -3155,22 +8381,28 @@
   "ok": true,
   "outputs": {
     "jeongho": {
-      "bytes": 844332,
+      "bytes": 3681680,
       "file": "jeongho_body.glb",
+      "images": 2,
       "joints": 104,
-      "md5": "e87d34fad0bad9459b57cc1b62e82ec4",
+      "materials": 2,
+      "md5": "499e21407feb177ebfb76efb23c65631",
       "ok": true,
-      "triangles": 18348,
-      "vertices": 10146
+      "primitives": 2,
+      "triangles": 101368,
+      "vertices": 52169
     },
     "lena": {
-      "bytes": 841368,
+      "bytes": 3634876,
       "file": "lena_body.glb",
+      "images": 2,
       "joints": 104,
-      "md5": "5655e617758b0d23111b762c2455a685",
+      "materials": 2,
+      "md5": "7f516708f633ede57015832f00d19d58",
       "ok": true,
-      "triangles": 18204,
-      "vertices": 10075
+      "primitives": 2,
+      "triangles": 99868,
+      "vertices": 51408
     }
   },
   "rig": {
@@ -3347,18 +8579,18 @@
     "max_influences": 4,
     "min_influences": 1,
     "pose_validation": {
-      "edges": 19315,
-      "edges_over_1p5": 44,
-      "edges_under_0p5": 11,
+      "edges": 103603,
+      "edges_over_1p5": 120,
+      "edges_under_0p5": 112,
       "finite": true,
-      "max_displacement_m": 0.68215,
+      "max_displacement_m": 0.68452,
       "max_displacement_vertex": {
         "rest_hw": [
-          -0.6087,
-          0.9062,
-          0.2371
+          -0.6102,
+          0.9059,
+          0.2382
         ],
-        "v": 1044,
+        "v": 23009,
         "weights": [
           [
             "finger3-3.R",
@@ -3372,22 +8604,22 @@
         "area_posed_m2": 1.3291e-05,
         "area_ratio": 0.1466,
         "area_rest_m2": 9.0692e-05,
-        "dominant": "lowerarm01.L",
+        "dominant": "lowerarm01.R",
         "mid_hw": [
-          0.4225,
+          -0.4225,
           1.198,
           -0.0968
         ],
         "tri_verts": [
-          7338,
-          7330,
-          7316
+          2262,
+          2240,
+          2254
         ]
       },
-      "min_edge_stretch": 0.2452,
+      "min_edge_stretch": 0.1955,
       "min_triangle_area_ratio": 0.1466,
       "posed_degenerate_triangles": 0,
-      "posed_min_triangle_area_m2": 2.163e-07,
+      "posed_min_triangle_area_m2": 2.238e-09,
       "top_max_edges": [
         {
           "a": {
@@ -3686,283 +8918,284 @@
         {
           "a": {
             "rest_hw": [
-              -0.4187,
-              1.2014,
-              -0.1049
+              0.3738,
+              1.1884,
+              -0.0474
             ],
-            "v": 2240,
-            "weights": [
-              [
-                "lowerarm01.R",
-                0.546
-              ],
-              [
-                "upperarm02.R",
-                0.454
-              ]
-            ]
-          },
-          "b": {
-            "rest_hw": [
-              -0.4262,
-              1.1945,
-              -0.1006
-            ],
-            "v": 2254,
-            "weights": [
-              [
-                "lowerarm01.R",
-                0.843
-              ],
-              [
-                "upperarm02.R",
-                0.157
-              ]
-            ]
-          },
-          "mid_hw": [
-            -0.4225,
-            1.198,
-            -0.1028
-          ],
-          "posed_len_m": 0.00272,
-          "ratio": 0.2452,
-          "rest_len_m": 0.01109
-        },
-        {
-          "a": {
-            "rest_hw": [
-              0.4187,
-              1.2014,
-              -0.1049
-            ],
-            "v": 7316,
-            "weights": [
-              [
-                "lowerarm01.L",
-                0.546
-              ],
-              [
-                "upperarm02.L",
-                0.454
-              ]
-            ]
-          },
-          "b": {
-            "rest_hw": [
-              0.4262,
-              1.1945,
-              -0.1006
-            ],
-            "v": 7330,
-            "weights": [
-              [
-                "lowerarm01.L",
-                0.843
-              ],
-              [
-                "upperarm02.L",
-                0.157
-              ]
-            ]
-          },
-          "mid_hw": [
-            0.4225,
-            1.198,
-            -0.1028
-          ],
-          "posed_len_m": 0.00272,
-          "ratio": 0.2452,
-          "rest_len_m": 0.01109
-        },
-        {
-          "a": {
-            "rest_hw": [
-              -0.4079,
-              1.2122,
-              -0.092
-            ],
-            "v": 2223,
-            "weights": [
-              [
-                "upperarm02.R",
-                0.578
-              ],
-              [
-                "lowerarm01.R",
-                0.422
-              ]
-            ]
-          },
-          "b": {
-            "rest_hw": [
-              -0.4157,
-              1.2045,
-              -0.0888
-            ],
-            "v": 2237,
-            "weights": [
-              [
-                "lowerarm01.R",
-                0.514
-              ],
-              [
-                "upperarm02.R",
-                0.486
-              ]
-            ]
-          },
-          "mid_hw": [
-            -0.4118,
-            1.2083,
-            -0.0904
-          ],
-          "posed_len_m": 0.0041,
-          "ratio": 0.36,
-          "rest_len_m": 0.01138
-        },
-        {
-          "a": {
-            "rest_hw": [
-              0.4079,
-              1.2122,
-              -0.092
-            ],
-            "v": 7299,
+            "v": 47240,
             "weights": [
               [
                 "upperarm02.L",
-                0.578
+                0.519
               ],
               [
                 "lowerarm01.L",
-                0.422
+                0.481
               ]
             ]
           },
           "b": {
             "rest_hw": [
-              0.4157,
-              1.2045,
-              -0.0888
+              0.3829,
+              1.1805,
+              -0.0435
             ],
-            "v": 7313,
+            "v": 47268,
             "weights": [
               [
                 "lowerarm01.L",
-                0.514
+                0.54
               ],
               [
                 "upperarm02.L",
-                0.486
+                0.46
               ]
             ]
           },
           "mid_hw": [
-            0.4118,
-            1.2083,
-            -0.0904
+            0.3784,
+            1.1845,
+            -0.0454
           ],
-          "posed_len_m": 0.0041,
-          "ratio": 0.36,
-          "rest_len_m": 0.01138
+          "posed_len_m": 0.00248,
+          "ratio": 0.1955,
+          "rest_len_m": 0.01268
         },
         {
           "a": {
             "rest_hw": [
-              0.1944,
-              0.5037,
-              -0.1606
+              -0.3738,
+              1.1884,
+              -0.0474
             ],
-            "v": 8576,
+            "v": 48029,
             "weights": [
               [
-                "upperleg02.L",
-                0.615
+                "upperarm02.R",
+                0.519
               ],
               [
-                "lowerleg01.L",
-                0.385
+                "lowerarm01.R",
+                0.481
               ]
             ]
           },
           "b": {
             "rest_hw": [
-              0.1963,
-              0.4908,
-              -0.1701
+              -0.3829,
+              1.1805,
+              -0.0435
             ],
-            "v": 8604,
+            "v": 48057,
             "weights": [
               [
-                "lowerleg01.L",
-                0.538
+                "lowerarm01.R",
+                0.54
               ],
               [
-                "upperleg02.L",
-                0.462
+                "upperarm02.R",
+                0.46
               ]
             ]
           },
           "mid_hw": [
-            0.1953,
-            0.4972,
-            -0.1654
+            -0.3784,
+            1.1845,
+            -0.0454
           ],
-          "posed_len_m": 0.00645,
-          "ratio": 0.3985,
-          "rest_len_m": 0.01619
+          "posed_len_m": 0.00248,
+          "ratio": 0.1955,
+          "rest_len_m": 0.01268
         },
         {
           "a": {
             "rest_hw": [
-              0.1734,
-              0.5271,
-              -0.1667
+              0.382,
+              1.1969,
+              -0.0487
             ],
-            "v": 8570,
+            "v": 47239,
             "weights": [
               [
-                "upperleg02.L",
-                0.754
+                "upperarm02.L",
+                0.519
               ],
               [
-                "lowerleg01.L",
-                0.246
+                "lowerarm01.L",
+                0.481
               ]
             ]
           },
           "b": {
             "rest_hw": [
-              0.1752,
-              0.5063,
-              -0.1706
+              0.3912,
+              1.189,
+              -0.0447
             ],
-            "v": 8581,
+            "v": 47267,
             "weights": [
               [
-                "upperleg02.L",
-                0.53
+                "lowerarm01.L",
+                0.54
               ],
               [
-                "lowerleg01.L",
-                0.47
+                "upperarm02.L",
+                0.46
               ]
             ]
           },
           "mid_hw": [
-            0.1743,
-            0.5167,
-            -0.1686
+            0.3866,
+            1.193,
+            -0.0467
           ],
-          "posed_len_m": 0.00852,
-          "ratio": 0.4009,
-          "rest_len_m": 0.02125
+          "posed_len_m": 0.00255,
+          "ratio": 0.1993,
+          "rest_len_m": 0.01278
+        },
+        {
+          "a": {
+            "rest_hw": [
+              -0.382,
+              1.1969,
+              -0.0487
+            ],
+            "v": 48030,
+            "weights": [
+              [
+                "upperarm02.R",
+                0.519
+              ],
+              [
+                "lowerarm01.R",
+                0.481
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.3912,
+              1.189,
+              -0.0447
+            ],
+            "v": 48058,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.54
+              ],
+              [
+                "upperarm02.R",
+                0.46
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.3866,
+            1.193,
+            -0.0467
+          ],
+          "posed_len_m": 0.00255,
+          "ratio": 0.1993,
+          "rest_len_m": 0.01278
+        },
+        {
+          "a": {
+            "rest_hw": [
+              0.3665,
+              1.1791,
+              -0.0487
+            ],
+            "v": 47241,
+            "weights": [
+              [
+                "upperarm02.L",
+                0.519
+              ],
+              [
+                "lowerarm01.L",
+                0.481
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              0.3758,
+              1.1711,
+              -0.0447
+            ],
+            "v": 47269,
+            "weights": [
+              [
+                "lowerarm01.L",
+                0.54
+              ],
+              [
+                "upperarm02.L",
+                0.46
+              ]
+            ]
+          },
+          "mid_hw": [
+            0.3711,
+            1.1751,
+            -0.0467
+          ],
+          "posed_len_m": 0.00279,
+          "ratio": 0.2166,
+          "rest_len_m": 0.01289
+        },
+        {
+          "a": {
+            "rest_hw": [
+              -0.3665,
+              1.1791,
+              -0.0487
+            ],
+            "v": 48028,
+            "weights": [
+              [
+                "upperarm02.R",
+                0.519
+              ],
+              [
+                "lowerarm01.R",
+                0.481
+              ]
+            ]
+          },
+          "b": {
+            "rest_hw": [
+              -0.3758,
+              1.1711,
+              -0.0447
+            ],
+            "v": 48056,
+            "weights": [
+              [
+                "lowerarm01.R",
+                0.54
+              ],
+              [
+                "upperarm02.R",
+                0.46
+              ]
+            ]
+          },
+          "mid_hw": [
+            -0.3711,
+            1.1751,
+            -0.0467
+          ],
+          "posed_len_m": 0.00279,
+          "ratio": 0.2166,
+          "rest_len_m": 0.01289
         }
       ],
-      "triangles": 18348,
+      "triangles": 101368,
       "triangles_area_ratio_above_3": 0,
       "triangles_area_ratio_below_0p1": 0,
+      "vertices": 52169,
       "worst_max_edge": {
         "mid_hw": [
           -0.0391,
@@ -3973,11 +9206,11 @@
       },
       "worst_min_edge": {
         "mid_hw": [
-          -0.4225,
-          1.198,
-          -0.1028
+          0.3784,
+          1.1845,
+          -0.0454
         ],
-        "ratio": 0.2452
+        "ratio": 0.1955
       }
     },
     "source": "rigs/standard/rig.default.json + weights.default.json",
