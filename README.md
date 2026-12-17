@@ -156,9 +156,7 @@ for (let t = 0; t < hw.frames(); t++) {
 
 | 경로 | 내용 |
 |---|---|
-| `stage0/` | 스파이크: VM → wgpu → PNG 1장 |
-| `stage1/` | 지속 device, 120프레임 MP4 파이프라인 |
-| `stage2/` | 웜 데몬·잡 큐·스냅샷·MCP 5툴 (삼각형만) |
+| `(제거됨) stage0~2` | 2026-12-17 정리로 트리에서 제거(초기 스파이크·파이프라인) — git 히스토리에 보존 |
 | `stage3/` | **현재 본선**: kit 층, glTF, postFX, 텍스처·조명, tear 스위트 |
 | `docs/design/` | 정본 설계(§0–§10), 폐기된 대안, 단계 설계(`stage4-plan`~`stage7-plan`) |
 | `docs/research/` | baku 역설계, 헤드리스 WebGPU 지형, Psychoscript API, tear 통합 등 |

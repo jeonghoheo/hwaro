@@ -1,5 +1,7 @@
 # 티저 캐릭터 제작 방법 재검토 — swingverse에서 참고할 발상 (제안)
 
+> 상태: **폐기 · 보류 (2026-12-16 DECISIONS — 클레이/비닐 인형 방향 전환)** — 역사 기록용으로 보존. 현행 정본은 클레이/비닐 인형 방향(`docs/design/teaser-clay-round1.md` 이후)이며, 이 문서의 상태 표기는 과거 기록이다.
+
 - 기준일: 2026-12-16
 - 상태: **제안 — 사용자 승인 대기.** 기존 문서(`character-anatomy-spec.md`, `teaser-body-plan.md`, `teaser-heads-a-plan.md`)를 대체하지 않는다. 승인 시 정본을 갱신한다.
 - 참고: https://github.com/earthtojake/swingverse (MIT, 2026-12-16 README·소스 조회)
