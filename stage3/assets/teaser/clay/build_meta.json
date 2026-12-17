@@ -1,0 +1,549 @@
+{
+  "asset": "rena_clay.glb",
+  "generator": "stage3/tools/blender/build_clay_rena.py",
+  "build_date": "2026-12-16",
+  "blender_version": "5.3.0",
+  "purpose": "Rena clay bust 2nd POC for the teaser (NOT the final Jeongho/Rena character asset)",
+  "origin": "procedural analytic geometry + deterministic generated normal maps; external data 0; no external file dependencies",
+  "palette_hex": {
+    "clay_skin": "#F4D2BA",
+    "clay_blush": "#F2BFB1",
+    "clay_brow_mouth": "#824A36",
+    "clay_hair_copper": "#D2764A",
+    "clay_coat_mint": "#9CBFAD",
+    "clay_knit_cream": "#F1E4CB",
+    "clay_pearl": "#FFF7E8",
+    "clay_button": "#C9B38F",
+    "clay_sclera": "#F8F0E4",
+    "clay_iris_rim": "#3F4D33",
+    "clay_iris_hazel": "#7FA25C",
+    "clay_pupil": "#2B211C"
+  },
+  "palette_linear": {
+    "clay_skin": [
+      0.904661,
+      0.64448,
+      0.491021
+    ],
+    "clay_blush": [
+      0.887923,
+      0.520996,
+      0.439657
+    ],
+    "clay_brow_mouth": [
+      0.223228,
+      0.068478,
+      0.036889
+    ],
+    "clay_hair_copper": [
+      0.64448,
+      0.181164,
+      0.068478
+    ],
+    "clay_coat_mint": [
+      0.332452,
+      0.520996,
+      0.417885
+    ],
+    "clay_knit_cream": [
+      0.879622,
+      0.775822,
+      0.597202
+    ],
+    "clay_pearl": [
+      1.0,
+      0.930111,
+      0.806952
+    ],
+    "clay_button": [
+      0.584078,
+      0.450786,
+      0.274677
+    ],
+    "clay_sclera": [
+      0.938686,
+      0.871367,
+      0.775822
+    ],
+    "clay_iris_rim": [
+      0.049707,
+      0.074214,
+      0.033105
+    ],
+    "clay_iris_hazel": [
+      0.212231,
+      0.361307,
+      0.107023
+    ],
+    "clay_pupil": [
+      0.024158,
+      0.015209,
+      0.011612
+    ]
+  },
+  "palette_roughness": {
+    "clay_skin": 0.86,
+    "clay_blush": 0.88,
+    "clay_brow_mouth": 0.86,
+    "clay_hair_copper": 0.88,
+    "clay_coat_mint": 0.9,
+    "clay_knit_cream": 0.93,
+    "clay_pearl": 0.86,
+    "clay_button": 0.88,
+    "clay_sclera": 0.9,
+    "clay_iris_rim": 0.88,
+    "clay_iris_hazel": 0.89,
+    "clay_pupil": 0.86
+  },
+  "material_normal_map": {
+    "clay_skin": "clay_normal",
+    "clay_blush": "clay_normal",
+    "clay_brow_mouth": "clay_normal",
+    "clay_button": "clay_normal",
+    "clay_hair_copper": "fiber_normal",
+    "clay_coat_mint": "fiber_normal",
+    "clay_knit_cream": "fiber_normal",
+    "clay_pearl": null,
+    "clay_sclera": null,
+    "clay_iris_rim": null,
+    "clay_iris_hazel": null,
+    "clay_pupil": null
+  },
+  "normal_textures": {
+    "size": [
+      1024,
+      1024
+    ],
+    "images": [
+      "clay_normal",
+      "fiber_normal"
+    ],
+    "decoded_rgba_bytes_each": 4194304,
+    "decoded_rgba_bytes_total": 8388608,
+    "stats": {
+      "clay_normal": {
+        "mean_r": 127.51,
+        "mean_g": 127.5,
+        "mean_b": 250.27,
+        "max_tilt_deg": 24.0,
+        "p50_tilt_deg": 14.39,
+        "p90_tilt_deg": 24.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 24.0,
+        "cap_percentile": 90.0
+      },
+      "fiber_normal": {
+        "mean_r": 127.46,
+        "mean_g": 127.52,
+        "mean_b": 243.4,
+        "max_tilt_deg": 38.0,
+        "p50_tilt_deg": 22.61,
+        "p90_tilt_deg": 38.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 38.0,
+        "cap_percentile": 90.0
+      }
+    }
+  },
+  "parts": [
+    {
+      "name": "coat_body",
+      "material": "clay_coat_mint",
+      "shape": "lathe (A-line mint coat, flat cut hem at z=0)",
+      "source_vertices": 354,
+      "source_triangles": 704
+    },
+    {
+      "name": "coat_arm_r",
+      "material": "clay_coat_mint",
+      "shape": "lathe (right puffy sleeve, flat cut at z=0)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "coat_arm_l",
+      "material": "clay_coat_mint",
+      "shape": "lathe (left puffy sleeve, flat cut at z=0)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "coat_shoulder_r",
+      "material": "clay_coat_mint",
+      "shape": "ellipsoid (right puffy shoulder)",
+      "source_vertices": 222,
+      "source_triangles": 440
+    },
+    {
+      "name": "coat_shoulder_l",
+      "material": "clay_coat_mint",
+      "shape": "ellipsoid (left puffy shoulder)",
+      "source_vertices": 222,
+      "source_triangles": 440
+    },
+    {
+      "name": "neck",
+      "material": "clay_skin",
+      "shape": "lathe (visible short neck between chin and cowl)",
+      "source_vertices": 82,
+      "source_triangles": 160
+    },
+    {
+      "name": "cowl_inner_roll",
+      "material": "clay_knit_cream",
+      "shape": "torus (inner cowl roll hugging neck base)",
+      "source_vertices": 320,
+      "source_triangles": 640
+    },
+    {
+      "name": "scarf_cowl",
+      "material": "clay_knit_cream",
+      "shape": "torus (chunky cowl roll)",
+      "source_vertices": 384,
+      "source_triangles": 768
+    },
+    {
+      "name": "scarf_shoulder",
+      "material": "clay_knit_cream",
+      "shape": "torus (lower cowl fold on shoulders)",
+      "source_vertices": 320,
+      "source_triangles": 640
+    },
+    {
+      "name": "button_top",
+      "material": "clay_button",
+      "shape": "ellipsoid (front button)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "button_bottom",
+      "material": "clay_button",
+      "shape": "ellipsoid (front button)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "head",
+      "material": "clay_skin",
+      "shape": "ellipsoid (large round head)",
+      "source_vertices": 610,
+      "source_triangles": 1216
+    },
+    {
+      "name": "ear_r",
+      "material": "clay_skin",
+      "shape": "ellipsoid (right ear)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "ear_l",
+      "material": "clay_skin",
+      "shape": "ellipsoid (left ear)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "nose",
+      "material": "clay_skin",
+      "shape": "ellipsoid (small round nose)",
+      "source_vertices": 146,
+      "source_triangles": 288
+    },
+    {
+      "name": "sclera_r",
+      "material": "clay_sclera",
+      "shape": "ellipsoid (warm clay sclera, face-normal aligned)",
+      "source_vertices": 222,
+      "source_triangles": 440
+    },
+    {
+      "name": "iris_rim_r",
+      "material": "clay_iris_rim",
+      "shape": "ellipsoid (dark olive iris rim)",
+      "source_vertices": 164,
+      "source_triangles": 324
+    },
+    {
+      "name": "iris_r",
+      "material": "clay_iris_hazel",
+      "shape": "ellipsoid (hazel/green iris)",
+      "source_vertices": 164,
+      "source_triangles": 324
+    },
+    {
+      "name": "pupil_r",
+      "material": "clay_pupil",
+      "shape": "ellipsoid (warm dark brown pupil)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "eye_hi_r",
+      "material": "clay_pearl",
+      "shape": "ellipsoid (pearl eye highlight, upper-left spot)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "sclera_l",
+      "material": "clay_sclera",
+      "shape": "ellipsoid (warm clay sclera, face-normal aligned)",
+      "source_vertices": 222,
+      "source_triangles": 440
+    },
+    {
+      "name": "iris_rim_l",
+      "material": "clay_iris_rim",
+      "shape": "ellipsoid (dark olive iris rim)",
+      "source_vertices": 164,
+      "source_triangles": 324
+    },
+    {
+      "name": "iris_l",
+      "material": "clay_iris_hazel",
+      "shape": "ellipsoid (hazel/green iris)",
+      "source_vertices": 164,
+      "source_triangles": 324
+    },
+    {
+      "name": "pupil_l",
+      "material": "clay_pupil",
+      "shape": "ellipsoid (warm dark brown pupil)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "eye_hi_l",
+      "material": "clay_pearl",
+      "shape": "ellipsoid (pearl eye highlight, upper-left spot)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "brow_r",
+      "material": "clay_brow_mouth",
+      "shape": "swept tube (rounded arched brow above eye)",
+      "source_vertices": 138,
+      "source_triangles": 272
+    },
+    {
+      "name": "brow_l",
+      "material": "clay_brow_mouth",
+      "shape": "swept tube (rounded arched brow above eye)",
+      "source_vertices": 138,
+      "source_triangles": 272
+    },
+    {
+      "name": "smile",
+      "material": "clay_brow_mouth",
+      "shape": "swept tube (gentle upward curved smile line)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "blush_r",
+      "material": "clay_blush",
+      "shape": "ellipsoid (flat round soft pink clay cheek blush aligned to cheek)",
+      "source_vertices": 114,
+      "source_triangles": 224
+    },
+    {
+      "name": "blush_l",
+      "material": "clay_blush",
+      "shape": "ellipsoid (flat round soft pink clay cheek blush aligned to cheek)",
+      "source_vertices": 114,
+      "source_triangles": 224
+    },
+    {
+      "name": "pearl_r",
+      "material": "clay_pearl",
+      "shape": "sphere (right pearl earring)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "pearl_l",
+      "material": "clay_pearl",
+      "shape": "sphere (left pearl earring)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_cap",
+      "material": "clay_hair_copper",
+      "shape": "ellipsoid (copper hair cap)",
+      "source_vertices": 478,
+      "source_triangles": 952
+    },
+    {
+      "name": "hair_fringe",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (big side-swept clay fringe wave)",
+      "source_vertices": 374,
+      "source_triangles": 744
+    },
+    {
+      "name": "hair_curl_fringe_r",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (right temple fringe curl)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "hair_curl_fringe_l",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (left temple fringe curl)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "hair_curl_top_1",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (crown wave roll, front-left to right)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "hair_curl_top_2",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (crown wave roll, left)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "hair_curl_top_3",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (crown wave roll, right)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "hair_curl_side_r",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (right side clay curl)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "hair_curl_side_l",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (left side clay curl)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "hair_curl_back_center",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (back crown-to-nape roll)",
+      "source_vertices": 374,
+      "source_triangles": 744
+    },
+    {
+      "name": "hair_curl_back_l",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (back diagonal roll, left)",
+      "source_vertices": 374,
+      "source_triangles": 744
+    },
+    {
+      "name": "hair_lock_front_r",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (thick wavy lock over right shoulder/chest)",
+      "source_vertices": 602,
+      "source_triangles": 1200
+    },
+    {
+      "name": "hair_lock_front_l",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (shorter wavy side lock on left shoulder)",
+      "source_vertices": 434,
+      "source_triangles": 864
+    },
+    {
+      "name": "hair_lock_back",
+      "material": "clay_hair_copper",
+      "shape": "swept tube (thick wavy lock down the back)",
+      "source_vertices": 252,
+      "source_triangles": 500
+    }
+  ],
+  "vertices": 15780,
+  "triangles": 21956,
+  "primitives": 12,
+  "materials": 12,
+  "images": 2,
+  "textures": 2,
+  "nodes": 1,
+  "bbox": {
+    "blender_zup": {
+      "min": [
+        -0.436,
+        -0.30425,
+        0.0
+      ],
+      "max": [
+        0.436,
+        0.36533,
+        1.29575
+      ]
+    },
+    "gltf_yup": {
+      "min": [
+        -0.436,
+        0,
+        -0.36533
+      ],
+      "max": [
+        0.436,
+        1.29575,
+        0.30425
+      ]
+    },
+    "size_blender": [
+      0.872,
+      0.66958,
+      1.29575
+    ],
+    "height_gltf_y": 1.29575
+  },
+  "axes": "Blender Z-up, front -Y; glTF export Y-up, front +Z (camera looks at front from +Z)",
+  "scale": "1 unit = 1 m convention; bust height ~1.30 units (1.10..1.36 range); origin near bottom center (z=0 hem)",
+  "glb_md5": "da4c492d90bcd73befcc9074f28dd654",
+  "glb_bytes": 5955548,
+  "checks": {
+    "extensions_zero": true,
+    "no_root_extensions": true,
+    "no_section_extensions": true,
+    "single_buffer_embedded": true,
+    "images_two_embedded_png_1024": true,
+    "textures_two": true,
+    "no_skins_anims": true,
+    "no_cameras": true,
+    "no_external_uris": true,
+    "triangles_mode": true,
+    "attributes_complete": true,
+    "indices_present": true,
+    "single_mesh_named_clay_rena": true,
+    "material_slots_8_14": true,
+    "palette_pbr_ok": true,
+    "normal_texture_mapping_ok": true,
+    "normal_map_stats_guide": true,
+    "scalar_triangles": true,
+    "triangle_budget_80k": true,
+    "height_1_10_1_36": true,
+    "bbox_matches_mesh": true,
+    "composition_parts_present": true,
+    "headband_absent": true,
+    "eye_layer_materials_ok": true,
+    "external_file_dependencies_zero": true
+  },
+  "limits": [
+    "static single mesh bust, no skins/animations/morph targets",
+    "12 Principled BSDF clay material slots; 2 shared embedded 1024x1024 normal maps (clay_normal/fiber_normal), no baseColor/roughness/occlusion/emissive textures",
+    "TEXCOORD_0 is a deterministic dominant-axis global planar projection, not a per-part UV atlas; normal maps are shared across materials and not localized per finger/part",
+    "normal maps are generated deterministically in-script (numpy integer hash, no np.random) and embedded in the GLB; no external data files",
+    "Bevel/Subdivision modifiers not used; analytic primitives generated with direct segment density"
+  ]
+}
