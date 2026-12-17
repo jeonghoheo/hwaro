@@ -1,9 +1,9 @@
 {
   "asset": "rena_clay.glb",
   "generator": "stage3/tools/blender/build_clay_rena.py",
-  "build_date": "2026-12-16",
+  "build_date": "2026-12-17",
   "blender_version": "5.3.0",
-  "purpose": "Rena clay bust 2nd POC for the teaser (NOT the final Jeongho/Rena character asset)",
+  "purpose": "Rena clay bust 3rd POC for the teaser: tapered human-like face, smooth bob hair, natural sleeve shoulders (NOT the final Jeongho/Rena character asset)",
   "origin": "procedural analytic geometry + deterministic generated normal maps; external data 0; no external file dependencies",
   "palette_hex": {
     "clay_skin": "#F4D2BA",
@@ -149,37 +149,23 @@
     {
       "name": "coat_body",
       "material": "clay_coat_mint",
-      "shape": "lathe (A-line mint coat, flat cut hem at z=0)",
-      "source_vertices": 354,
-      "source_triangles": 704
+      "shape": "lathe (slim A-line mint coat torso, flat cut hem at z=0)",
+      "source_vertices": 642,
+      "source_triangles": 1280
     },
     {
       "name": "coat_arm_r",
       "material": "clay_coat_mint",
-      "shape": "lathe (right puffy sleeve, flat cut at z=0)",
-      "source_vertices": 182,
-      "source_triangles": 360
+      "shape": "custom loft (right puffy sleeve bending into shoulder, flat cut hem at z=0)",
+      "source_vertices": 290,
+      "source_triangles": 576
     },
     {
       "name": "coat_arm_l",
       "material": "clay_coat_mint",
-      "shape": "lathe (left puffy sleeve, flat cut at z=0)",
-      "source_vertices": 182,
-      "source_triangles": 360
-    },
-    {
-      "name": "coat_shoulder_r",
-      "material": "clay_coat_mint",
-      "shape": "ellipsoid (right puffy shoulder)",
-      "source_vertices": 222,
-      "source_triangles": 440
-    },
-    {
-      "name": "coat_shoulder_l",
-      "material": "clay_coat_mint",
-      "shape": "ellipsoid (left puffy shoulder)",
-      "source_vertices": 222,
-      "source_triangles": 440
+      "shape": "custom loft (left puffy sleeve bending into shoulder, flat cut hem at z=0)",
+      "source_vertices": 290,
+      "source_triangles": 576
     },
     {
       "name": "neck",
@@ -226,9 +212,9 @@
     {
       "name": "head",
       "material": "clay_skin",
-      "shape": "ellipsoid (large round head)",
-      "source_vertices": 610,
-      "source_triangles": 1216
+      "shape": "deformed parametric ellipsoid (tapered human-like jaw/chin, soft oval face)",
+      "source_vertices": 1190,
+      "source_triangles": 2376
     },
     {
       "name": "ear_r",
@@ -359,118 +345,55 @@
     {
       "name": "pearl_r",
       "material": "clay_pearl",
-      "shape": "sphere (right pearl earring)",
+      "shape": "sphere (right pearl earring peeking at side hair)",
       "source_vertices": 128,
       "source_triangles": 252
     },
     {
       "name": "pearl_l",
       "material": "clay_pearl",
-      "shape": "sphere (left pearl earring)",
+      "shape": "sphere (left pearl earring peeking at side hair)",
       "source_vertices": 128,
       "source_triangles": 252
     },
     {
       "name": "hair_cap",
       "material": "clay_hair_copper",
-      "shape": "ellipsoid (copper hair cap)",
-      "source_vertices": 478,
-      "source_triangles": 952
+      "shape": "ellipsoid (smooth copper shoulder-length bob shell, side-parted)",
+      "source_vertices": 1102,
+      "source_triangles": 2200
     },
     {
       "name": "hair_fringe",
       "material": "clay_hair_copper",
-      "shape": "swept tube (big side-swept clay fringe wave)",
-      "source_vertices": 374,
-      "source_triangles": 744
-    },
-    {
-      "name": "hair_curl_fringe_r",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (right temple fringe curl)",
-      "source_vertices": 314,
-      "source_triangles": 624
-    },
-    {
-      "name": "hair_curl_fringe_l",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (left temple fringe curl)",
-      "source_vertices": 314,
-      "source_triangles": 624
-    },
-    {
-      "name": "hair_curl_top_1",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (crown wave roll, front-left to right)",
-      "source_vertices": 314,
-      "source_triangles": 624
-    },
-    {
-      "name": "hair_curl_top_2",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (crown wave roll, left)",
-      "source_vertices": 314,
-      "source_triangles": 624
-    },
-    {
-      "name": "hair_curl_top_3",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (crown wave roll, right)",
-      "source_vertices": 314,
-      "source_triangles": 624
-    },
-    {
-      "name": "hair_curl_side_r",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (right side clay curl)",
-      "source_vertices": 314,
-      "source_triangles": 624
-    },
-    {
-      "name": "hair_curl_side_l",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (left side clay curl)",
-      "source_vertices": 314,
-      "source_triangles": 624
-    },
-    {
-      "name": "hair_curl_back_center",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (back crown-to-nape roll)",
-      "source_vertices": 374,
-      "source_triangles": 744
-    },
-    {
-      "name": "hair_curl_back_l",
-      "material": "clay_hair_copper",
-      "shape": "swept tube (back diagonal roll, left)",
-      "source_vertices": 374,
-      "source_triangles": 744
+      "shape": "swept flattened lock (broad side-swept clay fringe across upper forehead)",
+      "source_vertices": 688,
+      "source_triangles": 1372
     },
     {
       "name": "hair_lock_front_r",
       "material": "clay_hair_copper",
-      "shape": "swept tube (thick wavy lock over right shoulder/chest)",
-      "source_vertices": 602,
-      "source_triangles": 1200
+      "shape": "swept flattened lock (soft side wave ridge hugging right bob shell)",
+      "source_vertices": 576,
+      "source_triangles": 1148
     },
     {
       "name": "hair_lock_front_l",
       "material": "clay_hair_copper",
-      "shape": "swept tube (shorter wavy side lock on left shoulder)",
-      "source_vertices": 434,
-      "source_triangles": 864
+      "shape": "swept flattened lock (soft side wave ridge hugging left bob shell)",
+      "source_vertices": 576,
+      "source_triangles": 1148
     },
     {
       "name": "hair_lock_back",
       "material": "clay_hair_copper",
-      "shape": "swept tube (thick wavy lock down the back)",
-      "source_vertices": 252,
-      "source_triangles": 500
+      "shape": "swept flattened lock (soft wave ridge hugging back bob shell)",
+      "source_vertices": 576,
+      "source_triangles": 1148
     }
   ],
-  "vertices": 15780,
-  "triangles": 21956,
+  "vertices": 13868,
+  "triangles": 20144,
   "primitives": 12,
   "materials": 12,
   "images": 2,
@@ -479,39 +402,39 @@
   "bbox": {
     "blender_zup": {
       "min": [
-        -0.436,
-        -0.30425,
+        -0.371,
+        -0.29268,
         0.0
       ],
       "max": [
-        0.436,
-        0.36533,
-        1.29575
+        0.371,
+        0.35531,
+        1.295
       ]
     },
     "gltf_yup": {
       "min": [
-        -0.436,
+        -0.371,
         0,
-        -0.36533
+        -0.35531
       ],
       "max": [
-        0.436,
-        1.29575,
-        0.30425
+        0.371,
+        1.295,
+        0.29268
       ]
     },
     "size_blender": [
-      0.872,
-      0.66958,
-      1.29575
+      0.742,
+      0.64799,
+      1.295
     ],
-    "height_gltf_y": 1.29575
+    "height_gltf_y": 1.295
   },
   "axes": "Blender Z-up, front -Y; glTF export Y-up, front +Z (camera looks at front from +Z)",
   "scale": "1 unit = 1 m convention; bust height ~1.30 units (1.10..1.36 range); origin near bottom center (z=0 hem)",
-  "glb_md5": "da4c492d90bcd73befcc9074f28dd654",
-  "glb_bytes": 5955548,
+  "glb_md5": "99ef36d7a36e2f03660eb33cb8ea9afb",
+  "glb_bytes": 5887496,
   "checks": {
     "extensions_zero": true,
     "no_root_extensions": true,
@@ -544,6 +467,7 @@
     "12 Principled BSDF clay material slots; 2 shared embedded 1024x1024 normal maps (clay_normal/fiber_normal), no baseColor/roughness/occlusion/emissive textures",
     "TEXCOORD_0 is a deterministic dominant-axis global planar projection, not a per-part UV atlas; normal maps are shared across materials and not localized per finger/part",
     "normal maps are generated deterministically in-script (numpy integer hash, no np.random) and embedded in the GLB; no external data files",
-    "Bevel/Subdivision modifiers not used; analytic primitives generated with direct segment density"
+    "Bevel/Subdivision modifiers not used; analytic primitives generated with direct segment density",
+    "Head is a deformed parametric ellipsoid (tapered jaw/chin); hair is a smooth ellipsoid bob shell plus flattened swept locks; bust is cut flat at z=0 (no hands/forearms)"
   ]
 }

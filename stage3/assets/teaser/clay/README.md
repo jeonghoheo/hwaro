@@ -1,8 +1,8 @@
-# rena_clay.glb — 레나 클레이 흉상 (2차 POC)
+# rena_clay.glb — 레나 클레이 흉상 (3차 POC)
 
-- **용도**: 티저용 레나 클레이/비닐 인형 흉상 **2차 POC**. 정호/최종 레나 캐릭터 자산이 아니다(스타일·구성 확인용 임시 자산).
-- **출처**: 전부 `stage3/tools/blender/build_clay_rena.py`의 analytic geometry(ellipsoid / lathe / torus / swept tube)와 스크립트 내 결정론적 노멀맵 합성으로 계산. 외부 모델·스캔·이미지·텍스처 데이터 0, 외부 파일 의존 0.
-- **구성**: 큰 둥근 머리(레나 흉상 높이를 위해 +0.050 lift), 구리빛(#D2764A) 클레이 웨이브 머리 락(머리띠 없음, 이마 위 스웁트 프린지 웨이브, 옆/뒤 크라운·사이드 컬, 어깨·가슴 위 굵은 웨이브 락과 등 뒤 락), 1차보다 약 1.15배 키운 레이어드 헤이즐/그린 눈 2개(흰자 clay_sclera + 짙은 올리브 림 clay_iris_rim + 헤이즐/그린 홍채 clay_iris_hazel + 따뜻한 짙은 갈색 동공 clay_pupil + 진주 하이라이트 clay_pearl), 눈과 분리된 따뜻한 클레이 브라운(#824A36)의 부드러운 아치 눈썹 2개, 작은 코, 같은 색의 위로 굽은 미소, 납작한 분홍 블러시, 턱과 스카프 사이에 보이는 살색 목, 민트 A라인 코트(어깨·가슴·팔 윗부분, 바닥 평면 절단)와 작은 단추 2개, 크림 목도리 카울 3겹(카울·목을 감싸는 내부 롤·어깨 폴드), 진주 귀걸이 2개.
+- **용도**: 티저용 레나 클레이/비닐 인형 흉상 **3차 POC**(사람형 타원 얼굴·매끄러운 보브·자연스러운 소매 어깨 반영). 정호/최종 레나 캐릭터 자산이 아니다(스타일·구성 확인용 임시 자산).
+- **출처**: 전부 `stage3/tools/blender/build_clay_rena.py`의 analytic geometry(변형 파라메트릭 head / ellipsoid / lathe / torus / swept tube / swept lock / lofted sleeve)와 스크립트 내 결정론적 노멀맵 합성으로 계산. 외부 모델·스캔·이미지·텍스처 데이터 0, 외부 파일 의존 0.
+- **구성**: 턱·하악이 좁아지고 앞턱이 살짝 앞으로 나온 사람형 타원 얼굴(변형 ellipsoid, +0.065 lift), 구리빛(#D2764A) 매끄러운 보브 셸(머리띠 없음, 크라운~턱선) + 넓고 납작한 사이드 스웁트 프린지 1개 + 양옆·뒤의 부드러운 웨이브 릿지 3개(굵은 튜브 락 제거), 레이어드 헤이즐/그린 눈 2개(흰자 clay_sclera + 짙은 올리브 림 clay_iris_rim + 헤이즐/그린 홍채 clay_iris_hazel + 따뜻한 짙은 갈색 동공 clay_pupil + 진주 하이라이트 clay_pearl), 눈과 분리된 따뜻한 클레이 브라운(#824A36)의 아치 눈썹 2개, 작은 코, 같은 색의 위로 굽은 미소, 납작한 분홍 블러시, 턱과 스카프 사이에 보이는 살색 목, 슬림한 민트 A라인 코트 torso와 어깨로 말려 들어가는 퍼프 소매 2개(단일 연속 loft, 바닥 평면 절단)와 작은 단추 2개, 크림 목도리 카울 3겹(카울·목을 감싸는 내부 롤·어깨 폴드), 옆머리에 살짝 보이는 진주 귀걸이 2개.
 - **재질**: Principled BSDF **12슬롯**(clay_skin, clay_blush, clay_brow_mouth, clay_hair_copper, clay_coat_mint, clay_knit_cream, clay_pearl, clay_button, clay_sclera, clay_iris_rim, clay_iris_hazel, clay_pupil). hex 팔레트를 sRGB→linear 변환한 baseColorFactor, roughness 0.84~0.95, metallic 0, Specular IOR Level 0.5.
 - **임베드 노멀맵 2장(1024×1024 PNG, normalTexture 전용)**: `clay_normal`(부드러운 클레이 그레인 + 얕은 손자국/툴 프레스 + 지문 소용돌이 패치 5개, 평균 B 250.27, 최대 기울기 24.00°)과 `fiber_normal`(짧고 구불구불한 펠트/울 섬유 융기 760개 + 부드러운 울 노이즈, 평균 B 243.40, 최대 기울기 38.00°). 공유 이미지 2장 → 텍스처 2개, 엔진 텍스처 메모리 8 MiB(디코드 RGBA 4 MiB×2; mip 포함 약 10.7 MiB, 실측 texture_bytes는 로그 참조).
   - 매핑: clay_normal → clay_skin, clay_blush, clay_brow_mouth, clay_button. fiber_normal → clay_hair_copper, clay_coat_mint, clay_knit_cream. 노멀맵 없음(매끈) → clay_pearl, clay_sclera, clay_iris_rim, clay_iris_hazel, clay_pupil.
@@ -35,23 +35,23 @@ cd stage3
 
 | 항목 | 값 |
 | --- | --- |
-| GLB md5 | `da4c492d90bcd73befcc9074f28dd654` |
-| GLB bytes | 5955548 |
-| vertices (POSITION accessor 합) | 15780 |
-| triangles | 21956 |
+| GLB md5 | `99ef36d7a36e2f03660eb33cb8ea9afb` |
+| GLB bytes | 5887496 |
+| vertices (POSITION accessor 합) | 13868 |
+| triangles | 20144 |
 | primitives / material slots | 12 / 12 |
 | images / textures (임베드 PNG 1024×1024) | 2 / 2 |
 | 이미지 디코드 바이트 (RGBA, 각/합계) | 4194304 / 8388608 |
 | 노멀맵 통계 | clay_normal meanB 250.27 maxTilt 24.00° · fiber_normal meanB 243.40 maxTilt 38.00° |
-| Blender bbox min / max | (-0.4360, -0.3043, 0.0000) / (0.4360, 0.3653, 1.2958) |
-| glTF bbox min / max (Y-up) | (-0.4360, 0.0000, -0.3653) / (0.4360, 1.2958, 0.3043) |
-| 흉상 전체 높이 (glTF Y) | 1.2958 |
+| Blender bbox min / max | (-0.3710, -0.2927, 0.0000) / (0.3710, 0.3553, 1.2950) |
+| glTF bbox min / max (Y-up) | (-0.3710, 0.0000, -0.3553) / (0.3710, 1.2950, 0.2927) |
+| 흉상 전체 높이 (glTF Y) | 1.2950 |
 | 빌더 | Blender 5.3.0 |
 
 ## 축·스케일
 
 - Blender: Z-up, 정면 -Y. glTF export: Y-up, 정면 +Z (카메라는 +Z에서 정면을 본다).
-- 1 unit = 1 m 관례, 흉상 전체 높이 약 1.296 unit(허용 1.10~1.36). 원점은 바닥 중심 근처(코트·팔 절단면 z=0).
+- 1 unit = 1 m 관례, 흉상 전체 높이 약 1.295 unit(허용 1.10~1.36). 원점은 바닥 중심 근처(코트·팔 절단면 z=0).
 
 ## 계약 검사 (script 자체 수행 25개, 전부 통과 시에만 출력)
 

@@ -1,10 +1,11 @@
-# Blender 5.3 headless build script for the teaser clay Rena bust (POC round 2).
+# Blender 5.3 headless build script for the teaser clay Rena bust (POC round 3).
 # Run from stage3 (default writes stage3/assets/teaser/clay/):
 #   /opt/homebrew/bin/blender -b --factory-startup --python tools/blender/build_clay_rena.py
 # Or with an explicit output folder (never touches the default asset folder):
 #   /opt/homebrew/bin/blender -b --factory-startup --python tools/blender/build_clay_rena.py -- <outdir>
 # Builds an original clay/vinyl-doll bust named Rena from analytic primitives only
-# (ellipsoid / lathe / torus / swept tube), deterministic manual merge into a single mesh
+# (deformed parametric head / ellipsoid bob hair / swept flattened locks / lathe torso /
+# lofted sleeves / torus / ellipsoid), deterministic manual merge into a single mesh
 # 'clay_rena' with Principled BSDF high-roughness clay materials, analytic projected UVs,
 # two deterministic embedded tangent-space normal maps (clay grain/fingerprints + felt/wool
 # fiber) shared across material slots, and exports a constraint-clean GLB for hwaro glb.rs:
@@ -44,7 +45,7 @@ os.makedirs(out_dir, exist_ok=True)
 glb_path = os.path.join(out_dir, "rena_clay.glb")
 meta_path = os.path.join(out_dir, "build_meta.json")
 readme_path = os.path.join(out_dir, "README.md")
-BUILD_DATE = "2026-12-16"
+BUILD_DATE = "2026-12-17"
 
 PALETTE_HEX = {
     "clay_skin": "#F4D2BA",
@@ -103,9 +104,6 @@ def hex_to_linear_rgba(h):
 
 
 # ---- Deterministic texture synthesis (numpy + integer hashing only; no np.random) -----------
-MASK64 = np.uint64(0xFFFFFFFFFFFFFFFF)
-
-
 def tex_hash_u(x, seed):
     x = np.asarray(x).astype(np.uint64)
     h = (x + np.uint64(seed)) * np.uint64(0x9E3779B97F4A7C15)
@@ -581,18 +579,173 @@ def swept_tube(name, points, radius, radial=10, samples_per_seg=6, end_radius=No
     return mesh_object(name, verts, faces)
 
 
-# ---- Rena anatomy constants (round 2: lifted head, visible neck, hazel/green eyes) ----------
-HEAD_LIFT = 0.050
+def swept_lock(name, points, width_r, thick_r, radial=12, samples_per_seg=8,
+               end_width=0.6, end_thick=0.55, center=None):
+    # Deterministic flattened lock along a Catmull-Rom curve; thickness follows radial direction from center.
+    smp = catmull_rom(points, samples_per_seg)
+    n = len(smp)
+    c = Vector(center) if center is not None else Vector((0.0, 0.0, 0.0))
+    tangents = []
+    for i in range(n):
+        if i == 0:
+            t = smp[1] - smp[0]
+        elif i == n - 1:
+            t = smp[-1] - smp[-2]
+        else:
+            t = smp[i + 1] - smp[i - 1]
+        tangents.append(t.normalized())
+    verts = []
+    ring_tr = []
+    prev_n = None
+    for i in range(n):
+        t = tangents[i]
+        rad = smp[i] - c
+        nrm = rad - t * rad.dot(t)
+        if nrm.length < 1e-6:
+            if prev_n is None:
+                ax = Vector((0.0, 0.0, 1.0)) if abs(t.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+                nrm = ax - t * ax.dot(t)
+            else:
+                nrm = prev_n - t * prev_n.dot(t)
+        nrm.normalize()
+        prev_n = nrm
+        b = t.cross(nrm).normalized()
+        u = i / float(max(n - 1, 1))
+        wr = width_r + (width_r * end_width - width_r) * u
+        tr = thick_r + (thick_r * end_thick - thick_r) * u
+        ring_tr.append(tr)
+        for j in range(radial):
+            th = 2.0 * math.pi * j / radial
+            p = smp[i] + b * (math.cos(th) * wr) + nrm * (math.sin(th) * tr)
+            verts.append((p.x, p.y, p.z))
+    faces = []
+    for i in range(n - 1):
+        for j in range(radial):
+            j1 = (j + 1) % radial
+            faces.append((i * radial + j, i * radial + j1, (i + 1) * radial + j1, (i + 1) * radial + j))
+    c0 = smp[0] - tangents[0] * (ring_tr[0] * 0.75)
+    c1 = smp[-1] + tangents[-1] * (ring_tr[-1] * 0.75)
+    i0 = len(verts)
+    verts.append((c0.x, c0.y, c0.z))
+    i1 = len(verts)
+    verts.append((c1.x, c1.y, c1.z))
+    last = (n - 1) * radial
+    for j in range(radial):
+        j1 = (j + 1) % radial
+        faces.append((i0, j1, j))
+        faces.append((i1, last + j, last + j1))
+    return mesh_object(name, verts, faces)
+
+
+# ---- Rena anatomy constants (round 3: tapered face, smooth bob hair, unified coat shell) ----
+HEAD_LIFT = 0.065
 HEAD_C = Vector((0.0, 0.0, 0.88 + HEAD_LIFT))
-HEAD_R = 0.30
-HEAD_SY = 0.93
-HAIR_C = Vector((0.0, 0.035, 0.905 + HEAD_LIFT))
-HAIR_R = (0.315, 0.288, 0.305)
+HEAD_RX = 0.252
+HEAD_RY = 0.268
+HEAD_RZ = 0.305
 EYE_Z = 0.905 + HEAD_LIFT
+HAIR_C = Vector((0.0, 0.050, 0.920 + HEAD_LIFT))
+HAIR_R = (0.305, 0.278, 0.310)
+
+
+def sstep(e0, e1, x):
+    if e0 == e1:
+        return 0.0 if x < e0 else 1.0
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def head_taper(h):
+    lower = sstep(0.10, -1.0, h)
+    top = sstep(0.55, 1.0, h)
+    return (1.0 - 0.20 * lower) * (1.0 - 0.055 * top)
+
+
+def head_depth(h):
+    return 1.0 - 0.05 * sstep(-0.05, -1.0, h)
+
+
+def head_chin_bump(h):
+    return sstep(-0.18, -0.58, h) * (1.0 - sstep(-0.80, -1.0, h))
+
+
+def head_map_dir(d):
+    h = d.z
+    taper = head_taper(h)
+    x = d.x * HEAD_RX * taper
+    z = HEAD_C.z + h * HEAD_RZ
+    y = HEAD_C.y + d.y * HEAD_RY * head_depth(h)
+    front = max(0.0, -d.y)
+    y -= 0.020 * (front ** 1.2) * head_chin_bump(h)
+    return (x, y, z)
+
+
+def head_mesh(name, segments=44, rings=28):
+    verts = [head_map_dir(Vector((0.0, 0.0, 1.0)))]
+    for r in range(1, rings):
+        phi = math.pi * r / rings
+        zc = math.cos(phi)
+        rr = math.sin(phi)
+        for s in range(segments):
+            th = 2.0 * math.pi * s / segments
+            verts.append(head_map_dir(Vector((rr * math.cos(th), rr * math.sin(th), zc))))
+    verts.append(head_map_dir(Vector((0.0, 0.0, -1.0))))
+    faces = []
+    top = 0
+    bot = len(verts) - 1
+    for s in range(segments):
+        s1 = (s + 1) % segments
+        faces.append((top, 1 + s, 1 + s1))
+    for r in range(rings - 2):
+        row = 1 + r * segments
+        nxt = row + segments
+        for s in range(segments):
+            s1 = (s + 1) % segments
+            faces.append((row + s, nxt + s, nxt + s1, row + s1))
+    last = 1 + (rings - 2) * segments
+    for s in range(segments):
+        s1 = (s + 1) % segments
+        faces.append((bot, last + s1, last + s))
+    return mesh_object(name, verts, faces)
+
+
+def head_surface_point(x, z):
+    h = max(-0.999, min(0.999, (z - HEAD_C.z) / HEAD_RZ))
+    taper = head_taper(h)
+    dx = x / (HEAD_RX * taper)
+    rem = 1.0 - dx * dx - h * h
+    if rem <= 1e-6:
+        rem = 1e-6
+    dy = -math.sqrt(rem)
+    y = HEAD_C.y + dy * HEAD_RY * head_depth(h)
+    y -= 0.020 * ((-dy) ** 1.2) * head_chin_bump(h)
+    return Vector((x, y, z))
+
+
+def head_surface_y(x, z):
+    return head_surface_point(x, z).y
+
+
+def head_normal(x, z):
+    eps = 1e-3
+    p = head_surface_point(x, z)
+    px = head_surface_point(x + eps, z) - head_surface_point(x - eps, z)
+    pz = head_surface_point(x, z + eps) - head_surface_point(x, z - eps)
+    n = px.cross(pz)
+    if n.length < 1e-8:
+        n = Vector((x / (HEAD_RX * HEAD_RX), p.y / (HEAD_RY * HEAD_RY), (z - HEAD_C.z) / (HEAD_RZ * HEAD_RZ)))
+    n.normalize()
+    return p.y, n
+
+
+def head_hair_pt(x, z, off):
+    p = head_surface_point(x, z)
+    _, n = head_normal(x, z)
+    return tuple(p + n * off)
 
 
 def hair_pt(az_deg, pol_deg, off=0.0):
-    # Point on the copper hair cap spheroid; az 0=+X, 90=+Y(back), -90=-Y(front); pol from +Z pole.
+    # Point on the copper hair shell; az 0=+X, 90=+Y(back), -90=-Y(front); pol from +Z pole.
     a = math.radians(az_deg)
     t = math.radians(pol_deg)
     d = Vector((math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), math.cos(t)))
@@ -601,45 +754,38 @@ def hair_pt(az_deg, pol_deg, off=0.0):
     return tuple(p + nrm * off)
 
 
-def hair_arc(az0, az1, pol0, pol1, n, off):
-    return [hair_pt(az0 + (az1 - az0) * i / n, pol0 + (pol1 - pol0) * i / n, off) for i in range(n + 1)]
-
-
-def head_surface_y(x, z):
-    dz = z - HEAD_C.z
-    return -HEAD_SY * math.sqrt(max(HEAD_R * HEAD_R - x * x - dz * dz, 1e-6))
-
-
-def head_normal(x, z):
-    y = head_surface_y(x, z)
-    n = Vector((x / (HEAD_R * HEAD_R), y / ((HEAD_SY * HEAD_R) ** 2), (z - HEAD_C.z) / (HEAD_R * HEAD_R)))
-    return y, n.normalized()
-
-
 COAT_PROFILE = [
-    (0.330, 0.000),
-    (0.362, 0.025),
-    (0.354, 0.090),
-    (0.332, 0.180),
-    (0.305, 0.290),
-    (0.282, 0.380),
-    (0.262, 0.450),
-    (0.250, 0.505),
-    (0.228, 0.525),
-    (0.165, 0.550),
-    (0.108, 0.572),
+    (0.238, 0.000),
+    (0.246, 0.040),
+    (0.248, 0.080),
+    (0.246, 0.125),
+    (0.242, 0.175),
+    (0.237, 0.230),
+    (0.231, 0.285),
+    (0.224, 0.340),
+    (0.216, 0.390),
+    (0.206, 0.435),
+    (0.193, 0.470),
+    (0.174, 0.500),
+    (0.148, 0.525),
+    (0.118, 0.548),
+    (0.104, 0.568),
+    (0.104, 0.572),
 ]
-COAT_SY = 0.62
-ARM_PROFILE = [
-    (0.064, 0.000),
-    (0.078, 0.030),
-    (0.086, 0.150),
-    (0.090, 0.270),
-    (0.094, 0.360),
-    (0.098, 0.430),
-    (0.092, 0.475),
-    (0.068, 0.492),
-    (0.024, 0.502),
+COAT_SY = 0.64
+ARM_PROFILE = [  # (center_x magnitude, center_y, radius, z)
+    (0.286, 0.000, 0.062, 0.000),
+    (0.290, 0.000, 0.074, 0.050),
+    (0.291, 0.000, 0.080, 0.130),
+    (0.289, 0.000, 0.082, 0.220),
+    (0.284, 0.000, 0.081, 0.310),
+    (0.276, 0.000, 0.076, 0.380),
+    (0.264, 0.000, 0.067, 0.435),
+    (0.248, 0.000, 0.056, 0.475),
+    (0.232, 0.000, 0.044, 0.505),
+    (0.218, 0.000, 0.031, 0.528),
+    (0.210, 0.000, 0.016, 0.545),
+    (0.205, 0.000, 0.006, 0.556),
 ]
 NECK_PROFILE = [
     (0.092, 0.545),
@@ -649,14 +795,46 @@ NECK_PROFILE = [
 ]
 
 
-def coat_radius_at(z):
-    for i in range(len(COAT_PROFILE) - 1):
-        r0, z0 = COAT_PROFILE[i]
-        r1, z1 = COAT_PROFILE[i + 1]
+def profile_at(profile, z):
+    for i in range(len(profile) - 1):
+        r0, z0 = profile[i]
+        r1, z1 = profile[i + 1]
         if z0 <= z <= z1:
-            u = (z - z0) / (z1 - z0)
+            u = (z - z0) / (z1 - z0) if z1 > z0 else 0.0
             return r0 + (r1 - r0) * u
-    raise RuntimeError("z outside coat profile")
+    return profile[0][0] if z < profile[0][1] else profile[-1][0]
+
+
+def coat_radius_at(z):
+    return profile_at(COAT_PROFILE, z)
+
+
+def arm_mesh(name, side, profile, segments=24):
+    # Puffy sleeve as a circular loft whose center bends inward toward the shoulder at the top.
+    verts = []
+    faces = []
+    n = len(profile)
+    for (cx, cy, r, z) in profile:
+        for s in range(segments):
+            th = 2.0 * math.pi * s / segments
+            verts.append((side * cx + r * math.cos(th), cy + r * math.sin(th), z))
+    for i in range(n - 1):
+        for s in range(segments):
+            s1 = (s + 1) % segments
+            a0 = i * segments + s
+            a1 = i * segments + s1
+            b0 = (i + 1) * segments + s
+            b1 = (i + 1) * segments + s1
+            faces.append((a0, a1, b1, b0))
+    bot = len(verts)
+    verts.append((side * profile[0][0], profile[0][1], profile[0][3]))
+    top = len(verts)
+    verts.append((side * profile[-1][0], profile[-1][1], profile[-1][3]))
+    for s in range(segments):
+        s1 = (s + 1) % segments
+        faces.append((bot, s1, s))
+        faces.append((top, (n - 1) * segments + s, (n - 1) * segments + s1))
+    return mesh_object(name, verts, faces)
 
 
 clear_scene()
@@ -676,17 +854,13 @@ def add_part(obj, mat_name, shape_desc):
     parts.append({"obj": obj, "name": obj.name, "material": mat_name, "shape": shape_desc})
 
 
-# ---- Body: mint A-line coat, puffy short sleeves/arms, visible short neck, chunky cream cowl ---
-add_part(lathe("coat_body", COAT_PROFILE, 32, scale=(1.0, COAT_SY, 1.0), location=(0.0, 0.0, 0.0)),
-         "clay_coat_mint", "lathe (A-line mint coat, flat cut hem at z=0)")
-add_part(lathe("coat_arm_r", ARM_PROFILE, 20, scale=(1.0, 0.95, 1.0), location=(0.338, -0.004, 0.0)),
-         "clay_coat_mint", "lathe (right puffy sleeve, flat cut at z=0)")
-add_part(lathe("coat_arm_l", ARM_PROFILE, 20, scale=(1.0, 0.95, 1.0), location=(-0.338, -0.004, 0.0)),
-         "clay_coat_mint", "lathe (left puffy sleeve, flat cut at z=0)")
-add_part(ellipsoid("coat_shoulder_r", 0.105, (0.320, -0.004, 0.452), scale=(1.04, 0.94, 0.86), segments=20, rings=12),
-         "clay_coat_mint", "ellipsoid (right puffy shoulder)")
-add_part(ellipsoid("coat_shoulder_l", 0.105, (-0.320, -0.004, 0.452), scale=(1.04, 0.94, 0.86), segments=20, rings=12),
-         "clay_coat_mint", "ellipsoid (left puffy shoulder)")
+# ---- Body: slim mint coat torso, puffy sleeves curving into shoulders, short neck, chunky cream cowl ---
+add_part(lathe("coat_body", COAT_PROFILE, 40, scale=(1.0, COAT_SY, 1.0), location=(0.0, 0.0, 0.0)),
+         "clay_coat_mint", "lathe (slim A-line mint coat torso, flat cut hem at z=0)")
+add_part(arm_mesh("coat_arm_r", 1.0, ARM_PROFILE), "clay_coat_mint",
+         "custom loft (right puffy sleeve bending into shoulder, flat cut hem at z=0)")
+add_part(arm_mesh("coat_arm_l", -1.0, ARM_PROFILE), "clay_coat_mint",
+         "custom loft (left puffy sleeve bending into shoulder, flat cut hem at z=0)")
 add_part(lathe("neck", NECK_PROFILE, 20, scale=(1.0, 0.92, 1.0), location=(0.0, 0.005, 0.0)),
          "clay_skin", "lathe (visible short neck between chin and cowl)")
 add_part(torus("cowl_inner_roll", 0.105, 0.022, (0.0, -0.002, 0.590), scale=(1.0, 0.93, 1.0),
@@ -699,19 +873,21 @@ add_part(torus("scarf_shoulder", 0.196, 0.045, (0.0, -0.004, 0.492), scale=(1.05
                 rot=(math.radians(-3.0), 0.0, math.radians(2.0)), seg_major=32, seg_min=10),
          "clay_knit_cream", "torus (lower cowl fold on shoulders)")
 # Coat buttons (2 small clay buttons on the front centre line).
-for bname, bz in (("button_top", 0.405), ("button_bottom", 0.315)):
+for bname, bz in (("button_top", 0.365), ("button_bottom", 0.285)):
     by = -COAT_SY * coat_radius_at(bz) - 0.004
     add_part(ellipsoid(bname, 0.025, (0.0, by, bz), scale=(1.0, 0.45, 1.0), segments=14, rings=8),
              "clay_button", "ellipsoid (front button)")
 
 # ---- Head and clay doll face ----------------------------------------------------------------
-add_part(ellipsoid("head", HEAD_R, tuple(HEAD_C), scale=(1.0, HEAD_SY, 1.0), segments=32, rings=20),
-         "clay_skin", "ellipsoid (large round head)")
-add_part(ellipsoid("ear_r", 0.048, (0.310, 0.005, 0.875 + HEAD_LIFT), scale=(0.55, 0.85, 1.0), segments=14, rings=10),
+add_part(head_mesh("head"), "clay_skin",
+         "deformed parametric ellipsoid (tapered human-like jaw/chin, soft oval face)")
+add_part(ellipsoid("ear_r", 0.044, (0.258, 0.004, 0.875 + HEAD_LIFT), scale=(0.50, 0.82, 0.95), segments=14, rings=10),
          "clay_skin", "ellipsoid (right ear)")
-add_part(ellipsoid("ear_l", 0.048, (-0.310, 0.005, 0.875 + HEAD_LIFT), scale=(0.55, 0.85, 1.0), segments=14, rings=10),
+add_part(ellipsoid("ear_l", 0.044, (-0.258, 0.004, 0.875 + HEAD_LIFT), scale=(0.50, 0.82, 0.95), segments=14, rings=10),
          "clay_skin", "ellipsoid (left ear)")
-add_part(ellipsoid("nose", 0.025, (0.0, -0.283, 0.858 + HEAD_LIFT), scale=(1.0, 0.85, 0.80), segments=16, rings=10),
+NOSE_Z = 0.858 + HEAD_LIFT
+nose_p = head_surface_point(0.0, NOSE_Z)
+add_part(ellipsoid("nose", 0.024, (0.0, nose_p.y - 0.005, NOSE_Z), scale=(1.0, 0.85, 0.78), segments=16, rings=10),
          "clay_skin", "ellipsoid (small round nose)")
 
 # Eyes: layered clay doll eyes aligned to the face normal (local -Y = outward), hazel/green iris.
@@ -777,87 +953,73 @@ for i in range(9):
 add_part(swept_tube("smile", smile_pts, 0.0100, radial=8, samples_per_seg=4),
          "clay_brow_mouth", "swept tube (gentle upward curved smile line)")
 
-for cname, cx in (("blush_r", 0.184), ("blush_l", -0.184)):
+for cname, cx in (("blush_r", 0.158), ("blush_l", -0.158)):
     cz = 0.824 + HEAD_LIFT
-    cy = head_surface_y(cx, cz)
-    nrm = Vector((cx / (HEAD_R * HEAD_R), cy / ((HEAD_SY * HEAD_R) ** 2), (cz - HEAD_C.z) / (HEAD_R * HEAD_R))).normalized()
-    center = Vector((cx, cy, cz)) - nrm * 0.0026
+    pt = head_surface_point(cx, cz)
+    _, nrm = head_normal(cx, cz)
+    center = pt - nrm * 0.0026
     rot = nrm.to_track_quat("Y", "Z").to_euler()
-    add_part(ellipsoid(cname, 0.036, tuple(center), scale=(1.0, 0.18, 0.82),
+    add_part(ellipsoid(cname, 0.033, tuple(center), scale=(1.0, 0.18, 0.82),
                        rot=(rot.x, rot.y, rot.z), segments=16, rings=8),
              "clay_blush", "ellipsoid (flat round soft pink clay cheek blush aligned to cheek)")
 
-add_part(ellipsoid("pearl_r", 0.027, (0.314, -0.030, 0.800 + HEAD_LIFT), segments=14, rings=10),
-         "clay_pearl", "sphere (right pearl earring)")
-add_part(ellipsoid("pearl_l", 0.027, (-0.314, -0.030, 0.800 + HEAD_LIFT), segments=14, rings=10),
-         "clay_pearl", "sphere (left pearl earring)")
+add_part(ellipsoid("pearl_r", 0.024, (0.258, -0.072, 0.800 + HEAD_LIFT), segments=14, rings=10),
+         "clay_pearl", "sphere (right pearl earring peeking at side hair)")
+add_part(ellipsoid("pearl_l", 0.024, (-0.258, -0.072, 0.800 + HEAD_LIFT), segments=14, rings=10),
+         "clay_pearl", "sphere (left pearl earring peeking at side hair)")
 
-# ---- Copper clay hair: cap + chunky curved locks (no headband; crown stays clean) -----------
-add_part(ellipsoid("hair_cap", 0.305, tuple(HAIR_C), scale=(HAIR_R[0] / 0.305, HAIR_R[1] / 0.305, 1.0),
-                   segments=28, rings=18),
-         "clay_hair_copper", "ellipsoid (copper hair cap)")
+# ---- Copper clay bob hair: smooth shell + broad side-swept fringe + soft wave ridges ----
+add_part(ellipsoid("hair_cap", 1.0, tuple(HAIR_C), scale=HAIR_R, segments=44, rings=26),
+         "clay_hair_copper", "ellipsoid (smooth copper shoulder-length bob shell, side-parted)")
 
+# Broad side-swept fringe hugging the upper forehead (kept above brows, ends near right temple).
+fringe_pts = [
+    head_hair_pt(-0.090, 1.185, 0.014),
+    head_hair_pt(-0.045, 1.195, 0.018),
+    head_hair_pt(0.020, 1.185, 0.020),
+    head_hair_pt(0.090, 1.160, 0.021),
+    head_hair_pt(0.155, 1.125, 0.020),
+    head_hair_pt(0.205, 1.075, 0.018),
+    head_hair_pt(0.238, 1.005, 0.014),
+]
+add_part(swept_lock("hair_fringe", fringe_pts, 0.056, 0.030, radial=14, samples_per_seg=8,
+                    end_width=0.62, end_thick=0.55, center=tuple(HAIR_C)),
+         "clay_hair_copper", "swept flattened lock (broad side-swept clay fringe across upper forehead)")
 
-def add_hair_curl(name, az0, az1, pol0, pol1, n, off, radius, desc):
-    pts = hair_arc(az0, az1, pol0, pol1, n, off)
-    add_part(swept_tube(name, pts, radius, radial=12, samples_per_seg=5, end_radius=radius * 0.66),
-             "clay_hair_copper", desc)
-
-
-# Swept clay fringe waves across the upper forehead (side part, no eye cover).
-add_hair_curl("hair_fringe", -24.0, -118.0, 28.0, 54.0, 6, 0.012, 0.048,
-              "swept tube (big side-swept clay fringe wave)")
-add_hair_curl("hair_curl_fringe_r", -28.0, -58.0, 22.0, 62.0, 5, 0.010, 0.043,
-              "swept tube (right temple fringe curl)")
-add_hair_curl("hair_curl_fringe_l", -160.0, -132.0, 28.0, 68.0, 5, 0.010, 0.043,
-              "swept tube (left temple fringe curl)")
-add_hair_curl("hair_curl_top_1", -118.0, -42.0, 15.0, 30.0, 5, 0.009, 0.038,
-              "swept tube (crown wave roll, front-left to right)")
-add_hair_curl("hair_curl_top_2", -168.0, -104.0, 20.0, 38.0, 5, 0.009, 0.042,
-              "swept tube (crown wave roll, left)")
-add_hair_curl("hair_curl_top_3", -66.0, -22.0, 28.0, 48.0, 5, 0.009, 0.042,
-              "swept tube (crown wave roll, right)")
-add_hair_curl("hair_curl_side_r", -26.0, -10.0, 60.0, 102.0, 5, 0.010, 0.046,
-              "swept tube (right side clay curl)")
-add_hair_curl("hair_curl_side_l", -154.0, -170.0, 60.0, 102.0, 5, 0.010, 0.046,
-              "swept tube (left side clay curl)")
-add_hair_curl("hair_curl_back_center", 78.0, 102.0, 34.0, 116.0, 6, 0.010, 0.044,
-              "swept tube (back crown-to-nape roll)")
-add_hair_curl("hair_curl_back_l", 126.0, 106.0, 46.0, 112.0, 6, 0.009, 0.040,
-              "swept tube (back diagonal roll, left)")
-
-# Wavy hanging clay locks over the shoulders / chest (asymmetric, one front, one side/back).
+# Soft wave ridges hugging the bob shell at the face sides and back (no protruding rope tubes).
 lock_r_pts = [
-    (0.238, 0.030, 0.790 + HEAD_LIFT),
-    (0.300, -0.070, 0.720 + HEAD_LIFT),
-    (0.278, -0.152, 0.632 + HEAD_LIFT),
-    (0.318, -0.176, 0.548 + HEAD_LIFT),
-    (0.262, -0.186, 0.462 + HEAD_LIFT),
-    (0.292, -0.176, 0.372 + HEAD_LIFT),
-    (0.232, -0.160, 0.296 + HEAD_LIFT),
-    (0.228, -0.148, 0.268 + HEAD_LIFT),
+    hair_pt(-18.0, 46.0, 0.002),
+    hair_pt(-28.0, 66.0, 0.005),
+    hair_pt(-35.0, 88.0, 0.006),
+    hair_pt(-30.0, 108.0, 0.006),
+    hair_pt(-37.0, 126.0, 0.005),
+    hair_pt(-32.0, 140.0, 0.001),
 ]
 lock_l_pts = [
-    (-0.232, 0.036, 0.790 + HEAD_LIFT),
-    (-0.292, -0.052, 0.720 + HEAD_LIFT),
-    (-0.306, -0.100, 0.630 + HEAD_LIFT),
-    (-0.328, -0.090, 0.545 + HEAD_LIFT),
-    (-0.302, -0.074, 0.460 + HEAD_LIFT),
-    (-0.318, -0.052, 0.388 + HEAD_LIFT),
+    hair_pt(-162.0, 46.0, 0.002),
+    hair_pt(-152.0, 66.0, 0.005),
+    hair_pt(-145.0, 88.0, 0.006),
+    hair_pt(-150.0, 108.0, 0.006),
+    hair_pt(-143.0, 126.0, 0.005),
+    hair_pt(-148.0, 138.0, 0.001),
 ]
 lock_back_pts = [
-    (0.045, 0.150, 0.740 + HEAD_LIFT),
-    (0.020, 0.162, 0.640 + HEAD_LIFT),
-    (0.070, 0.148, 0.540 + HEAD_LIFT),
-    (0.030, 0.134, 0.450 + HEAD_LIFT),
-    (0.062, 0.140, 0.355 + HEAD_LIFT),
+    hair_pt(82.0, 42.0, 0.002),
+    hair_pt(76.0, 64.0, 0.005),
+    hair_pt(88.0, 90.0, 0.006),
+    hair_pt(78.0, 112.0, 0.006),
+    hair_pt(86.0, 132.0, 0.004),
+    hair_pt(82.0, 142.0, 0.001),
 ]
-add_part(swept_tube("hair_lock_front_r", lock_r_pts, 0.052, radial=12, samples_per_seg=7, end_radius=0.030),
-         "clay_hair_copper", "swept tube (thick wavy lock over right shoulder/chest)")
-add_part(swept_tube("hair_lock_front_l", lock_l_pts, 0.050, radial=12, samples_per_seg=7, end_radius=0.028),
-         "clay_hair_copper", "swept tube (shorter wavy side lock on left shoulder)")
-add_part(swept_tube("hair_lock_back", lock_back_pts, 0.048, radial=10, samples_per_seg=6, end_radius=0.030),
-         "clay_hair_copper", "swept tube (thick wavy lock down the back)")
+add_part(swept_lock("hair_lock_front_r", lock_r_pts, 0.050, 0.024, radial=14, samples_per_seg=8,
+                    end_width=0.66, end_thick=0.58, center=tuple(HAIR_C)),
+         "clay_hair_copper", "swept flattened lock (soft side wave ridge hugging right bob shell)")
+add_part(swept_lock("hair_lock_front_l", lock_l_pts, 0.048, 0.023, radial=14, samples_per_seg=8,
+                    end_width=0.66, end_thick=0.58, center=tuple(HAIR_C)),
+         "clay_hair_copper", "swept flattened lock (soft side wave ridge hugging left bob shell)")
+add_part(swept_lock("hair_lock_back", lock_back_pts, 0.058, 0.026, radial=14, samples_per_seg=8,
+                    end_width=0.66, end_thick=0.58, center=tuple(HAIR_C)),
+         "clay_hair_copper", "swept flattened lock (soft wave ridge hugging back bob shell)")
 
 # ---- Deterministic manual merge -------------------------------------------------------------
 mats = list(MATS.values())
@@ -1288,7 +1450,7 @@ if bbox_ok:
                 i, gmin[i], gmax[i], exp_min[i], exp_max[i]))
 checks["bbox_matches_mesh"] = bbox_ok
 
-# Required part coverage (round 2 bust composition; headband removed).
+# Required part coverage (round 3 bust composition; headband removed).
 part_names = set(p["name"] for p in meta_parts)
 required_part_groups = {
     "head": ["head"],
@@ -1301,7 +1463,7 @@ required_part_groups = {
     "copper_hair": ["hair_cap", "hair_fringe", "hair_lock_front_r", "hair_lock_front_l", "hair_lock_back"],
     "neck": ["neck"],
     "scarf_cowl": ["scarf_cowl", "scarf_shoulder", "cowl_inner_roll"],
-    "mint_coat": ["coat_body", "coat_arm_r", "coat_arm_l", "coat_shoulder_r", "coat_shoulder_l"],
+    "mint_coat": ["coat_body", "coat_arm_r", "coat_arm_l"],
     "pearl_earrings": ["pearl_r", "pearl_l"],
     "buttons": ["button_top", "button_bottom"],
 }
@@ -1352,7 +1514,7 @@ meta = {
     "generator": "stage3/tools/blender/build_clay_rena.py",
     "build_date": BUILD_DATE,
     "blender_version": bpy.app.version_string,
-    "purpose": "Rena clay bust 2nd POC for the teaser (NOT the final Jeongho/Rena character asset)",
+    "purpose": "Rena clay bust 3rd POC for the teaser: tapered human-like face, smooth bob hair, natural sleeve shoulders (NOT the final Jeongho/Rena character asset)",
     "origin": "procedural analytic geometry + deterministic generated normal maps; external data 0; no external file dependencies",
     "palette_hex": PALETTE_HEX,
     "palette_linear": {k: [round(c, 6) for c in hex_to_linear_rgba(v)[:3]] for k, v in PALETTE_HEX.items()},
@@ -1390,6 +1552,7 @@ meta = {
         "TEXCOORD_0 is a deterministic dominant-axis global planar projection, not a per-part UV atlas; normal maps are shared across materials and not localized per finger/part",
         "normal maps are generated deterministically in-script (numpy integer hash, no np.random) and embedded in the GLB; no external data files",
         "Bevel/Subdivision modifiers not used; analytic primitives generated with direct segment density",
+        "Head is a deformed parametric ellipsoid (tapered jaw/chin); hair is a smooth ellipsoid bob shell plus flattened swept locks; bust is cut flat at z=0 (no hands/forearms)",
     ],
 }
 with open(meta_path, "w", encoding="utf-8") as f:
@@ -1397,11 +1560,11 @@ with open(meta_path, "w", encoding="utf-8") as f:
     f.write("\n")
 
 check_lines = "\n".join("- `%s`: %s" % (k, "true" if v else "false") for k, v in checks.items())
-readme = """# rena_clay.glb — 레나 클레이 흉상 (2차 POC)
+readme = """# rena_clay.glb — 레나 클레이 흉상 (3차 POC)
 
-- **용도**: 티저용 레나 클레이/비닐 인형 흉상 **2차 POC**. 정호/최종 레나 캐릭터 자산이 아니다(스타일·구성 확인용 임시 자산).
-- **출처**: 전부 `stage3/tools/blender/build_clay_rena.py`의 analytic geometry(ellipsoid / lathe / torus / swept tube)와 스크립트 내 결정론적 노멀맵 합성으로 계산. 외부 모델·스캔·이미지·텍스처 데이터 0, 외부 파일 의존 0.
-- **구성**: 큰 둥근 머리(레나 흉상 높이를 위해 +0.050 lift), 구리빛(#D2764A) 클레이 웨이브 머리 락(머리띠 없음, 이마 위 스웁트 프린지 웨이브, 옆/뒤 크라운·사이드 컬, 어깨·가슴 위 굵은 웨이브 락과 등 뒤 락), 1차보다 약 1.15배 키운 레이어드 헤이즐/그린 눈 2개(흰자 clay_sclera + 짙은 올리브 림 clay_iris_rim + 헤이즐/그린 홍채 clay_iris_hazel + 따뜻한 짙은 갈색 동공 clay_pupil + 진주 하이라이트 clay_pearl), 눈과 분리된 따뜻한 클레이 브라운(#824A36)의 부드러운 아치 눈썹 2개, 작은 코, 같은 색의 위로 굽은 미소, 납작한 분홍 블러시, 턱과 스카프 사이에 보이는 살색 목, 민트 A라인 코트(어깨·가슴·팔 윗부분, 바닥 평면 절단)와 작은 단추 2개, 크림 목도리 카울 3겹(카울·목을 감싸는 내부 롤·어깨 폴드), 진주 귀걸이 2개.
+- **용도**: 티저용 레나 클레이/비닐 인형 흉상 **3차 POC**(사람형 타원 얼굴·매끄러운 보브·자연스러운 소매 어깨 반영). 정호/최종 레나 캐릭터 자산이 아니다(스타일·구성 확인용 임시 자산).
+- **출처**: 전부 `stage3/tools/blender/build_clay_rena.py`의 analytic geometry(변형 파라메트릭 head / ellipsoid / lathe / torus / swept tube / swept lock / lofted sleeve)와 스크립트 내 결정론적 노멀맵 합성으로 계산. 외부 모델·스캔·이미지·텍스처 데이터 0, 외부 파일 의존 0.
+- **구성**: 턱·하악이 좁아지고 앞턱이 살짝 앞으로 나온 사람형 타원 얼굴(변형 ellipsoid, +0.065 lift), 구리빛(#D2764A) 매끄러운 보브 셸(머리띠 없음, 크라운~턱선) + 넓고 납작한 사이드 스웁트 프린지 1개 + 양옆·뒤의 부드러운 웨이브 릿지 3개(굵은 튜브 락 제거), 레이어드 헤이즐/그린 눈 2개(흰자 clay_sclera + 짙은 올리브 림 clay_iris_rim + 헤이즐/그린 홍채 clay_iris_hazel + 따뜻한 짙은 갈색 동공 clay_pupil + 진주 하이라이트 clay_pearl), 눈과 분리된 따뜻한 클레이 브라운(#824A36)의 아치 눈썹 2개, 작은 코, 같은 색의 위로 굽은 미소, 납작한 분홍 블러시, 턱과 스카프 사이에 보이는 살색 목, 슬림한 민트 A라인 코트 torso와 어깨로 말려 들어가는 퍼프 소매 2개(단일 연속 loft, 바닥 평면 절단)와 작은 단추 2개, 크림 목도리 카울 3겹(카울·목을 감싸는 내부 롤·어깨 폴드), 옆머리에 살짝 보이는 진주 귀걸이 2개.
 - **재질**: Principled BSDF **12슬롯**(clay_skin, clay_blush, clay_brow_mouth, clay_hair_copper, clay_coat_mint, clay_knit_cream, clay_pearl, clay_button, clay_sclera, clay_iris_rim, clay_iris_hazel, clay_pupil). hex 팔레트를 sRGB→linear 변환한 baseColorFactor, roughness 0.84~0.95, metallic 0, Specular IOR Level 0.5.
 - **임베드 노멀맵 2장(1024×1024 PNG, normalTexture 전용)**: `clay_normal`(부드러운 클레이 그레인 + 얕은 손자국/툴 프레스 + 지문 소용돌이 패치 5개, 평균 B %.2f, 최대 기울기 %.2f°)과 `fiber_normal`(짧고 구불구불한 펠트/울 섬유 융기 760개 + 부드러운 울 노이즈, 평균 B %.2f, 최대 기울기 %.2f°). 공유 이미지 2장 → 텍스처 2개, 엔진 텍스처 메모리 8 MiB(디코드 RGBA 4 MiB×2; mip 포함 약 10.7 MiB, 실측 texture_bytes는 로그 참조).
   - 매핑: clay_normal → clay_skin, clay_blush, clay_brow_mouth, clay_button. fiber_normal → clay_hair_copper, clay_coat_mint, clay_knit_cream. 노멀맵 없음(매끈) → clay_pearl, clay_sclera, clay_iris_rim, clay_iris_hazel, clay_pupil.
