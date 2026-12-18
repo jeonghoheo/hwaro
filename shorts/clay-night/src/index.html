@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>hwaro · clay night</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05060a; overflow: hidden; }
+  #c { display: block; width: 100vw; height: 100vh; }
+  #fade { position: fixed; inset: 0; background: #05060a; pointer-events: none; opacity: 0; z-index: 40; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 30;
+    background: radial-gradient(circle at 50% 46%, #fff3d4 0%, #ffd28c 32%, rgba(255,180,90,0) 74%); mix-blend-mode: screen; }
+  #hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 20; color: #eef2ff;
+    font-family: "SF Mono", Menlo, Monaco, "Courier New", monospace; text-shadow: 0 0 0.45vw rgba(0,0,0,0.8); }
+  .vf { position: absolute; width: 2.6vw; height: 2.6vw; border: 2px solid rgba(235,240,255,0.72); }
+  .vf.tl { left: 1.2vw; top: 1.8vh; border-right: none; border-bottom: none; }
+  .vf.tr { right: 1.2vw; top: 1.8vh; border-left: none; border-bottom: none; }
+  .vf.bl { left: 1.2vw; bottom: 1.8vh; border-right: none; border-top: none; }
+  .vf.br { right: 1.2vw; bottom: 1.8vh; border-left: none; border-top: none; }
+  #rec { position: absolute; left: 2.4vw; top: 2.7vh; display: flex; align-items: center; gap: 0.55vw;
+    font-size: 1.06vw; font-weight: 600; letter-spacing: 0.13em; background: rgba(8,10,18,0.45);
+    padding: 0.45vw 0.85vw; border-radius: 0.3vw; }
+  #recdot { color: #ff5046; text-shadow: 0 0 0.6vw rgba(255,70,60,0.85); font-size: 0.95vw; }
+  #rectime { color: #e8edff; font-variant-numeric: tabular-nums; }
+  #tokens { position: absolute; right: 4.25vw; top: 2.5vh; text-align: right; text-shadow: 0 0 0.5vw rgba(0,0,0,0.8); }
+  #tokens .lbl { font-size: 0.74vw; letter-spacing: 0.24em; color: #b9c6e6; opacity: 0.82; margin-bottom: 0.25vw; }
+  #toknum { font-size: 1.42vw; font-weight: 700; letter-spacing: 0.05em; color: #f6f8ff; font-variant-numeric: tabular-nums; }
+  .cap { position: absolute; opacity: 0; white-space: nowrap; }
+  #capB { left: 2.8vw; bottom: 5.4vh; font-size: 1.12vw; letter-spacing: 0.02em; color: #ccd8f5;
+    background: rgba(10,14,26,0.58); border: 1px solid rgba(150,175,235,0.25); padding: 0.5vw 0.95vw; border-radius: 0.35vw; }
+  #capB .cur { display: inline-block; margin-left: 0.35vw; color: #8fd4ff; }
+  #capA { left: 50%; top: 6.1vh; transform: translateX(-50%); font-size: 1.22vw; letter-spacing: 0.035em; color: #ffe7bc;
+    background: rgba(14,12,24,0.7); border: 1px solid rgba(255,200,120,0.34); padding: 0.62vw 1.3vw; border-radius: 0.42vw;
+    box-shadow: 0 0 1.6vw rgba(255,160,70,0.18); }
+  #capA .cur { display: inline-block; margin-left: 0.35vw; color: #ffb35c; }
+  #capC { left: 50%; bottom: 5.2vh; transform: translateX(-50%); text-align: center; }
+  #capC .sub { font-size: 0.82vw; letter-spacing: 0.32em; color: #ffd9a1; margin-bottom: 0.35vw; font-weight: 600; }
+  #capC .big { font-size: 1.72vw; font-weight: 700; letter-spacing: 0.07em; color: #fff6e9; text-shadow: 0 0.06vw 0.6vw rgba(0,0,0,0.75), 0 0 1.2vw rgba(255,180,95,0.35); }
+  #endcard { position: fixed; inset: 0; z-index: 35; opacity: 0; pointer-events: none; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 44%, #101930 0%, #080c18 62%, #05070e 100%); overflow: hidden; }
+  .ec-grid { position: absolute; inset: 0; background-image: radial-gradient(rgba(112,146,214,0.26) 1.2px, transparent 1.6px); background-size: 7px 7px;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.55) 55%, rgba(0,0,0,0.12) 100%); mask-image: radial-gradient(ellipse at 50% 48%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.55) 55%, rgba(0,0,0,0.12) 100%); }
+  .ec-scan { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.28) 0 2px, rgba(0,0,0,0) 2px 5px); mix-blend-mode: multiply; }
+  #ecart { position: relative; width: 86vw; height: auto; max-height: 62vh; filter: drop-shadow(0 0 1.8vw rgba(110,150,255,0.22)); }
+  .ec-foot { position: absolute; bottom: 6.5vh; font-family: "SF Mono", Menlo, monospace; font-size: 0.9vw; letter-spacing: 0.3em; padding-left: 0.3em;
+    color: #7285ad; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+
+<div id="hud">
+  <div class="vf tl"></div><div class="vf tr"></div><div class="vf bl"></div><div class="vf br"></div>
+  <div id="rec"><span id="recdot">●</span>REC <span id="rectime">23:48:00</span></div>
+  <div id="tokens"><div class="lbl">TOKENS USED</div><div id="toknum">3</div></div>
+  <div id="capB" class="cap">&gt; tokens.march(60, "on twos")<span class="cur">▌</span></div>
+  <div id="capA" class="cap">opening 1 tiny portal…<span class="cur">▌</span></div>
+  <div id="capC" class="cap"><div class="sub">FRI · DEC 18</div><div class="big">56 trillion tokens</div></div>
+</div>
+
+<div id="flash"></div>
+
+<div id="endcard">
+  <canvas id="ecart" width="1600" height="640"></canvas>
+  <div class="ec-scan"></div>
+  <div class="ec-foot">tiny friends · one cozy night · clay &amp; code</div>
+</div>
+
+<div id="fade"></div>
+<script type="module" src="/dist/app.js"></script>
+</body>
+</html>
