@@ -157,7 +157,7 @@ for pat in \
   'TEASER FRAME t=0 shot=clay_rena_34' \
   'GLTF path=assets/teaser/clay/rena_clay.glb bytes=' \
   'images=2 textures=2 animations=0 duration=0' \
-  'GLTF_PBR path=assets/teaser/clay/rena_clay.glb prims=12 pbr_prims=7 jpeg_images=0 textures=2' \
+  'GLTF_PBR path=assets/teaser/clay/rena_clay.glb prims=15 pbr_prims=8 jpeg_images=0 textures=2' \
   'TEXTURE label=assets/teaser/clay/rena_clay.glb#image0' \
   'TEXTURE label=assets/teaser/clay/rena_clay.glb#image1' \
   'CLAY11_UNIFORM bytes=32 binding=1' \
@@ -170,7 +170,7 @@ done
 n_tex=$(grep -a -c 'TEXTURE label=assets/teaser/clay/rena_clay.glb#image' "$RES1" || true)
 [ "$n_tex" -eq 2 ] || fail "expected 2 GLB TEXTURE upload logs, got $n_tex"
 grep -a -F -q 'format=Rgba8Unorm bytes=5592404 level0=4194304' "$RES1" || fail "normal texture upload format/bytes unexpected"
-ok "result.json js_log: GLTF images=2 textures=2, GLTF_PBR pbr_prims=7, 2 normal TEXTURE loads, clay/finish logs and waiver present"
+ok "result.json js_log: GLTF images=2 textures=2, GLTF_PBR pbr_prims=8, 2 normal TEXTURE loads, clay/finish logs and waiver present"
 
 RM1=$(sed -n 's/.*"render_ms": *\([0-9][0-9]*\).*/\1/p' "$ART1/result.json" | head -1)
 RM2=$(sed -n 's/.*"render_ms": *\([0-9][0-9]*\).*/\1/p' "$ART2/result.json" | head -1)

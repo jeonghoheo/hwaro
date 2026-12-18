@@ -1,8 +1,13 @@
-// Teaser clay Rena bust — 1080p one-cut POC render (round 3 revision, Stage 11 clay/toon + AA).
+// Teaser clay Rena bust — 1080p one-cut POC render (round 7 v5 micro polish, Stage 11 clay/toon + AA).
 // Kit-only, deterministic (no RNG / wall-clock calls). Loads the Blender-built
-// assets/teaser/clay/rena_clay.glb (tapered face, smooth bob hair, puffy sleeve shoulders +
-// 2 embedded normal maps: clay grain and felt/wool fiber), renders a 3/4 bust portrait against
-// a warm studio clear with soft key/fill, clay wrap/grain/rim and AA.
+// assets/teaser/clay/rena_clay.glb (narrow tall oval face with smooth front relief and fuller
+// softer cheeks, bright pink fair skin, brighter open soft-lidded almond grey-hazel eyes with
+// upper/lower lids, fuller natural arched brows, defined natural mid nose, brighter rose closed
+// no-teeth smile with faint lip line, subtle widely scattered freckles, natural ears + small pearl
+// studs, smooth single-dome center-part calmer copper hair with 17 overlapped crown clumps, 8 wavy
+// chest-front locks and 8 fine strand ribs + 2 embedded normal maps: clay grain and felt/wool
+// fiber), renders a 3/4 bust portrait against a warm studio clear with soft key/fill, clay
+// wrap/grain/rim and AA.
 const W = params.width;
 const H = params.height;
 const N = hw.frames();
