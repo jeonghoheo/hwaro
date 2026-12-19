@@ -1,6 +1,6 @@
 // src/main.js — three.js WebGPU + TypeGPU compute 텍스처 + 12fps 결정론 클레이 숏 (v3: 12s)
 import * as THREE from 'three/webgpu';
-import { pass, uniform, renderOutput, vec2, vec3, vec4, screenUV, hash, smoothstep, length } from 'three/tsl';
+import { pass, uniform, renderOutput, vec2, vec3, vec4, screenUV, hash, smoothstep, length, mix, saturate, luminance } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { bakeTextures } from './textures.js';
@@ -77,7 +77,7 @@ async function boot() {
   renderer.setPixelRatio(1);
   renderer.setSize(Math.round(W * SS), Math.round(H * SS), false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.09;
+  renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   await renderer.init();
@@ -96,7 +96,7 @@ async function boot() {
     } catch (e) { log(label + ' missing', { file }); return null; }
   }
   const windowNight = params.has('aiwindow') ? await loadTex(params.get('aiwindow'), 'windowNight') : await loadTex('vista', 'windowNight');
-  const studioShelves = await loadTex('studio_shelves.png', 'studioShelves');
+  const studioShelves = await loadTex('studio_shelves_soft.png', 'studioShelves');
   const portalWorld = await loadTex('portal_world.png', 'portalWorld');
 
   // ---------- 3) 재질·세트·캐스트·메이커·토큰 ----------
@@ -123,15 +123,21 @@ async function boot() {
   const sceneColor = scenePass.getTextureNode('output');
   const viewZ = scenePass.getViewZNode();
   const dofNode = dof(sceneColor, viewZ, uFocus, uFocal, uBokeh);
-  const bloomNode = bloom(dofNode, 0.185, 0.60, 0.9);
+  // v3.3 시네마틱 그레이드: 블룸 강화 + 대비/채도 + 쿨섀도/웜하이라이트 분리 + 타원 비네트 + 필름 그레인
+  const bloomNode = bloom(dofNode, 0.34, 0.62, 0.80);
   const combined = dofNode.add(bloomNode);
   renderPipeline.outputColorTransform = false;
   const display = renderOutput(combined);
-  const vigD = length(screenUV.sub(0.5));
-  const vig = smoothstep(0.30, 0.74, vigD).mul(-0.44).add(1.0);
+  const lum = luminance(display.rgb);
+  const satRgb = mix(vec3(lum, lum, lum), display.rgb, 1.12);
+  const conRgb = saturate(satRgb.sub(0.5).mul(1.13).add(0.5));
+  const toneW = smoothstep(0.06, 0.62, lum);
+  const toned = conRgb.mul(mix(vec3(0.89, 0.965, 1.11), vec3(1.055, 1.0, 0.925), toneW));
+  const vigD = length(screenUV.sub(0.5).mul(vec2(1.0, 0.80)));
+  const vig = smoothstep(0.27, 0.72, vigD).mul(-0.50).add(1.0);
   const grainSeed = screenUV.x.mul(7919.0).add(screenUV.y.mul(104729.0)).add(uGrain);
   const grain = hash(grainSeed).sub(0.5);
-  const graded = display.rgb.mul(vig).add(grain.mul(0.055)).mul(vec3(1.04, 1.0, 0.945));
+  const graded = toned.mul(vig).add(grain.mul(0.052));
   renderPipeline.outputNode = vec4(graded, 1.0);
   log('render pipeline ready');
 

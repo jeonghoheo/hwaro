@@ -1,6 +1,6 @@
-// src/anim.js — clay night v3 (12s): 5비트 타임라인
-// 0.0–2.5s 메이커가 엔터를 누르고 화면으로 푸시인 → 2.5–5.0s 토큰 행진 → 5.0–7.6s 포털·마스코트 등장
-// → 7.6–10.5s 메이커 리액션·풀백 → 10.5–12.0s 엔드카드
+// src/anim.js — clay night v3.3 (12s): 6샷 타임라인
+// 0.0–2.5s 메이커 미디엄 클로즈→엔터·화면 푸시인 → 2.5–4.55s 토큰 행진 → 4.55–5.0s 메이커 와우 리액션 컷
+// → 5.0–7.6s 포털·마스코트 등장/댄스 → 7.6–10.5s 박수 클로즈→환호 풀백 → 10.5–12.0s 엔드카드
 import * as THREE from 'three/webgpu';
 import { updateMaker } from './maker.js';
 
@@ -14,7 +14,7 @@ const seg = (t, a, b) => clamp((t - a) / (b - a));
 const S = (n) => n * STEP;
 
 export const T = {
-  cut1: 2.5, cut2: 5.0, cut3: 7.6, cut4: 10.5,
+  cut1: 2.5, react: 4.55, cut2: 5.0, cut3: 7.6, cut4: 10.5,
   enter: S(16),
   portalIn: S(54), portalFull: S(64),
   burst: S(67),
@@ -177,13 +177,13 @@ function updateCastV3(cast, ts) {
     c.armL.rotation.set(fwdL, 0, -(0.30 + raiseL));
     c.armR.rotation.set(fwdR, 0, 0.30 + raiseR);
     c.legL.rotation.x = legL; c.legR.rotation.x = legR;
-    c.eyes.forEach((e) => { e.scale.set(1 + 0.04 * excite, 1.08 * blink * (1 + 0.04 * excite), 0.6); });
+    c.eyes.forEach((e) => { e.scale.set(1 + 0.04 * excite, 1.08 * blink * (1 + 0.04 * excite), 0.62); });
     c.highlights.forEach((hh) => { hh.visible = blink > 0.5; });
-    c.brows[0].position.y = 0.628 + 0.016 * excite + (h01(seed, stepIdx, 6) - 0.5) * 0.004;
-    c.brows[1].position.y = 0.628 + 0.016 * excite + (h01(seed, stepIdx, 7) - 0.5) * 0.004;
-    c.brows[0].rotation.z = -0.15 + 0.06 * excite;
-    c.brows[1].rotation.z = 0.15 - 0.06 * excite;
-    c.mouth.scale.set(lerp(1.0, 0.9, excite), lerp(0.82, 1.02, excite), 0.7);
+    c.brows[0].position.y = 0.634 + 0.016 * excite + (h01(seed, stepIdx, 6) - 0.5) * 0.004;
+    c.brows[1].position.y = 0.634 + 0.016 * excite + (h01(seed, stepIdx, 7) - 0.5) * 0.004;
+    c.brows[0].rotation.z = -0.16 + 0.06 * excite;
+    c.brows[1].rotation.z = 0.16 - 0.06 * excite;
+    c.mouth.scale.set(lerp(1.0, 0.9, excite), lerp(0.82, 1.02, excite), 0.72);
     if (c.refs.hat) {
       const hb = c._hatBase;
       c.refs.hat.rotation.set(hb.x + hatJitter + (h01(seed, stepIdx, 8) - 0.5) * 0.03, hb.y, hb.z + (h01(seed, stepIdx, 9) - 0.5) * 0.045);
@@ -202,38 +202,43 @@ function updateCastV3(cast, ts) {
 export function screenBoost(ts) {
   let b = 1.0 + 0.03 * Math.sin(ts * 29.0);
   if (ts >= T.enter - 0.25 && ts < T.enter) b += 0.55 * smooth((ts - (T.enter - 0.25)) / 0.25);
-  if (ts >= T.enter) b += 1.55 * Math.exp(-(ts - T.enter) * 4.6);
-  if (ts >= 2.45 && ts < 5.05) b += 0.22 + 0.10 * Math.sin(ts * 21.0);
-  if (ts >= 4.45 && ts < T.burst) b += 0.30 * smooth((ts - 4.45) / 0.4);
-  if (ts >= T.burst) b += 0.85 * Math.exp(-(ts - T.burst) * 5.0);
+  if (ts >= T.enter) b += 1.30 * Math.exp(-(ts - T.enter) * 4.8);
+  if (ts >= 2.45 && ts < 5.05) b += 0.16 + 0.07 * Math.sin(ts * 21.0);
+  if (ts >= 4.45 && ts < T.burst) b += 0.24 * smooth((ts - 4.45) / 0.4);
+  if (ts >= T.burst) b += 0.45 * Math.exp(-(ts - T.burst) * 5.5);
   return b;
 }
 
 // ---------- 카메라 ----------
 const K = (t0, p0, l0, fov0, f0, focal0, bokeh0) => ({ t0, p0, l0, fov0, f0, focal0, bokeh0 });
 const SHOTS = [
-  { // 샷 1: 메이커·노트북 와이드 → 화면으로 푸시인
-    a: K(0.0, V3(0.62, 1.74, 5.65), V3(-0.48, 1.20, -0.95), 30.5, V3(-0.62, 1.22, -0.95), 3.6, 1.5),
-    b: K(2.5, V3(0.40, 1.17, 2.20), V3(0.05, 0.86, -1.18), 29.2, V3(-0.06, 0.81, -1.10), 3.2, 1.5),
+  { // 샷 1: 메이커 미디엄 클로즈(얼굴·상반신 크게) → 오른쪽으로 트럭하며 노트북 화면으로 푸시인
+    a: K(0.0, V3(-0.18, 1.54, 4.10), V3(-0.95, 1.22, -1.08), 31.0, V3(-1.72, 1.45, -1.15), 1.25, 2.4),
+    b: K(2.5, V3(0.36, 1.15, 2.05), V3(0.02, 0.86, -1.10), 29.2, V3(0.03, 0.82, -0.75), 0.90, 2.4),
     ease: (u) => smooth(u),
   },
-  { // 샷 2: 토큰 폭포 → 매트 위 행진 매크로 트래킹
+  { // 샷 2: 토큰 폭포 → 매트 위 행진 매크로 트래킹 (4.55s 리액션 컷 전까지)
     keys: [
-      K(2.5, V3(0.58, 0.90, 2.90), V3(-0.06, 0.60, -0.80), 33.0, V3(-0.08, 0.42, -0.42), 1.85, 2.8),
-      K(3.55, V3(0.16, 0.90, 2.86), V3(0.08, 0.30, 0.06), 33.5, V3(0.12, 0.24, 0.60), 1.85, 2.8),
-      K(4.45, V3(0.55, 0.86, 2.86), V3(0.30, 0.40, 0.26), 33.0, V3(0.22, 0.32, 0.55), 1.90, 2.7),
-      K(5.0, V3(0.86, 0.90, 2.78), V3(0.36, 0.52, 0.24), 33.0, V3(0.24, 0.45, 0.45), 2.05, 2.5),
+      K(2.5, V3(0.58, 0.90, 2.90), V3(-0.06, 0.60, -0.80), 33.0, V3(-0.08, 0.42, -0.42), 1.15, 3.0),
+      K(3.55, V3(0.16, 0.90, 2.86), V3(0.08, 0.30, 0.06), 33.5, V3(0.12, 0.24, 0.60), 1.10, 3.0),
+      K(4.45, V3(0.55, 0.86, 2.86), V3(0.30, 0.40, 0.26), 33.0, V3(0.22, 0.32, 0.55), 1.15, 2.9),
+      K(4.55, V3(0.66, 0.87, 2.83), V3(0.33, 0.43, 0.25), 33.0, V3(0.23, 0.35, 0.52), 1.20, 2.8),
     ],
   },
-  { // 샷 3: 포털 + 마스코트 3인방
-    a: K(5.0, V3(0.54, 1.16, 4.46), V3(0.15, 0.80, 0.24), 32.0, V3(0.20, 0.80, 0.45), 2.45, 2.2),
-    b: K(7.6, V3(0.30, 1.00, 3.92), V3(0.14, 0.79, 0.34), 32.0, V3(0.20, 0.78, 0.60), 2.45, 2.2),
+  { // 샷 2b: 메이커 와우 리액션 클로즈업 (4.55–5.0s, 포탈이 열리는 빛을 바라봄)
+    a: K(4.55, V3(-0.76, 1.53, 1.62), V3(-1.67, 1.36, -1.18), 29.0, V3(-1.70, 1.42, -1.16), 0.78, 2.7),
+    b: K(5.0, V3(-0.70, 1.52, 1.50), V3(-1.67, 1.36, -1.18), 29.0, V3(-1.70, 1.42, -1.16), 0.78, 2.7),
     ease: (u) => smooth(u),
   },
-  { // 샷 4: 메이커 리액션 클로즈 → 데스크 히어로 풀백
-    a: K(7.6, V3(-0.62, 1.68, 3.90), V3(-1.48, 1.38, -1.24), 32.0, V3(-1.76, 1.48, -1.26), 3.1, 1.8),
-    b: K(10.5, V3(0.36, 1.93, 6.38), V3(-0.42, 1.10, -0.78), 30.5, V3(-0.45, 1.02, -0.55), 3.5, 1.55),
+  { // 샷 3: 포탈 열림 + 마스코트 3인방 등장 — 메이커 왼쪽 배경에 함께
+    a: K(5.0, V3(0.62, 1.20, 4.74), V3(0.12, 0.82, 0.20), 32.0, V3(0.18, 0.82, 0.35), 1.25, 2.5),
+    b: K(7.6, V3(0.26, 0.99, 3.86), V3(0.14, 0.79, 0.34), 32.0, V3(0.20, 0.78, 0.55), 1.35, 2.6),
     ease: (u) => smooth(u),
+  },
+  { // 샷 4: 메이커 리액션·박수 클로즈(홀드) → 환호와 함께 데스크 히어로로 풀백
+    a: K(7.6, V3(-0.68, 1.60, 3.38), V3(-1.50, 1.36, -1.22), 31.5, V3(-1.74, 1.44, -1.24), 1.05, 2.5),
+    b: K(10.5, V3(0.76, 1.94, 6.42), V3(-0.34, 1.11, -0.80), 30.5, V3(-0.42, 1.02, -0.58), 1.45, 2.2),
+    ease: (u) => smooth(clamp((u - 0.38) / 0.52)),
   },
 ];
 
@@ -258,17 +263,20 @@ export function cameraAt(t, camera, dof) {
   if (t < T.cut1) {
     const s = SHOTS[0], u = clamp(t / T.cut1), e = s.ease(u);
     k = mixK(s.a, s.b, e);
-  } else if (t < T.cut2) {
+  } else if (t < T.react) {
     const keys = SHOTS[1].keys;
     let i = 0; while (i < keys.length - 2 && t >= keys[i + 1].t0) i++;
     const A = keys[i], B = keys[i + 1];
     const w = smooth(seg(t, A.t0, B.t0));
     k = mixK(A, B, w);
+  } else if (t < T.cut2) {
+    const s = SHOTS[2], u = clamp((t - T.react) / (T.cut2 - T.react)), e = s.ease(u);
+    k = mixK(s.a, s.b, e);
   } else if (t < T.cut3) {
-    const s = SHOTS[2], u = clamp((t - T.cut2) / (T.cut3 - T.cut2)), e = s.ease(u);
+    const s = SHOTS[3], u = clamp((t - T.cut2) / (T.cut3 - T.cut2)), e = s.ease(u);
     k = mixK(s.a, s.b, e);
   } else {
-    const s = SHOTS[3], u = clamp((t - T.cut3) / (T.cut4 - T.cut3)), e = s.ease(u);
+    const s = SHOTS[4], u = clamp((t - T.cut3) / (T.cut4 - T.cut3)), e = s.ease(u);
     k = mixK(s.a, s.b, e);
   }
   // 핸드헬드 느낌의 아주 작은 드리프트 (24fps 연속)
@@ -310,7 +318,7 @@ export function overlayAt(t, ts) {
   if (t > 11.78) fade = smooth((t - 11.78) / 0.22);
   // 컷/포털 플래시
   const gauss = (x, c, w) => Math.exp(-((x - c) * (x - c)) / (2 * w * w));
-  let flash = 0.34 * gauss(t, T.cut1, 0.030) + 0.42 * gauss(t, T.burst, 0.034) + 0.22 * gauss(t, 5.18, 0.05);
+  let flash = 0.28 * gauss(t, T.cut1, 0.030) + 0.24 * gauss(t, T.burst, 0.034) + 0.16 * gauss(t, 5.18, 0.05);
   const hudA = (1 - smooth(seg(t, 10.34, 10.46))) * smooth(seg(t, 0.25, 0.6));
   const endcard = smooth(seg(t, 10.43, 10.56));
   const capMarch = smooth(seg(t, 2.72, 2.96)) * (1 - smooth(seg(t, 4.02, 4.28)));
@@ -341,34 +349,35 @@ export function updateAll(ctx, frame) {
 
   // 화면·조명 파라미터
   const boost = screenBoost(ts);
-  let fill, key, makerKey, screenInt, screenGlow, hemi, moon, windowFill;
-  if (t < T.cut1) { fill = 1.70; key = 44; makerKey = 30; screenInt = 1.7; screenGlow = 0.11; hemi = 0.62; moon = 3.1; windowFill = 8.5; }
-  else if (t < T.cut2) { fill = 1.45; key = 50; makerKey = 12; screenInt = 1.9; screenGlow = 0.13; hemi = 0.60; moon = 3.1; windowFill = 8.0; }
-  else if (t < T.cut3) { fill = 1.85; key = 44; makerKey = 10; screenInt = 1.8; screenGlow = 0.11; hemi = 0.60; moon = 3.0; windowFill = 8.0; }
-  else { fill = 1.72; key = 46; makerKey = 34; screenInt = 1.8; screenGlow = 0.11; hemi = 0.62; moon = 3.0; windowFill = 8.2; }
+  let fill, key, makerKey, screenInt, screenGlow, hemi, moon, windowFill, rim;
+  if (t < T.cut1) { fill = 0.90; key = 54; makerKey = 32; screenInt = 2.8; screenGlow = 0.14; hemi = 0.34; moon = 4.6; windowFill = 10.0; rim = 1.25; }
+  else if (t < T.react) { fill = 0.78; key = 56; makerKey = 12; screenInt = 3.0; screenGlow = 0.16; hemi = 0.30; moon = 5.2; windowFill = 9.5; rim = 1.05; }
+  else if (t < T.cut2) { fill = 0.86; key = 52; makerKey = 34; screenInt = 3.0; screenGlow = 0.16; hemi = 0.30; moon = 4.8; windowFill = 9.5; rim = 1.25; }
+  else if (t < T.cut3) { fill = 0.84; key = 48; makerKey = 12; screenInt = 2.4; screenGlow = 0.12; hemi = 0.28; moon = 4.6; windowFill = 9.0; rim = 1.0; }
+  else { fill = 0.86; key = 52; makerKey = 34; screenInt = 2.4; screenGlow = 0.12; hemi = 0.30; moon = 4.4; windowFill = 9.0; rim = 1.15; }
   // 샷 경계 부드럽게? 컷이므로 스냅 그대로 둔다.
 
   // 포털 등장·맥동
   const popen = smooth(seg(ts, T.portalIn, T.portalFull));
   const overshoot = 1 + 0.10 * Math.sin(Math.PI * seg(ts, T.portalIn, T.portalFull + 2 * STEP)) * (popen > 0.02 ? 1 : 0);
   const burstK = ts >= T.burst ? Math.exp(-(ts - T.burst) * 4.2) : 0;
-  const pPulse = 1.0 + 0.10 * Math.sin(ts * TAU * 2.2) + 0.75 * burstK;
+  const pPulse = 1.0 + 0.08 * Math.sin(ts * TAU * 2.2) + 0.38 * burstK;
   const portalFx = popen > 0.002 ? {
     open: popen,
     scale: Math.max(0.001, popen * overshoot),
     spin: 0.3 * ts,
     pulse: pPulse,
     beadSpin: 1.7 * ts + 0.9 * Math.sin(ts * 2.0),
-    glow: 0.30 + 0.13 * Math.sin(ts * 5.0) + 0.32 * burstK,
-    worldTint: 0.94 + 0.08 * Math.sin(ts * 3.1) + 0.15 * burstK,
-    light: 3.0 + 0.55 * Math.sin(ts * 4.2) + 3.2 * burstK,
+    glow: 0.26 + 0.09 * Math.sin(ts * 5.0) + 0.15 * burstK,
+    worldTint: 0.94 + 0.06 * Math.sin(ts * 3.1) + 0.08 * burstK,
+    light: 2.4 + 0.40 * Math.sin(ts * 4.2) + 1.4 * burstK,
   } : { open: 0 };
 
   // 엔터 키 누름
   const enterPress = smooth(seg(ts, S(15), S(16))) * (1 - smooth(seg(ts, S(17), S(19))));
 
   set.update(ts, t, {
-    screenBoost: boost, screenInt, screenGlow, fill, key, makerKey, hemi, moon, windowFill,
+    screenBoost: boost, screenInt, screenGlow, fill, key, makerKey, hemi, moon, windowFill, rim,
     portal: portalFx,
     enterPress,
     burstAt: T.burst,

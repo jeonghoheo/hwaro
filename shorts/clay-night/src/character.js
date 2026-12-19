@@ -101,41 +101,46 @@ export function createMascot(mats, cfg) {
   const root = new THREE.Group(); root.name = cfg.name || 'mascot';
   const upper = new THREE.Group(); root.add(upper);
 
-  const bodyMat = mats.clay(body, { repeat: [2, 2], normalScale: 0.8, roughness: 0.64, clearcoat: 0.08 });
-  const bodyMesh = mesh(deform(rbox(0.62, 0.56, 0.36, 7, 0.115), seed, 0.009, 6.5), bodyMat, upper, [0, 0.52, 0]);
+  const bodyMat = mats.clay(body, { repeat: [1.9, 1.9], normalScale: 1.05, roughness: 0.62, clearcoat: 0.10 });
+  const bodyMesh = mesh(deform(rbox(0.64, 0.58, 0.40, 8, 0.13), seed, 0.010, 6.2), bodyMat, upper, [0, 0.53, 0]);
 
-  // 어두운 스크린 페이스 패널
-  const panelMat = mats.clay('#151d30', { repeat: [1.5, 1.5], normalScale: 0.4, roughness: 0.24, clearcoat: 0.7, clearcoatRoughness: 0.18 });
-  mesh(rbox(0.47, 0.32, 0.052, 5, 0.024), panelMat, upper, [0, 0.468, 0.174]);
+  // v3.3: 크림색 베젤 프레임 + 어두운 스크린 페이스 패널 (더 두툼한 클레이 바디·3D 얼굴)
+  const bezelMat = mats.clay('#fbf0dc', { repeat: [1.4, 1.4], normalScale: 0.55, roughness: 0.6 });
+  mesh(rbox(0.528, 0.378, 0.05, 6, 0.03), bezelMat, upper, [0, 0.468, 0.178]);
+  const panelMat = mats.clay('#141c2e', { repeat: [1.5, 1.5], normalScale: 0.4, roughness: 0.22, clearcoat: 0.72, clearcoatRoughness: 0.16 });
+  mesh(rbox(0.462, 0.312, 0.05, 5, 0.024), panelMat, upper, [0, 0.468, 0.192]);
 
   // 눈 (광택 검정 구슬 + 흰 하이라이트)
   const eyeMat = new THREE.MeshPhysicalNodeMaterial({ color: '#07090f', roughness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.04 });
   const hlMat = mats.glow(1.0, 0.98, 0.92);
   const eyes = [], highlights = [];
   for (const sx of [-1, 1]) {
-    const e = mesh(new THREE.SphereGeometry(0.056, 24, 18), eyeMat, upper, [sx * 0.10, 0.505, 0.206], [0, 0, 0], [1, 1.08, 0.6]);
+    const e = mesh(new THREE.SphereGeometry(0.060, 24, 18), eyeMat, upper, [sx * 0.100, 0.512, 0.216], [0, 0, 0], [1, 1.08, 0.62]);
     eyes.push(e);
-    const h = mesh(new THREE.SphereGeometry(0.017, 12, 10), hlMat, upper, [sx * 0.10 - 0.018, 0.526, 0.238], [0, 0, 0], [1, 1, 1]);
+    const h = mesh(new THREE.SphereGeometry(0.0185, 12, 10), hlMat, upper, [sx * 0.100 - 0.019, 0.535, 0.251], [0, 0, 0], [1, 1, 1]);
     h.castShadow = false; h.receiveShadow = false; highlights.push(h);
   }
 
   // 흰 눈썹 (도톰한 클레이)
   const browMat = mats.clay('#fff5e4', { repeat: [1, 1], normalScale: 0.45, roughness: 0.58 });
   const brows = [
-    mesh(deform(rbox(0.15, 0.052, 0.046, 5, 0.022), seed + 11, 0.004), browMat, upper, [-0.10, 0.628, 0.204], [0, 0, -0.15]),
-    mesh(deform(rbox(0.15, 0.052, 0.046, 5, 0.022), seed + 13, 0.004), browMat, upper, [0.10, 0.628, 0.204], [0, 0, 0.15]),
+    mesh(deform(rbox(0.162, 0.056, 0.05, 5, 0.024), seed + 11, 0.004), browMat, upper, [-0.102, 0.634, 0.214], [0, 0, -0.16]),
+    mesh(deform(rbox(0.162, 0.056, 0.05, 5, 0.024), seed + 13, 0.004), browMat, upper, [0.102, 0.634, 0.214], [0, 0, 0.16]),
   ];
+
+  // 작은 클레이 버튼 코
+  mesh(deform(new THREE.SphereGeometry(0.031, 18, 14), seed + 15, 0.002, 9), bodyMat, upper, [0, 0.452, 0.214], [0, 0, 0], [1.0, 0.86, 0.68]);
 
   // 입 (웃음 아크) — TorusGeometry θ=π 회전
   const mouthMat = mats.clay('#fff5e4', { repeat: [1, 1], normalScale: 0.3, roughness: 0.55 });
-  const mouth = mesh(new THREE.TorusGeometry(0.043, 0.0145, 8, 22, Math.PI), mouthMat, upper, [0, 0.405, 0.207], [0, 0, Math.PI], [1, 0.82, 0.7]);
+  const mouth = mesh(new THREE.TorusGeometry(0.048, 0.016, 8, 24, Math.PI), mouthMat, upper, [0, 0.404, 0.218], [0, 0, Math.PI], [1, 0.84, 0.72]);
   const mouthBaseScale = mouth.scale.clone();
 
   // 발그레 볼
   const cheekMat = mats.clay(cheeks, { repeat: [1, 1], normalScale: 0.3, roughness: 0.65 });
   const cheeksArr = [];
   for (const sx of [-1, 1]) {
-    cheeksArr.push(mesh(new THREE.SphereGeometry(0.034, 16, 12), cheekMat, upper, [sx * 0.163, 0.405, 0.202], [0, 0, 0], [1, 0.72, 0.32]));
+    cheeksArr.push(mesh(new THREE.SphereGeometry(0.035, 16, 12), cheekMat, upper, [sx * 0.168, 0.410, 0.209], [0, 0, 0], [1, 0.72, 0.34]));
   }
 
   // 터미널 신호등 점 3개 (빨강·노랑·초록)
@@ -143,18 +148,19 @@ export function createMascot(mats, cfg) {
   const beadSpec = [['#ff5546', -0.205], ['#ffc53d', -0.09], ['#3fc77a', 0.025]];
   beadSpec.forEach(([col, bx], i) => {
     const bm = mats.clay(col, { repeat: [0.5, 0.5], normalScale: 0.25, roughness: 0.30, clearcoat: 0.5 });
-    const b = mesh(new THREE.SphereGeometry(0.045, 20, 16), bm, upper, [bx, 0.738, 0.187], [0, 0, 0], [1, 1, 1]);
+    const b = mesh(new THREE.SphereGeometry(0.046, 20, 16), bm, upper, [bx, 0.746, 0.200], [0, 0, 0], [1, 1, 1]);
     beads.push(b);
   });
 
-  // 팔 (어깨 피벗 + 미튼)
+  // 팔 (어깨 피벗 + 두툼한 미튼 + 엄지)
   const mittMat = mats.clay('#fff1dc', { repeat: [1, 1], normalScale: 0.45, roughness: 0.58 });
   function makeArm(side) {
     const g = new THREE.Group();
-    g.position.set(side * 0.333, 0.565, 0.0);
+    g.position.set(side * 0.348, 0.575, 0.0);
     upper.add(g);
-    mesh(deform(new THREE.CapsuleGeometry(0.052, 0.17, 8, 14), seed + 21 + side, 0.004, 9), bodyMat, g, [0, -0.128, 0]);
-    mesh(deform(new THREE.SphereGeometry(0.068, 18, 14), seed + 31 + side, 0.004, 9), mittMat, g, [0, -0.282, 0.0], [0, 0, 0], [1, 0.95, 1.05]);
+    mesh(deform(new THREE.CapsuleGeometry(0.064, 0.15, 8, 14), seed + 21 + side, 0.004, 9), bodyMat, g, [0, -0.118, 0]);
+    mesh(deform(new THREE.SphereGeometry(0.084, 18, 14), seed + 31 + side, 0.004, 9), mittMat, g, [0, -0.276, 0.0], [0, 0, 0], [1, 0.96, 1.05]);
+    mesh(deform(new THREE.SphereGeometry(0.040, 14, 12), seed + 33 + side, 0.003, 9), mittMat, g, [-side * 0.048, -0.258, 0.052], [0, 0, 0], [1, 1, 1.1]);
     g.rotation.z = side * 0.30;
     return g;
   }
@@ -164,10 +170,10 @@ export function createMascot(mats, cfg) {
   const shoeMat = mats.clay('#fff1dc', { repeat: [1, 1], normalScale: 0.45, roughness: 0.58 });
   function makeLeg(side) {
     const g = new THREE.Group();
-    g.position.set(side * 0.17, 0.25, 0.0);
+    g.position.set(side * 0.178, 0.25, 0.0);
     root.add(g);
-    mesh(new THREE.CylinderGeometry(0.058, 0.066, 0.15, 16), bodyMat, g, [0, -0.075, 0]);
-    mesh(deform(rbox(0.18, 0.105, 0.275, 5, 0.05), seed + 41 + side, 0.004, 8), shoeMat, g, [0, -0.197, 0.045]);
+    mesh(new THREE.CylinderGeometry(0.072, 0.080, 0.15, 16), bodyMat, g, [0, -0.075, 0]);
+    mesh(deform(rbox(0.205, 0.115, 0.30, 6, 0.056), seed + 41 + side, 0.004, 8), shoeMat, g, [0, -0.194, 0.055]);
     return g;
   }
   const legR = makeLeg(1), legL = makeLeg(-1);

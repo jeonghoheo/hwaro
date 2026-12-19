@@ -99,39 +99,50 @@ function makeWindowNightCanvas() {
 }
 
 function makeScreenCanvas() {
+  // v3.3: 실제 터미널 UI 느낌 — 짙은 남색 바탕, 낮은 채도의 또렷한 모노스페이스, 장식 문구 제거
   return canvasTex(1024, 600, (g, w, h) => {
-    const bg = g.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, '#0b1024'); bg.addColorStop(0.55, '#111936'); bg.addColorStop(1, '#1a1440');
+    const bg = g.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#070b17'); bg.addColorStop(0.55, '#0a1022'); bg.addColorStop(1, '#0d1024');
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    // 은은한 도트 그리드 + 스캔라인
-    g.fillStyle = 'rgba(130,155,230,0.10)';
-    for (let y = 82; y < h - 60; y += 24) for (let x = 24; x < w; x += 24) g.fillRect(x, y, 2, 2);
-    g.fillStyle = 'rgba(120,170,255,0.035)';
-    for (let y = 0; y < h; y += 6) g.fillRect(0, y, w, 2);
+    g.fillStyle = 'rgba(120,150,220,0.05)';
+    for (let y = 0; y < h; y += 4) g.fillRect(0, y, w, 1);
+    g.fillStyle = 'rgba(130,160,230,0.08)';
+    for (let y = 86; y < h - 54; y += 22) for (let x = 26; x < w; x += 22) g.fillRect(x, y, 1.6, 1.6);
     // 상단 타이틀 바
-    g.fillStyle = 'rgba(24,33,64,0.92)'; g.fillRect(0, 0, w, 58);
-    ['#ff6154', '#ffc23d', '#39c96e'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(40 + i * 36, 29, 11, 0, 7); g.fill(); });
-    g.fillStyle = '#a8bde0'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = '600 25px "SF Mono", Menlo, monospace';
-    g.fillText('hwaro — clay night', 160, 31);
-    g.fillStyle = '#8fa6d4'; g.font = '500 20px "SF Mono", Menlo, monospace'; g.textAlign = 'right'; g.fillText('tiny-friends.local  ·  orchestrator', w - 30, 31); g.textAlign = 'left';
+    g.fillStyle = '#0e162c'; g.fillRect(0, 0, w, 54);
+    g.fillStyle = 'rgba(160,190,255,0.14)'; g.fillRect(0, 53, w, 1.5);
+    ['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(38 + i * 30, 27, 9.5, 0, 7); g.fill(); });
+    g.fillStyle = '#c7d6f2'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = '600 23px "SF Mono", Menlo, monospace';
+    g.fillText('hwaro — clay night', 136, 28);
+    g.fillStyle = '#5c719c'; g.font = '500 18px "SF Mono", Menlo, monospace'; g.textAlign = 'right'; g.fillText('12 fps · on twos · seed 20261220', w - 28, 28); g.textAlign = 'left';
+    // 좌측 프롬프트
+    g.font = '500 20px "SF Mono", Menlo, monospace';
+    g.fillStyle = '#5f7fb4'; g.fillText('$', 44, 96);
+    g.fillStyle = '#bcd0f2'; g.fillText('hwaro run clay-night', 68, 96);
+    g.fillStyle = '#3f5580'; g.font = '500 17px "SF Mono", Menlo, monospace';
+    g.fillText('tokens loaded: 18 / 60', 68, 126);
     // 화면 속 나무 선반 3단 (3D 토큰이 여기에 올라간다: 캔버스 y 286/384/482)
     const shelfY = [286, 384, 482];
     shelfY.forEach((sy, i) => {
-      const grd = g.createLinearGradient(0, sy, 0, sy + 22);
-      grd.addColorStop(0, '#f3c98a'); grd.addColorStop(0.35, '#d99a55'); grd.addColorStop(1, '#7c4a22');
-      g.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(g, 160, sy + 8, 704, 22, 8); g.fill();
-      g.fillStyle = grd; roundRect(g, 156, sy, 712, 20, 9); g.fill();
-      g.fillStyle = 'rgba(255,236,200,0.55)'; roundRect(g, 170, sy + 2, 684, 3.5, 2); g.fill();
-      g.fillStyle = '#7e95c2'; g.font = '600 17px "SF Mono", Menlo, monospace';
-      g.fillText(['> tok.a', '> tok.b', '> tok.c'][i], 58, sy - 24);
+      const grd = g.createLinearGradient(0, sy, 0, sy + 20);
+      grd.addColorStop(0, '#f0c584'); grd.addColorStop(0.4, '#d59a58'); grd.addColorStop(1, '#7a4a24');
+      g.fillStyle = 'rgba(0,0,0,0.45)'; roundRect(g, 150, sy + 9, 724, 22, 9); g.fill();
+      g.fillStyle = grd; roundRect(g, 144, sy, 730, 20, 9); g.fill();
+      g.fillStyle = 'rgba(255,240,210,0.5)'; roundRect(g, 158, sy + 2.5, 702, 3, 1.5); g.fill();
+      g.fillStyle = '#6f88ba'; g.font = '600 16px "SF Mono", Menlo, monospace';
+      g.fillText('0' + (i + 1), 44, sy - 26);
+      g.fillStyle = '#3f5580'; g.fillText(['shelf.a', 'shelf.b', 'shelf.c'][i], 74, sy - 26);
     });
-    // 왼쪽 세로 레일 텍스트
-    g.save(); g.translate(34, 332); g.rotate(-Math.PI / 2); g.fillStyle = 'rgba(140,165,215,0.45)'; g.font = '600 16px "SF Mono", Menlo, monospace'; g.fillText('seed 20261220 · 12fps on twos · clay', 0, 0); g.restore();
     // 하단 상태바
-    g.fillStyle = 'rgba(24,33,64,0.94)'; g.fillRect(0, h - 46, w, 46);
-    g.fillStyle = '#7ee787'; g.beginPath(); g.arc(32, h - 23, 8, 0, 7); g.fill();
-    g.fillStyle = '#a8bde0'; g.font = '500 21px "SF Mono", Menlo, monospace'; g.fillText('tokens ready  ·  press ENTER to wake the tiny friends', 54, h - 22);
-    g.fillStyle = '#8fa8d6'; g.textAlign = 'right'; g.fillText('tokens used  3', w - 30, h - 22); g.textAlign = 'left';
+    g.fillStyle = '#0c1428'; g.fillRect(0, h - 48, w, 48);
+    g.fillStyle = 'rgba(160,190,255,0.12)'; g.fillRect(0, h - 48, w, 1.5);
+    g.fillStyle = '#28c840'; g.beginPath(); g.arc(40, h - 24, 7, 0, 7); g.fill();
+    g.fillStyle = '#b8c9e8'; g.font = '500 20px "SF Mono", Menlo, monospace';
+    g.fillText('tokens ready', 58, h - 23);
+    g.fillStyle = '#5f7fb4'; g.fillText('·  press ENTER', 198, h - 23);
+    g.fillStyle = '#8fb6ff'; g.fillText('▌', 396, h - 23);
+    g.fillStyle = 'rgba(255,150,110,0.18)'; roundRect(g, w - 132, h - 38, 98, 28, 14); g.fill();
+    g.fillStyle = '#ff9a82'; g.font = '700 17px "SF Mono", Menlo, monospace'; g.textAlign = 'center'; g.fillText('ENTER', w - 83, h - 23); g.textAlign = 'left';
   });
 }
 
@@ -193,15 +204,15 @@ function makeDoodleCanvas() {
 
 export function buildSet(mats, assets = {}) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#070b18');
-  scene.fog = new THREE.FogExp2('#0b1024', 0.018);
+  scene.background = new THREE.Color('#060a16');
+  scene.fog = new THREE.FogExp2('#091022', 0.022);
 
   const set = { scene, lights: {}, bulbs: [], steam: [], dust: [], mats };
 
   // ---------- 벽 (창문 개구부를 비워 두어 달빛이 실제로 통과한다) ----------
   const WX0 = 1.62, WX1 = 3.86, WY0 = 1.30, WY1 = 3.74;
   const WZ = -2.85; // 벽 앞면
-  const wallMat = mats.clay('#22384a', { repeat: [7, 7], normalScale: 0.35, roughness: 0.95, clearcoat: 0.0 });
+  const wallMat = mats.clay('#1c3348', { repeat: [7, 7], normalScale: 0.35, roughness: 0.95, clearcoat: 0.0 });
   const addWall = (w, h, cx, cy, d = 0.3, cz = WZ - 0.15) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
     m.position.set(cx, cy, cz); m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
@@ -226,6 +237,37 @@ export function buildSet(mats, assets = {}) {
   const sill = new THREE.Mesh(rbox(winW + 0.42, 0.11, 0.62, 4, 0.04), frameMat);
   sill.position.set(winCX, WY0 - 0.1, WZ + 0.2); sill.castShadow = true; sill.receiveShadow = true; scene.add(sill);
 
+  // ---------- 커튼 + 커튼봉 (창 옆 깊이감·차가운 밤색 대비) ----------
+  {
+    const rodMat = mats.wood({ repeat: [2, 0.3], color: '#d9b88d', roughness: 0.55, normalScale: 0.3 });
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 3.35, 16), rodMat);
+    rod.rotation.z = Math.PI / 2; rod.position.set(2.78, 3.90, WZ + 0.26); rod.castShadow = true; scene.add(rod);
+    for (const sx of [-1, 1]) {
+      const fin = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), mats.clay('#c69a57', { repeat: [1, 1], roughness: 0.35, metalness: 0.2 }));
+      fin.position.set(2.78 + sx * 1.70, 3.90, WZ + 0.26); scene.add(fin);
+    }
+    const curtA = mats.felt('#163b4d', { repeat: [2, 3], normalScale: 1.15, sheen: 0.32, sheenMix: 0.10 });
+    const curtB = mats.felt('#102f40', { repeat: [2, 3], normalScale: 1.15, sheen: 0.32, sheenMix: 0.08 });
+    const addCurtain = (x0, dir) => {
+      for (let i = 0; i < 8; i++) {
+        const x = x0 + dir * i * 0.088;
+        const len = 2.64 - Math.abs(i - 3.5) * 0.035;
+        const fold = new THREE.Mesh(new THREE.CapsuleGeometry(0.070 - 0.005 * (i % 2), len, 8, 16), i % 2 ? curtA : curtB);
+        fold.position.set(x, 2.585, WZ + 0.32 + (i % 2) * 0.036); // v3.3: 커튼 하단이 창틀 상면(1.255)에 닿도록 +2.5cm
+        fold.scale.set(1.0, 1.0, 0.86);
+        fold.castShadow = true; fold.receiveShadow = true;
+        fold.rotation.z = (i - 3.5) * 0.009 * dir;
+        scene.add(fold);
+      }
+      for (let i = 0; i < 8; i++) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.070, 0.015, 8, 18), mats.clay('#c69a57', { repeat: [1, 1], roughness: 0.4, metalness: 0.15 }));
+        ring.position.set(x0 + dir * i * 0.088, 3.885, WZ + 0.29); ring.rotation.y = Math.PI / 2; scene.add(ring);
+      }
+    };
+    addCurtain(1.30, 1);    // 왼쪽 커튼: x 1.30..1.92
+    addCurtain(4.18, -1);   // 오른쪽 커튼: x 4.18..3.56
+  }
+
   // 창밖 밤 풍경 (SDXL 스틸이 있으면 사용, 없으면 절차 캔버스)
   const nightTex = assets.windowNight || makeWindowNightCanvas();
   if (!assets.windowNight) {
@@ -244,7 +286,7 @@ export function buildSet(mats, assets = {}) {
     const sx = viewAspect / imgAspect; nightTex.repeat.set(sx, 1); nightTex.offset.set((1 - sx) * 0.5, 0);
   }
   nightTex.needsUpdate = true;
-  nightMat.color.setRGB(0.9, 0.94, 1.05);
+  nightMat.color.setRGB(0.68, 0.78, 0.97);
   const nightPlane = new THREE.Mesh(new THREE.PlaneGeometry(winW + 0.06, winH + 0.06), nightMat);
   nightPlane.position.set(winCX, winCY, WZ - 0.28); scene.add(nightPlane);
   set.nightMat = nightMat;
@@ -263,7 +305,7 @@ export function buildSet(mats, assets = {}) {
     const tex = assets.studioShelves;
     tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.anisotropy = 8;
     const mat = new THREE.MeshBasicNodeMaterial({ map: tex });
-    mat.color.setRGB(0.47, 0.49, 0.57);
+    mat.color.setRGB(0.33, 0.39, 0.54);
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(6.3, 3.6), mat);
     plane.position.set(-1.65, 2.10, WZ + 0.012); scene.add(plane);
     // 패널 하단·우측 나무 트림으로 벽과 이음새 정리
@@ -305,54 +347,59 @@ export function buildSet(mats, assets = {}) {
     stem.position.copy(A).addScaledVector(dir, 0.5); stem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
     stem.castShadow = true; scene.add(stem);
     // 갓 (아래가 열린 원뿔대)
-    const shadeMat = mats.clay('#e8803a', { repeat: [1.5, 1.5], roughness: 0.78, emissive: '#ff7b29', emissiveIntensity: 0.30 });
+    const shadeMat = mats.clay('#d3843f', { repeat: [1.5, 1.5], roughness: 0.74, emissive: '#ff8438', emissiveIntensity: 0.15 });
     shadeMat.side = THREE.DoubleSide;
     const shadeQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.38, 0.0, -0.38));
     const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.47, 0.44, 36, 1, true), shadeMat);
     shade.position.set(-2.4, 2.0, 0.08); shade.quaternion.copy(shadeQ); shade.castShadow = true; scene.add(shade);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.024, 10, 40), mats.clay('#f6b56a', { repeat: [1, 1], roughness: 0.55, emissive: '#ffb35c', emissiveIntensity: 0.32 }));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.024, 10, 40), mats.clay('#edb070', { repeat: [1, 1], roughness: 0.55, emissive: '#ffb35c', emissiveIntensity: 0.20 }));
     rim.position.copy(new THREE.Vector3(0, -0.22, 0).applyQuaternion(shadeQ).add(shade.position));
     rim.quaternion.copy(shadeQ).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0))); scene.add(rim);
     // 전구
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 16), mats.glow(7.5, 4.8, 2.2));
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 16), mats.glow(6.4, 4.2, 1.95));
     bulb.position.set(-2.31, 1.87, 0.16); scene.add(bulb);
     const softTex = makeSoftTex();
-    const glowMat = new THREE.SpriteMaterial({ map: softTex, color: '#ffb163', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
-    const glowSpr = new THREE.Sprite(glowMat); glowSpr.position.set(-2.31, 1.86, 0.16); glowSpr.scale.set(2.1, 2.1, 1); scene.add(glowSpr);
+    const glowMat = new THREE.SpriteMaterial({ map: softTex, color: '#ffb163', transparent: true, opacity: 0.70, blending: THREE.AdditiveBlending, depthWrite: false });
+    const glowSpr = new THREE.Sprite(glowMat); glowSpr.position.set(-2.31, 1.86, 0.16); glowSpr.scale.set(1.9, 1.9, 1); scene.add(glowSpr);
     set.glowSpr = glowSpr;
 
     // 조명: 따뜻한 키 스포트 + 약한 포인트
-    const key = new THREE.SpotLight('#ffb266', 50, 0, 0.76, 0.85, 2.0);
+    const key = new THREE.SpotLight('#ffc28a', 50, 0, 0.78, 0.85, 2.0);
     key.position.set(-2.28, 1.82, 0.16); key.target.position.set(0.35, 0.4, 0.55);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.025; key.shadow.camera.near = 0.5; key.shadow.camera.far = 12;
     scene.add(key, key.target);
-    const lampP = new THREE.PointLight('#ff9d4f', 5.0, 7, 2.0); lampP.position.set(-2.2, 1.85, 0.15); scene.add(lampP);
+    const lampP = new THREE.PointLight('#ffa45c', 4.2, 7, 2.0); lampP.position.set(-2.2, 1.85, 0.15); scene.add(lampP);
     set.lights.key = key; set.lights.lampPoint = lampP;
   }
 
   // ---------- 창가 달빛 (창틀 십자 그림자가 책상에 떨어짐) ----------
   {
-    const moon = new THREE.DirectionalLight('#7fa8ff', 3.3);
+    const moon = new THREE.DirectionalLight('#7fb0ff', 3.3);
     moon.position.set(8.0, 7.2, -8.2); moon.target.position.set(-0.9, 0.2, 0.55);
     moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
     moon.shadow.camera.left = -6.5; moon.shadow.camera.right = 6.5; moon.shadow.camera.top = 6.5; moon.shadow.camera.bottom = -6.5;
     moon.shadow.camera.near = 1; moon.shadow.camera.far = 26; moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.03; moon.shadow.radius = 2.2;
     scene.add(moon, moon.target);
     set.lights.moon = moon;
-    const windowFill = new THREE.PointLight('#6fa0ff', 9.0, 8.5, 2.0); windowFill.position.set(winCX, winCY - 0.15, WZ + 0.75); scene.add(windowFill);
+    const windowFill = new THREE.PointLight('#6aa4ff', 9.0, 8.5, 2.0); windowFill.position.set(winCX, winCY - 0.15, WZ + 0.75); scene.add(windowFill);
     set.lights.windowFill = windowFill;
     const hemi = new THREE.HemisphereLight('#6a89c4', '#33221a', 0.62); scene.add(hemi);
     set.lights.hemi = hemi;
     // 캐릭터 얼굴을 비추는 부드러운 프론트 필 (그림자 없음)
-    const fill = new THREE.DirectionalLight('#ffe1c2', 1.6);
+    const fill = new THREE.DirectionalLight('#ffe4cb', 1.6);
     fill.position.set(1.4, 3.0, 6.8); fill.target.position.set(0.18, 0.68, 0.45);
     scene.add(fill, fill.target);
     set.lights.fill = fill;
     // 메이커 얼굴·후디를 부드럽게 비추는 전용 키 (그림자 없음)
     const makerKey = new THREE.SpotLight('#ffd0a2', 34, 0, 0.64, 0.9, 2.0);
-    makerKey.position.set(-0.1, 3.25, 2.0); makerKey.target.position.set(-1.72, 1.30, -1.35);
+    makerKey.position.set(-0.06, 3.25, 2.0); makerKey.target.position.set(-1.72, 1.32, -1.25);
     makerKey.castShadow = false; scene.add(makerKey, makerKey.target);
     set.lights.makerKey = makerKey;
+    // v3.3: 오른쪽 앞에서 메이커·마스코트 실루엣을 차갑게 감는 쿨 림 (따뜻한 키와 색 대비)
+    const rim = new THREE.DirectionalLight('#8fb8ff', 1.1);
+    rim.position.set(3.2, 2.8, 2.2); rim.target.position.set(-0.6, 0.9, 0.0);
+    scene.add(rim, rim.target);
+    set.lights.rim = rim;
   }
 
   // ---------- 노트북 (가운데 왼쪽) ----------
@@ -520,7 +567,7 @@ export function buildSet(mats, assets = {}) {
       const cmat = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1, 1, 1) });
       const col = i % 4 === 2 ? [1.25, 2.5, 3.6] : (i % 5 === 3 ? [3.4, 2.2, 1.3] : [4.2, 2.35, 0.95]);
       cmat.color.setRGB(col[0], col[1], col[2]);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 10), cmat); bulb.position.set(p.x, p.y - 0.09, p.z + 0.03); bulb.scale.set(1, 1.12, 1); scene.add(bulb);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 10), cmat); bulb.position.set(p.x, p.y - 0.09, p.z + 0.03); bulb.scale.set(1, 1.12, 1); scene.add(bulb);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.05, 10), capMat); cap.position.set(p.x, p.y - 0.015, p.z + 0.03); scene.add(cap);
       set.bulbs.push({ mat: cmat, base: col, phase: rnd(i, 5) * 6.28 });
     }
@@ -534,12 +581,29 @@ export function buildSet(mats, assets = {}) {
       const col = warm ? '#ffd39a' : '#9ec4ff';
       const sm = new THREE.SpriteMaterial({ map: soft, color: col, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
       const sp = new THREE.Sprite(sm);
-      let bx = -4.2 + rnd(i, 30) * 8.4, by = 0.25 + rnd(i, 31) * 2.9; const bz = -2.2 + rnd(i, 32) * 4.2;
+      let bx = -4.2 + rnd(i, 30) * 8.4, by = 0.25 + rnd(i, 31) * 2.9; const bz = -2.6 + rnd(i, 32) * 1.25; // v3.3: 배경층(−2.6..−1.35)에만 — 책상 앞 부유물(키보드 위 점광) 제거
       if (!warm) { bx = 0.8 + rnd(i, 33) * 2.8; by = 1.2 + rnd(i, 34) * 1.9; }
       const s = 0.025 + rnd(i, 35) * 0.05;
       sp.scale.set(s, s, 1); sp.position.set(bx, by, bz);
       scene.add(sp);
       set.dust.push({ sprite: sp, base: [bx, by, bz], phase: rnd(i, 36) * 6.28, speed: 0.25 + rnd(i, 37) * 0.5, amp: 0.12 + rnd(i, 38) * 0.22, baseOpacity: (warm ? 0.34 : 0.42) * (0.5 + rnd(i, 39)) });
+    }
+  }
+
+  // ---------- v3.3: 배경 보케 오브 (원거리 작은 전구 → DOF로 둥근 보케로 부풀어 오름) ----------
+  {
+    const soft = makeSoftTex();
+    for (let i = 0; i < 12; i++) {
+      const warm = i % 4 !== 3;
+      const col = warm ? ['#ffd08a', '#ffb76a', '#ffe0a8'][i % 3] : '#8fb8ff';
+      const sm = new THREE.SpriteMaterial({ map: soft, color: col, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+      const sp = new THREE.Sprite(sm);
+      const bx = -4.4 + rnd(i, 51) * 8.2;
+      const by = 1.75 + rnd(i, 52) * 1.95;
+      const bz = -2.55 + rnd(i, 53) * 1.15;
+      const s = 0.075 + rnd(i, 54) * 0.085;
+      sp.scale.set(s, s, 1); sp.position.set(bx, by, bz); scene.add(sp);
+      set.dust.push({ sprite: sp, base: [bx, by, bz], phase: rnd(i, 55) * 6.28, speed: 0.18 + rnd(i, 56) * 0.25, amp: 0.05 + rnd(i, 57) * 0.08, baseOpacity: 0.48 + rnd(i, 58) * 0.22 });
     }
   }
 
@@ -680,6 +744,7 @@ export function buildSet(mats, assets = {}) {
     set.lights.fill.intensity = fx.fill ?? 1.5;
     set.lights.key.intensity = fx.key ?? 50;
     if (set.lights.makerKey && fx.makerKey != null) set.lights.makerKey.intensity = fx.makerKey;
+    if (set.lights.rim && fx.rim != null) set.lights.rim.intensity = fx.rim;
     if (fx.hemi != null && set.lights.hemi) set.lights.hemi.intensity = fx.hemi;
     if (fx.moon != null && set.lights.moon) set.lights.moon.intensity = fx.moon;
     if (fx.windowFill != null && set.lights.windowFill) set.lights.windowFill.intensity = fx.windowFill;

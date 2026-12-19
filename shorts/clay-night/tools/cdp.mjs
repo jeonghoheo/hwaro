@@ -15,6 +15,8 @@ export async function launch({ url = 'about:blank', port = 9333, headless = fals
     '--mute-audio', '--force-device-scale-factor=1', '--window-size=' + width + ',' + height,
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     '--enable-unsafe-webgpu', '--enable-features=WebGPU',
+    // macOS 헤드리스에서 디스플레이 슬립/오클루전 시 rAF 가 멈추는 경우를 방지 (캡처 결정론에는 영향 없음)
+    '--disable-gpu-vsync', '--disable-frame-rate-limit',
     ...(headless ? ['--headless=new'] : []), ...extra, url,
   ];
   const proc = spawn(CHROME, args, { stdio: ['ignore', 'pipe', 'pipe'] });

@@ -39,15 +39,20 @@ async function grab(b, frame) {
   return { buf: Buffer.from(shot.data, 'base64'), st };
 }
 
+const WARM_FRAMES = [0, 3, 34, 46, 70, 92, 112, 120, 136, 140, 156, 158, 170, 180, 190, 204, 228, 250, 266, 270, 282];
+async function warmup(b) {
+  for (const f of WARM_FRAMES) await b.page.evaluate('window.__renderFrame(' + f + ')');
+  for (const f of [3, 34, 140, 228, 282]) await grab(b, f);
+}
+
 const t0 = Date.now();
 const { b, info, errs } = await session();
 try {
   console.log('info', JSON.stringify(info));
   // 워밍업: 첫 캡처·마스코트/포털 첫 등장 시 지연 파이프라인 컴파일 편차를 미리 소진하고 버린다
-  for (const f of [0, 70, 136, 140, 158, 170, 190, 250, 270]) await b.page.evaluate('window.__renderFrame(' + f + ')');
-  await grab(b, 3);
+  await warmup(b);
   if (SELFTEST) {
-    const base = [3, 34, 46, 70, 92, 120, 140, 156, 158, 180, 190, 204, 228, 250, 266, 282];
+    const base = [3, 34, 46, 70, 92, 112, 120, 140, 156, 158, 180, 190, 204, 228, 250, 266, 282];
     const seq = [...base, ...[...base].reverse()];
     const hashes = {};
     for (const f of seq) {
@@ -59,6 +64,7 @@ try {
     console.log('SELFTEST session1 (forward+reverse)', JSON.stringify(s1));
     await b.close();
     const s2run = await session();
+    await warmup(s2run.b);
     const s2 = [];
     for (const f of base) {
       const { buf } = await grab(s2run.b, f);
