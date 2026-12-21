@@ -161,8 +161,8 @@ for pat in \
   'TEXTURE label=assets/teaser/clay/rena_clay.glb#image0' \
   'TEXTURE label=assets/teaser/clay/rena_clay.glb#image1' \
   'CLAY11_UNIFORM bytes=32 binding=1' \
-  'CLAY11 toon=on bands=3 softness=0.5 clay=on wrap=0.56 grain=0.055 grainScale=16 rim=0.15' \
-  'FINISH11 aa=2 outline=on width=1 threshold=0.08 color=0.2,0.13,0.1' \
+  'CLAY11 toon=on bands=3 softness=0.5 clay=on wrap=0.56 grain=0.055 grainScale=16 rim=0.42' \
+  'FINISH11 aa=2 outline=off width=0 threshold=0 color=0,0,0' \
   'CLAY11_WAIVER clay/toon shading active' \
   'FINISH11_WAIVER finish passes active'; do
   grep -a -F -q "$pat" "$RES1" || fail "result.json missing log: $pat"
