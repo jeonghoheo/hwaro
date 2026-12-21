@@ -2,7 +2,7 @@
 
 에이전트 구동형 헤드리스 WebGPU 렌더 데몬. 설계 정본: `docs/design/webgpu-daemon-design.md` (§0~§10). 조사 코퍼스: `docs/research/`.
 
-## 현재 상태 (2026-12-17, main `baea013` 기준)
+## 현재 상태 (2026-12-21, main `a8bbb5a` 기준 — 최신 진행은 `AI-personal-memory/NOW.md`와 `docs/` 참조)
 
 Stage 0~11 완료 — 설계 §5, Stage 4~8 `docs/design/stage{4..8}-plan.md`, Stage 10 `docs/design/stage10-plan.md`(저작 루프·컨택트시트·glTF loop/poseBlend·카메라 up·MCP/hwagent), Stage 11 `docs/design/stage11-plan.md`(옵트인 `hw.kit.clay`·toon/clay WGSL·PBR clay, `postFX` `aa` 1..=4/`outline`, 미사용 프레임 비트 동일). 검수 `docs/review/stage0-spike.md`·`stage{1..9}.md`·`stage11-2026-12-15.md`.
 
@@ -18,5 +18,5 @@ Stage 0~11 완료 — 설계 §5, Stage 4~8 `docs/design/stage{4..8}-plan.md`, S
 - 조사·기록은 `docs/` 안에. 기준일+출처 필수, 미확인은 미환이라고 표기한다.
 - 파일 작성 후 재읽기로 니들을 확인하고, 실행 수치를 보고에 남긴다.
 - **작업 종류별 통과 기준**: 엔진·코드 = 결정론 스모크·2회 md5·`BASELINE OK (4)`·reviewer 정적 검수 / 시각물 = 매 패스 첫 컷 PNG 경로·달라진 점 3줄 보고·레퍼런스 대조·사용자 시각 판정(승인 전 완료 표기 금지, 리뷰 문서에 "사용자 시각 승인 대기" 필수 칸; 같은 결과 2회 연속 반려 시 방향 전환을 사용자에게 1회 질문) / 조사 = 출처 URL·기준일·미확인 분리.
-- 하위에이전트는 저가 플래시로: 구현·조사 `opencode-go/deepseek-v4.1-flash`, 탐색·검증 `opencode-go/hy4-flash`. 판단·설계는 메인.
+- 모델 값은 전역 설정(`~/.config/opencode/opencode.jsonc`·`~/.config/opencode/agents/*.md`)이 정본이다. 이 문서는 모델 값을 적지 않는다(정본 지도 참조). 판단·설계는 메인.
 - 커밋·푸시는 사용자가 직접한다.
