@@ -1,32 +1,32 @@
 {
   "asset": "rena_clay.glb",
   "generator": "stage3/tools/blender/build_clay_rena.py",
-  "build_date": "2026-12-17",
+  "build_date": "2026-12-21",
   "blender_version": "5.3.0",
-  "purpose": "Rena clay bust 7th POC (v5 micro polish) for the teaser — round-7 v5 micro polish: 15 material slots (clay_freckle #E8C1B0 no normal map -> pbr_prims 8; 2 shared embedded normal maps), palette clay_skin #F7E1DB, clay_blush #EBC3BB, clay_brow_mouth #A76B53, clay_lips #F5C2BB, clay_hair_copper #DE9A6E, clay_hair_deep #B06E4B, clay_iris_rim #5C5742, clay_iris_hazel #9A9470, clay_pupil #2B211C, clay_sclera #F5EADF, remaining clay_coat_mint #9CBFAD, clay_knit_cream #F1E4CB, clay_pearl #FFF7E8, clay_button #C9B38F unchanged; 138 parts total (hair 87 + body/face/ears/nose/etc 51); head (deformed asymmetric parametric ellipsoid, HEAD_RX 0.195 HEAD_RY 0.270 HEAD_RZ 0.315 HEAD_RZ_BOT 0.68, softer chin z~0.654, lower taper 14%, cheek +0.020, chin bump 0.016, face width ~0.39, smooth deterministic front relief: eye-socket recess +0.0050, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared by mesh and surface functions); brighter open soft-lidded almond grey-hazel eyes at x +-0.082, EYE_Z 0.878 (sclera 0.0375x0.0100x0.0265, iris_rim 0.0215x0.0038x0.0210 offset y -0.0072, iris 0.0182x0.0032x0.0178 offset y -0.0086, pupil 0.0072x0.0020x0.0078 offset y -0.0104, eye_hi 0.0034x0.0012x0.0038, embedded 0.0012 into the face, 0 deg tilt; thin smooth clay_skin upper_lid_r/l ellipsoid 0.0390x0.0052x0.0118 local center (0,-0.00455,0.0180) covering only the top ~14-18% of the iris (brighter open almond); ~25% thinner raised smooth clay_skin lower_lid_r/l ellipsoid 0.0365x0.0036x0.0060 local center (0,-0.0055,-0.0158) covering iris bottom ~12-14% (smooth under-eye, no bag); soft arched upper_lash_r/l tube radius 0.0022->0.0014 radial 8 along the lid margin with outer lift 0.0018u^1.5); fuller natural arched brows brow_r/l tube radius 0.0058->0.0032 radial 10 samples 6 at EYE_Z+0.035+0.0070 sin(pi u)^1.1 arc+0.0025u, bx +-(0.034+0.104u), surface y -0.0015, clay_brow_mouth #A76B53; defined natural mid nose 5 parts (nose_bridge loft 14 rings z NOSE_Z+0.003=0.819..EYE_Z+0.020=0.898, half-width 0.0080->0.0220 t^0.9, forward protrusion 0.0030->0.0260 t^1.5, half-thickness 0.0050->0.0130 t^0.9, top sunk 0.006 into the glabella, 16 seg; nose tip ellipsoid 0.0290x0.0235x0.0200 center (0, nose_p.y-0.0200, NOSE_Z+0.0040) rot X -4 deg; nose_wing_r/l swept tube 0.0100->0.0078 radial 10 samples 5 points x 0.0135->0.0350->0.0090 y face-0.0100..0.0220 z offsets +0.0145..-0.0135; nose_columella 0.0115x0.0100x0.0065 at (0, nose_p.y-0.0205, NOSE_Z-0.0075)); brighter rose closed no-teeth smile (LIP_HALF +-0.0735, LIP_LOWER_HALF +-0.0715, MOUTH_HALF +-0.064, smile corners lifted +0.0128, lip_upper width_r 0.0070 thick_r 0.0094 cupid's bow 0.0014, lip_lower width_r 0.0104 thick_r 0.0119 fuller, clay_lips #F5C2BB, symmetric tapered corners 0.28/0.42; mouth_line clay_brow_mouth #A76B53 very thin tube radius 0.0004; no teeth/mouth interior parts); freckles single merged part (clay_freckle #E8C1B0, 60 flat ellipsoid spots, fixed deterministic scatter remapped x*0.85 and relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush +0.00012 normal, segments 7 rings 3, widely scattered nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters); ears 7 parts/side shifted inward -0.034 to match the narrower head (base at +-0.195, helix +-0.200..0.207, antihelix +-0.2010..0.2025, concha +-0.1980, tragus +-0.203, lobe +-0.198; EAR_Z 0.845) + small pearl studs pearl_r/l r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged 0.545..0.708); hair 87 parts, center part x=0 over warm copper-brown cap #B06E4B (1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004) + 17 calmer copper #DE9A6E 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 around the center part (width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only (crown-pole roots keep +0.0012 lift), taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22) + 16 copper 3-lobe long wave locks (phis 14..86/94..166, groove 0.24..0.30, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12) + 8 copper 2-lobe mid locks (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21, n=20, radial 10) + 5 deep inner locks (#B06E4B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10) + 4 copper face-side locks (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, horizontal waves +-0.013/+-0.011, wrap above/behind the ear at y >= +0.030 so the lobe/stud stay visible) + 8 copper chest-front wavy locks hair_front_00..07, 4 per side in 4 layers: inner face-frame to z 0.555 width 0.026 thick 0.018 n=26 radial 10 groove 0.28, neck-side to z 0.488 width 0.028 thick 0.019 n=24 radial 10 groove 0.27, long chest over cowl/coat to z 0.430 width 0.032 thick 0.021 n=28 radial 11 groove 0.26, outer shoulder to z 0.470 width 0.036 thick 0.023 n=26 radial 12 groove 0.30, S-wave 0.022..0.028 + y 0.012..0.016, long flat-pointed tapered ends end_w 0.27..0.31 / end_t 0.23..0.27 + 16 copper strand ribs (n=16, radius 0.0045..0.0052, radial 6; 12 crown ribs + 4 outer lock ribs) + 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed; 4 front strands + 4 outer lock ridges) + 4 copper flyaways (width_r 0.0078..0.0086, thick_r 0.0064..0.0070, n=17..21, radial 8) = 87; coat/cowl/sleeves/buttons unchanged; natural sleeve shoulders (NOT the final Jeongho/Rena character asset)",
+  "purpose": "Rena clay bust v9 rebuild for the teaser: 15 material slots (clay_freckle #E3B49C no normal map -> pbr_prims 8; 2 shared embedded normal maps), palette clay_skin #F5D9C8, clay_blush #EBC3BB, clay_brow_mouth #8A5138, clay_lips #D99A84, clay_hair_copper #D98A5F, clay_hair_deep #9E5C3B, clay_iris_rim #5C5742, clay_iris_hazel #8F8A68, clay_pupil #1D1712, clay_sclera #FFF9EE, remaining clay_coat_mint #9CBFAD, clay_knit_cream #F1E4CB, clay_pearl #FFF7E8, clay_button #9A7148 unchanged; 128 parts total (hair 83 + body/face/ears/nose/etc 45); head (deformed asymmetric parametric ellipsoid, HEAD_RX 0.195 HEAD_RY 0.270 HEAD_RZ 0.300 HEAD_RZ_BOT 0.78, softer chin z~0.634, lower taper 8%, cheek +0.020, chin bump 0.016, face width ~0.39, smooth deterministic front relief: eye-socket recess +0.0065, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared by mesh and surface functions); buried-bead concentric grey-hazel eyes at x +-0.082, EYE_Z 0.878 (sclera sphere r 0.048 local center (0,+0.026,0) front y -0.022 protruding 0.022; iris_rim ellipsoid 0.021x0.018x0.021 local center (0,-0.0055,0) front y -0.0235 = sclera front -0.0015; iris 0.0175x0.016x0.0175 local center (0,-0.0090,0) front y -0.0250 = rim front -0.0015; pupil 0.0145x0.011x0.0145 local center (0,-0.0155,0) front y -0.0265 = iris front -0.0015; eye_hi 0.0034x0.0012x0.0038 single pearl highlight on the iris sphere front at (-0.0052,+0.0052), y -0.02302; eye origin embedded 0.0012 into the face, 0 deg tilt; partial-sphere eyelid patches radius 0.0505 concentric with the sclera center (0,+0.026,0): upper_lid_r/l +Z polar cap 0..1.32 rad (20x8, front margin z +0.0125), lower_lid_r/l -Z polar cap 0..0.49 rad (20x8, front margin z -0.0446), clay_skin, no lash tube); pressed clay-strip brows brow_r/l: 17 overlapping flat ellipsoid spots per side along bx +-(0.034+0.104u), bz EYE_Z+0.052+0.0130 sin(pi u)^1.1 arc+0.0025u, tangent radius 0.0130->0.0105, face-normal thickness radius 0.0020, width radius 0.0078->0.0048, centers buried 0.0012 along the head normal, head normal/tangent oriented, 10x6, clay_brow_mouth #8A5138; single-loft nose 1 part (nose_bridge loft 18 rings z NOSE_Z-0.018=0.798..EYE_Z+0.020=0.898, half-width keys 0.027(under)->0.034(tip NOSE_Z)->0.020(bridge)->0.008(glabella), forward protrusion keys 0.010->0.030(tip)->0.003(glabella), half-thickness proportional 0.0050+0.45*(w-0.008), under-tip protrusion tapered closed over t 0..0.14, top sunk 0.006 into the glabella, 16 seg; no separate tip/wing/columella parts); closed no-teeth smile (LIP_HALF +-0.0440, LIP_LOWER_HALF +-0.0420, MOUTH_HALF +-0.0380, smile corners lifted +0.0100, lip_upper width_r 0.00595 thick_r 0.00799 cupid's bow 0.0014, lip_lower width_r 0.00884 thick_r 0.01012 fuller, clay_lips #D99A84, symmetric tapered corners 0.28/0.42; mouth_line clay_brow_mouth #8A5138 very thin tube radius 0.0004; no teeth/mouth interior parts); freckles single merged part (clay_freckle #E3B49C, 60 flat ellipsoid spots, fixed deterministic scatter remapped x*0.85 and relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush +0.00012 normal, segments 7 rings 3, widely scattered nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters); ears 7 parts/side shifted inward -0.034 to match the narrower head (base at +-0.195, helix +-0.200..0.207, antihelix +-0.2010..0.2025, concha +-0.1980, tragus +-0.203, lobe +-0.198; EAR_Z 0.845) + small pearl studs pearl_r/l r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged 0.545..0.708); hair 83 parts, center part x=0 over warm copper-brown cap #9E5C3B (1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004) + 17 calmer copper #D98A5F 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 around the center part (width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only (crown-pole roots keep +0.0012 lift), taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22) + 16 copper 3-lobe long wave locks (phis 14..86/94..166, groove 0.24..0.30 scaled 0.65x, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12) + 8 copper 2-lobe mid locks (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21 scaled 0.65x, n=20, radial 10) + 5 deep inner locks (#9E5C3B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10) + 4 copper face-side locks (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, horizontal waves +-0.013/+-0.011, wrap above/behind the ear at y >= +0.030 so the lobe/stud stay visible, z_end 0.440 buried behind the shoulder (+Y tail through the cowl)) + 8 copper chest-front wavy locks hair_front_00..07, 4 per side in 4 layers: inner face-frame to z 0.540 width 0.026 thick 0.018 n=26 radial 10 groove 0.28, neck-side to z 0.540 width 0.028 thick 0.019 n=24 radial 10 groove 0.27, long chest over cowl/coat to z 0.540 width 0.032 thick 0.021 n=28 radial 11 groove 0.26, outer shoulder to z 0.540 width 0.036 thick 0.023 n=26 radial 12 groove 0.30, all four ends raised into the cowl torus (z 0.535+-0.06 r 0.162) with y -0.040..-0.060 toward the neck so the tips bury behind the coat front, S-wave 0.022..0.028 + y 0.012..0.016, long flat-pointed tapered ends 0.7x end_w 0.189..0.217 / end_t 0.161..0.189 + 16 copper strand ribs (n=16, radius 0.0045..0.0052, radial 6; 12 crown ribs + 4 outer lock ribs) + 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed; 4 front strands + 4 outer lock ridges) = 83 (flyaways removed); lock groove depth softened globally to 0.65x in ellipse_lock_mesh; coat/cowl/sleeves/buttons unchanged; natural sleeve shoulders (NOT the final Jeongho/Rena character asset)",
   "origin": "procedural analytic geometry + deterministic generated normal maps; external data 0; no external file dependencies",
   "palette_hex": {
-    "clay_skin": "#F7E1DB",
+    "clay_skin": "#F5D9C8",
     "clay_blush": "#EBC3BB",
-    "clay_brow_mouth": "#A76B53",
-    "clay_lips": "#F5C2BB",
-    "clay_hair_copper": "#DE9A6E",
-    "clay_hair_deep": "#B06E4B",
+    "clay_brow_mouth": "#8A5138",
+    "clay_lips": "#D99A84",
+    "clay_hair_copper": "#D98A5F",
+    "clay_hair_deep": "#9E5C3B",
     "clay_coat_mint": "#9CBFAD",
     "clay_knit_cream": "#F1E4CB",
     "clay_pearl": "#FFF7E8",
-    "clay_button": "#C9B38F",
-    "clay_sclera": "#F5EADF",
+    "clay_button": "#9A7148",
+    "clay_sclera": "#FFF9EE",
     "clay_iris_rim": "#5C5742",
-    "clay_iris_hazel": "#9A9470",
-    "clay_pupil": "#2B211C",
-    "clay_freckle": "#E8C1B0"
+    "clay_iris_hazel": "#8F8A68",
+    "clay_pupil": "#1D1712",
+    "clay_freckle": "#E3B49C"
   },
   "palette_linear": {
     "clay_skin": [
-      0.930111,
-      0.752942,
-      0.708376
+      0.913099,
+      0.693872,
+      0.57758
     ],
     "clay_blush": [
       0.83077,
@@ -34,24 +34,24 @@
       0.496933
     ],
     "clay_brow_mouth": [
-      0.386429,
-      0.147027,
-      0.0865
+      0.254152,
+      0.082283,
+      0.039546
     ],
     "clay_lips": [
-      0.913099,
-      0.539479,
-      0.496933
+      0.693872,
+      0.323143,
+      0.23074
     ],
     "clay_hair_copper": [
-      0.730461,
-      0.323143,
-      0.155926
+      0.693872,
+      0.254152,
+      0.114435
     ],
     "clay_hair_deep": [
-      0.434154,
-      0.155926,
-      0.07036
+      0.341914,
+      0.107023,
+      0.043735
     ],
     "clay_coat_mint": [
       0.332452,
@@ -69,14 +69,14 @@
       0.806952
     ],
     "clay_button": [
-      0.584078,
-      0.450786,
-      0.274677
+      0.323143,
+      0.165132,
+      0.064803
     ],
     "clay_sclera": [
-      0.913099,
-      0.822786,
-      0.73791
+      1.0,
+      0.947307,
+      0.854993
     ],
     "clay_iris_rim": [
       0.107023,
@@ -84,19 +84,19 @@
       0.05448
     ],
     "clay_iris_hazel": [
-      0.323143,
-      0.296138,
-      0.162029
+      0.274677,
+      0.254152,
+      0.138432
     ],
     "clay_pupil": [
-      0.024158,
-      0.015209,
-      0.011612
+      0.012286,
+      0.008568,
+      0.006049
     ],
     "clay_freckle": [
-      0.806952,
-      0.533276,
-      0.434154
+      0.768151,
+      0.456411,
+      0.332452
     ]
   },
   "palette_roughness": {
@@ -235,7 +235,7 @@
     {
       "name": "head",
       "material": "clay_skin",
-      "shape": "deformed asymmetric parametric ellipsoid (narrow tall adult oval HEAD_RX 0.195/HEAD_RY 0.270/HEAD_RZ 0.315/HEAD_RZ_BOT 0.68, softer rounded jaw/chin, lower 14% taper, cheek +0.020, smooth front relief: eye-socket recess +0.0050, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020)",
+      "shape": "deformed asymmetric parametric ellipsoid (narrow tall adult oval HEAD_RX 0.195/HEAD_RY 0.270/HEAD_RZ 0.300/HEAD_RZ_BOT 0.78, softer rounded jaw/chin, lower 8% taper, cheek +0.020, smooth front relief: eye-socket recess +0.0065, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020)",
       "source_vertices": 1190,
       "source_triangles": 2376
     },
@@ -340,804 +340,734 @@
     {
       "name": "nose_bridge",
       "material": "clay_skin",
-      "shape": "loft (defined natural nose bridge melted into the glabella, 14 z rings z NOSE_Z+0.003..EYE_Z+0.020=0.819..0.898, half-width 0.0080->0.0220 t^0.9, forward protrusion 0.0030->0.0260 t^1.5, half-thickness 0.0050->0.0130 t^0.9, top sunk 0.006 into the glabella between the brows, 16-seg ellipse, back buried in face, end caps)",
-      "source_vertices": 226,
-      "source_triangles": 448
-    },
-    {
-      "name": "nose",
-      "material": "clay_skin",
-      "shape": "ellipsoid (defined rounded mid-size nose tip, scale 0.0290x0.0235x0.0200, center (0, nose_p.y-0.0200, NOSE_Z+0.0040), rot X -4 deg)",
-      "source_vertices": 222,
-      "source_triangles": 440
-    },
-    {
-      "name": "nose_wing_r",
-      "material": "clay_skin",
-      "shape": "swept tube (slimmer alar wing merged into the tip and face with both ends buried, radius 0.0100->0.0078, radial 10, samples 5, 5 pts x 0.0135->0.0350->0.0090, y follows face surface minus 0.0100..0.0220, z offsets +0.0145..-0.0135 from NOSE_Z)",
-      "source_vertices": 212,
-      "source_triangles": 420
-    },
-    {
-      "name": "nose_wing_l",
-      "material": "clay_skin",
-      "shape": "swept tube (slimmer alar wing merged into the tip and face with both ends buried, radius 0.0100->0.0078, radial 10, samples 5, 5 pts x 0.0135->0.0350->0.0090, y follows face surface minus 0.0100..0.0220, z offsets +0.0145..-0.0135 from NOSE_Z)",
-      "source_vertices": 212,
-      "source_triangles": 420
-    },
-    {
-      "name": "nose_columella",
-      "material": "clay_skin",
-      "shape": "ellipsoid (soft columella under-plane, scale 0.0115x0.0100x0.0065, center (0, nose_p.y-0.0205, NOSE_Z-0.0075))",
-      "source_vertices": 86,
-      "source_triangles": 168
+      "shape": "single loft (v9 nose: one continuous clay piece from the glabella to under the tip, 18 z rings z NOSE_Z-0.018..EYE_Z+0.020=0.798..0.898, half-width keys 0.027(under)->0.034(tip NOSE_Z)->0.020(bridge)->0.008(glabella), forward protrusion keys 0.010(under)->0.030(tip)->0.003(glabella), half-thickness proportional 0.0050+0.45*(w-0.008), under-tip protrusion tapered closed over t 0..0.14, top sunk 0.006 into the glabella, 16-seg ellipse, back buried in face, end caps)",
+      "source_vertices": 290,
+      "source_triangles": 576
     },
     {
       "name": "sclera_r",
       "material": "clay_sclera",
-      "shape": "ellipsoid (open almond clay sclera, face-normal aligned, embedded 0.0012 into the face)",
-      "source_vertices": 182,
-      "source_triangles": 360
+      "shape": "sphere (buried bead clay sclera r 0.048, local center (0,+0.026,0) -> front y -0.022 (protrudes 0.022), face-normal aligned, eye origin embedded 0.0012 into the face)",
+      "source_vertices": 222,
+      "source_triangles": 440
     },
     {
       "name": "iris_rim_r",
       "material": "clay_iris_rim",
-      "shape": "ellipsoid (muted olive-grey iris rim #5C5742, offset y -0.0072)",
-      "source_vertices": 114,
-      "source_triangles": 224
+      "shape": "ellipsoid (muted olive-grey iris rim #5C5742, radii 0.021x0.018x0.021, local center (0,-0.0055,0) -> front y -0.0235, 0.0015 ahead of sclera front)",
+      "source_vertices": 146,
+      "source_triangles": 288
     },
     {
       "name": "iris_r",
       "material": "clay_iris_hazel",
-      "shape": "ellipsoid (brighter grey-hazel iris #9A9470, offset y -0.0086)",
-      "source_vertices": 114,
-      "source_triangles": 224
+      "shape": "ellipsoid (grey-hazel iris #8F8A68, radii 0.0175x0.016x0.0175, local center (0,-0.0090,0) -> front y -0.0250, 0.0015 ahead of rim front)",
+      "source_vertices": 146,
+      "source_triangles": 288
     },
     {
       "name": "pupil_r",
       "material": "clay_pupil",
-      "shape": "ellipsoid (warm dark brown pupil, offset y -0.0104)",
-      "source_vertices": 74,
-      "source_triangles": 144
+      "shape": "ellipsoid (warm dark brown pupil, radii 0.0145x0.011x0.0145, local center (0,-0.0155,0) -> front y -0.0265, 0.0015 ahead of iris front)",
+      "source_vertices": 146,
+      "source_triangles": 288
     },
     {
       "name": "eye_hi_r",
       "material": "clay_pearl",
-      "shape": "ellipsoid (small lively pearl eye highlight, upper-left spot, 0.0034x0.0012x0.0038)",
+      "shape": "ellipsoid (single lively pearl eye highlight on the iris sphere front, upper-left spot (-0.0052,+0.0052), y -0.02302 = iris surface -0.02352 + 0.0005, 0.0034x0.0012x0.0038)",
       "source_vertices": 62,
       "source_triangles": 120
     },
     {
       "name": "upper_lid_r",
       "material": "clay_skin",
-      "shape": "ellipsoid (thin smooth clay_skin upper eyelid cover, scale 0.0390x0.0052x0.0118, local center (0,-0.00455,0.0180), covers iris top ~14-18% (brighter open almond), low protrusion)",
-      "source_vertices": 182,
-      "source_triangles": 360
+      "shape": "partial sphere cap (clay_skin upper eyelid patch, radius 0.0505 around sclera center (0,+0.026,0), +Z polar cap 0..1.32 rad, 20x8, front margin z +0.0125)",
+      "source_vertices": 161,
+      "source_triangles": 300
     },
     {
       "name": "lower_lid_r",
       "material": "clay_skin",
-      "shape": "ellipsoid (thin smooth clay_skin lower eyelid, scale 0.0365x0.0036x0.0060, local center (0,-0.0055,-0.0158), ~25% thinner and slightly raised, covers iris bottom ~12-14%, hugs the sclera smoothly without a baggy ridge)",
-      "source_vertices": 182,
-      "source_triangles": 360
-    },
-    {
-      "name": "upper_lash_r",
-      "material": "clay_brow_mouth",
-      "shape": "swept tube (soft arched upper lid lash line following the raised lid margin, short outer arch lifted into a soft smile, radius 0.0022->0.0014, 11 points, no full eye rim)",
-      "source_vertices": 330,
-      "source_triangles": 656
+      "shape": "partial sphere cap (clay_skin lower eyelid patch, radius 0.0505 around sclera center (0,+0.026,0), -Z polar cap 0..0.49 rad, 20x8, front margin z -0.0446)",
+      "source_vertices": 161,
+      "source_triangles": 300
     },
     {
       "name": "sclera_l",
       "material": "clay_sclera",
-      "shape": "ellipsoid (open almond clay sclera, face-normal aligned, embedded 0.0012 into the face)",
-      "source_vertices": 182,
-      "source_triangles": 360
+      "shape": "sphere (buried bead clay sclera r 0.048, local center (0,+0.026,0) -> front y -0.022 (protrudes 0.022), face-normal aligned, eye origin embedded 0.0012 into the face)",
+      "source_vertices": 222,
+      "source_triangles": 440
     },
     {
       "name": "iris_rim_l",
       "material": "clay_iris_rim",
-      "shape": "ellipsoid (muted olive-grey iris rim #5C5742, offset y -0.0072)",
-      "source_vertices": 114,
-      "source_triangles": 224
+      "shape": "ellipsoid (muted olive-grey iris rim #5C5742, radii 0.021x0.018x0.021, local center (0,-0.0055,0) -> front y -0.0235, 0.0015 ahead of sclera front)",
+      "source_vertices": 146,
+      "source_triangles": 288
     },
     {
       "name": "iris_l",
       "material": "clay_iris_hazel",
-      "shape": "ellipsoid (brighter grey-hazel iris #9A9470, offset y -0.0086)",
-      "source_vertices": 114,
-      "source_triangles": 224
+      "shape": "ellipsoid (grey-hazel iris #8F8A68, radii 0.0175x0.016x0.0175, local center (0,-0.0090,0) -> front y -0.0250, 0.0015 ahead of rim front)",
+      "source_vertices": 146,
+      "source_triangles": 288
     },
     {
       "name": "pupil_l",
       "material": "clay_pupil",
-      "shape": "ellipsoid (warm dark brown pupil, offset y -0.0104)",
-      "source_vertices": 74,
-      "source_triangles": 144
+      "shape": "ellipsoid (warm dark brown pupil, radii 0.0145x0.011x0.0145, local center (0,-0.0155,0) -> front y -0.0265, 0.0015 ahead of iris front)",
+      "source_vertices": 146,
+      "source_triangles": 288
     },
     {
       "name": "eye_hi_l",
       "material": "clay_pearl",
-      "shape": "ellipsoid (small lively pearl eye highlight, upper-left spot, 0.0034x0.0012x0.0038)",
+      "shape": "ellipsoid (single lively pearl eye highlight on the iris sphere front, upper-left spot (-0.0052,+0.0052), y -0.02302 = iris surface -0.02352 + 0.0005, 0.0034x0.0012x0.0038)",
       "source_vertices": 62,
       "source_triangles": 120
     },
     {
       "name": "upper_lid_l",
       "material": "clay_skin",
-      "shape": "ellipsoid (thin smooth clay_skin upper eyelid cover, scale 0.0390x0.0052x0.0118, local center (0,-0.00455,0.0180), covers iris top ~14-18% (brighter open almond), low protrusion)",
-      "source_vertices": 182,
-      "source_triangles": 360
+      "shape": "partial sphere cap (clay_skin upper eyelid patch, radius 0.0505 around sclera center (0,+0.026,0), +Z polar cap 0..1.32 rad, 20x8, front margin z +0.0125)",
+      "source_vertices": 161,
+      "source_triangles": 300
     },
     {
       "name": "lower_lid_l",
       "material": "clay_skin",
-      "shape": "ellipsoid (thin smooth clay_skin lower eyelid, scale 0.0365x0.0036x0.0060, local center (0,-0.0055,-0.0158), ~25% thinner and slightly raised, covers iris bottom ~12-14%, hugs the sclera smoothly without a baggy ridge)",
-      "source_vertices": 182,
-      "source_triangles": 360
-    },
-    {
-      "name": "upper_lash_l",
-      "material": "clay_brow_mouth",
-      "shape": "swept tube (soft arched upper lid lash line following the raised lid margin, short outer arch lifted into a soft smile, radius 0.0022->0.0014, 11 points, no full eye rim)",
-      "source_vertices": 330,
-      "source_triangles": 656
+      "shape": "partial sphere cap (clay_skin lower eyelid patch, radius 0.0505 around sclera center (0,+0.026,0), -Z polar cap 0..0.49 rad, 20x8, front margin z -0.0446)",
+      "source_vertices": 161,
+      "source_triangles": 300
     },
     {
       "name": "brow_r",
       "material": "clay_brow_mouth",
-      "shape": "swept tube (fuller natural arched brow, bx +-(0.034+0.104u), bz EYE_Z+0.035+0.0070 sin(pi u)^1.1 arc +0.0025u, surface y -0.0015, radius 0.0058 inner -> 0.0032 outer, radial 10, samples 6, 9 points, clay_brow_mouth #A76B53)",
-      "source_vertices": 492,
-      "source_triangles": 980
+      "shape": "merged flat ellipsoid brow strip (pressed clay band, 17 overlapping spots along bx +-(0.034+0.104u), bz EYE_Z+0.052+0.0130 sin(pi u)^1.1 +0.0025u, tangent radius 0.0130->0.0105, face-normal thickness radius 0.0020, width radius 0.0078->0.0048, centers buried 0.0012 along the normal, head normal/tangent oriented, 10x6, clay_brow_mouth #8A5138)",
+      "source_vertices": 884,
+      "source_triangles": 1700
     },
     {
       "name": "brow_l",
       "material": "clay_brow_mouth",
-      "shape": "swept tube (fuller natural arched brow, bx +-(0.034+0.104u), bz EYE_Z+0.035+0.0070 sin(pi u)^1.1 arc +0.0025u, surface y -0.0015, radius 0.0058 inner -> 0.0032 outer, radial 10, samples 6, 9 points, clay_brow_mouth #A76B53)",
-      "source_vertices": 492,
-      "source_triangles": 980
+      "shape": "merged flat ellipsoid brow strip (pressed clay band, 17 overlapping spots along bx +-(0.034+0.104u), bz EYE_Z+0.052+0.0130 sin(pi u)^1.1 +0.0025u, tangent radius 0.0130->0.0105, face-normal thickness radius 0.0020, width radius 0.0078->0.0048, centers buried 0.0012 along the normal, head normal/tangent oriented, 10x6, clay_brow_mouth #8A5138)",
+      "source_vertices": 884,
+      "source_triangles": 1700
     },
     {
       "name": "lip_upper",
       "material": "clay_lips",
-      "shape": "symmetric flattened lock (closed soft cupid's-bow upper lip, clay_lips #F5C2BB, half-width +-0.0735, width_r 0.0070, thick_r 0.0094, corners taper 0.28/0.42, bow 0.0014, center seam lifted +0.0128 at corners)",
+      "shape": "symmetric flattened lock (closed soft cupid's-bow upper lip, clay_lips #D99A84, half-width +-0.0440, width_r 0.00595, thick_r 0.00799, corners taper 0.28/0.42, bow 0.0014, center seam lifted +0.0100 at corners)",
       "source_vertices": 240,
       "source_triangles": 476
     },
     {
       "name": "lip_lower",
       "material": "clay_lips",
-      "shape": "symmetric flattened lock (closed fuller lower lip, clay_lips #F5C2BB, half-width +-0.0715, width_r 0.0104, thick_r 0.0119, corners taper 0.28/0.42, meets the upper lip at the mouth line, corners lifted +0.0128)",
+      "shape": "symmetric flattened lock (closed fuller lower lip, clay_lips #D99A84, half-width +-0.0420, width_r 0.00884, thick_r 0.01012, corners taper 0.28/0.42, meets the upper lip at the mouth line, corners lifted +0.0100)",
       "source_vertices": 240,
       "source_triangles": 476
     },
     {
       "name": "mouth_line",
       "material": "clay_brow_mouth",
-      "shape": "swept tube (very thin soft clay_brow_mouth #A76B53 closed-smile line between the lips, half-width +-0.064, corners lifted +0.0128, radius 0.0004, 11 points)",
+      "shape": "swept tube (very thin soft clay_brow_mouth #8A5138 closed-smile line between the lips, half-width +-0.0380, corners lifted +0.0100, radius 0.0004, 11 points)",
       "source_vertices": 248,
       "source_triangles": 492
     },
     {
       "name": "freckles",
       "material": "clay_freckle",
-      "shape": "merged flat ellipsoid freckle spots (60 spots, clay_freckle #E8C1B0, fixed v4 scatter x*0.85 / relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush center +0.00012 normal, segments 7 rings 3, scattered on nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters)",
+      "shape": "merged flat ellipsoid freckle spots (60 spots, clay_freckle #E3B49C, fixed v4 scatter x*0.85 / relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush center +0.00012 normal, segments 7 rings 3, scattered on nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters)",
       "source_vertices": 960,
       "source_triangles": 1680
     },
     {
       "name": "hair_cap",
       "material": "clay_hair_deep",
-      "shape": "warm copper-brown deep under-scalp cap (clay_hair_deep #B06E4B, 1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove depth -0.0030 width 0.010 from forehead hairline over crown, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004 inside head)",
+      "shape": "warm copper-brown deep under-scalp cap (clay_hair_deep #9E5C3B, 1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove depth -0.0030 width 0.010 from forehead hairline over crown, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004 inside head)",
       "source_vertices": 4321,
       "source_triangles": 8520
     },
     {
       "name": "hair_crown_r01",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.060, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0042, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.060, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0042, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_r02",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_r03",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_r04",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0045, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0045, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_r05",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.018, lobes 3 groove 0.18, root lift 0.0012, peak 0.0036, end lift 0.0012, root factor 0.46, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.018, lobes 3 groove 0.18, root lift 0.0012, peak 0.0036, end lift 0.0012, root factor 0.46, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_l01",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.060, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0042, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.060, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0042, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_l02",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_l03",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_l04",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0045, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0045, end lift 0.0012, root factor 0.42, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_l05",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.018, lobes 3 groove 0.18, root lift 0.0012, peak 0.0036, end lift 0.0012, root factor 0.46, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.018, lobes 3 groove 0.18, root lift 0.0012, peak 0.0036, end lift 0.0012, root factor 0.46, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_c01",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.076, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0040, end lift 0.0012, root factor 0.46, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.076, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0040, end lift 0.0012, root factor 0.46, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_r06",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.058, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0030, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.058, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0030, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_l06",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.058, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0030, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.058, thick_r 0.015, lobes 3 groove 0.18, root lift 0.0012, peak 0.0030, end lift 0.0012, root factor 0.44, root tuck-embed 0.008 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_b01",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_b02",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.062, thick_r 0.016, lobes 3 groove 0.18, root lift 0.0012, peak 0.0046, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_b03",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_crown_b04",
       "material": "clay_hair_copper",
-      "shape": "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
+      "shape": "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path 22 samples, center part root buried inside hairline, width_r 0.064, thick_r 0.017, lobes 3 groove 0.18, root lift 0.0012, peak 0.0048, end lift 0.0012, root factor 0.44, root tuck-embed 0.000 (hairline roots only, pole roots lifted), taper t=0.60..0.90 to width 0.46 / thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020, radial 14)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_long_00",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 14.0 deg, z_top 1.08, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 1.8, radial S-wave 0.014 cycles2 1.5, swirl +10 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 14.0 deg, z_top 1.08, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 1.8, radial S-wave 0.014 cycles2 1.5, swirl +10 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_01",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 24.0 deg, z_top 1.06, z_end 0.47, layer -0.006, width_r 0.044, thick_r 0.028, lobes 3 groove 0.26, tangent amp 0.034 cycles 2.1, radial S-wave 0.016 cycles2 1.2, swirl -12 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 24.0 deg, z_top 1.06, z_end 0.47, layer -0.006, width_r 0.044, thick_r 0.028, lobes 3 groove 0.26, tangent amp 0.034 cycles 2.1, radial S-wave 0.016 cycles2 1.2, swirl -12 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_02",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 34.0 deg, z_top 1.09, z_end 0.50, layer +0.006, width_r 0.037, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.6, radial S-wave 0.012 cycles2 1.8, swirl +14 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 34.0 deg, z_top 1.09, z_end 0.50, layer +0.006, width_r 0.037, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.6, radial S-wave 0.012 cycles2 1.8, swirl +14 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_03",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 44.0 deg, z_top 1.05, z_end 0.53, layer -0.006, width_r 0.043, thick_r 0.027, lobes 3 groove 0.24, tangent amp 0.036 cycles 2.0, radial S-wave 0.018 cycles2 1.4, swirl -10 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 44.0 deg, z_top 1.05, z_end 0.53, layer -0.006, width_r 0.043, thick_r 0.027, lobes 3 groove 0.24, tangent amp 0.036 cycles 2.0, radial S-wave 0.018 cycles2 1.4, swirl -10 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_04",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 54.0 deg, z_top 1.10, z_end 0.48, layer +0.006, width_r 0.039, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 2.2, radial S-wave 0.014 cycles2 1.6, swirl +12 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 54.0 deg, z_top 1.10, z_end 0.48, layer +0.006, width_r 0.039, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 2.2, radial S-wave 0.014 cycles2 1.6, swirl +12 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_05",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 64.0 deg, z_top 1.07, z_end 0.46, layer -0.006, width_r 0.042, thick_r 0.026, lobes 3 groove 0.26, tangent amp 0.034 cycles 1.7, radial S-wave 0.012 cycles2 1.3, swirl -13 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 64.0 deg, z_top 1.07, z_end 0.46, layer -0.006, width_r 0.042, thick_r 0.026, lobes 3 groove 0.26, tangent amp 0.034 cycles 1.7, radial S-wave 0.012 cycles2 1.3, swirl -13 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_06",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 74.0 deg, z_top 1.06, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.032 cycles 1.9, radial S-wave 0.016 cycles2 1.7, swirl +9 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 74.0 deg, z_top 1.06, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.032 cycles 1.9, radial S-wave 0.016 cycles2 1.7, swirl +9 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_07",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 86.0 deg, z_top 1.08, z_end 0.45, layer -0.006, width_r 0.036, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.8, radial S-wave 0.014 cycles2 1.4, swirl -8 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 86.0 deg, z_top 1.08, z_end 0.45, layer -0.006, width_r 0.036, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.8, radial S-wave 0.014 cycles2 1.4, swirl -8 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_08",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 94.0 deg, z_top 1.08, z_end 0.45, layer -0.006, width_r 0.036, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.8, radial S-wave 0.014 cycles2 1.4, swirl +8 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 94.0 deg, z_top 1.08, z_end 0.45, layer -0.006, width_r 0.036, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.8, radial S-wave 0.014 cycles2 1.4, swirl +8 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_09",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 106.0 deg, z_top 1.06, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.032 cycles 1.9, radial S-wave 0.016 cycles2 1.7, swirl -9 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 106.0 deg, z_top 1.06, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.032 cycles 1.9, radial S-wave 0.016 cycles2 1.7, swirl -9 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_10",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 116.0 deg, z_top 1.07, z_end 0.46, layer -0.006, width_r 0.042, thick_r 0.026, lobes 3 groove 0.26, tangent amp 0.034 cycles 1.7, radial S-wave 0.012 cycles2 1.3, swirl +13 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 116.0 deg, z_top 1.07, z_end 0.46, layer -0.006, width_r 0.042, thick_r 0.026, lobes 3 groove 0.26, tangent amp 0.034 cycles 1.7, radial S-wave 0.012 cycles2 1.3, swirl +13 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_11",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 126.0 deg, z_top 1.10, z_end 0.48, layer +0.006, width_r 0.039, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 2.2, radial S-wave 0.014 cycles2 1.6, swirl -12 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 126.0 deg, z_top 1.10, z_end 0.48, layer +0.006, width_r 0.039, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 2.2, radial S-wave 0.014 cycles2 1.6, swirl -12 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_12",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 136.0 deg, z_top 1.05, z_end 0.53, layer -0.006, width_r 0.043, thick_r 0.027, lobes 3 groove 0.24, tangent amp 0.036 cycles 2.0, radial S-wave 0.018 cycles2 1.4, swirl +10 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 136.0 deg, z_top 1.05, z_end 0.53, layer -0.006, width_r 0.043, thick_r 0.027, lobes 3 groove 0.24, tangent amp 0.036 cycles 2.0, radial S-wave 0.018 cycles2 1.4, swirl +10 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_13",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 146.0 deg, z_top 1.09, z_end 0.50, layer +0.006, width_r 0.037, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.6, radial S-wave 0.012 cycles2 1.8, swirl -14 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 146.0 deg, z_top 1.09, z_end 0.50, layer +0.006, width_r 0.037, thick_r 0.024, lobes 3 groove 0.30, tangent amp 0.028 cycles 1.6, radial S-wave 0.012 cycles2 1.8, swirl -14 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_14",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 156.0 deg, z_top 1.06, z_end 0.47, layer -0.006, width_r 0.044, thick_r 0.028, lobes 3 groove 0.26, tangent amp 0.034 cycles 2.1, radial S-wave 0.016 cycles2 1.2, swirl +12 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 156.0 deg, z_top 1.06, z_end 0.47, layer -0.006, width_r 0.044, thick_r 0.028, lobes 3 groove 0.26, tangent amp 0.034 cycles 2.1, radial S-wave 0.016 cycles2 1.2, swirl +12 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_long_15",
       "material": "clay_hair_copper",
-      "shape": "3-lobe long wave lock (outer layer, copper #DE9A6E, phi 166.0 deg, z_top 1.08, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 1.8, radial S-wave 0.014 cycles2 1.5, swirl -10 deg, n=28, radial=12)",
+      "shape": "3-lobe long wave lock (outer layer, copper #D98A5F, phi 166.0 deg, z_top 1.08, z_end 0.44, layer +0.006, width_r 0.040, thick_r 0.025, lobes 3 groove 0.28, tangent amp 0.030 cycles 1.8, radial S-wave 0.014 cycles2 1.5, swirl -10 deg, n=28, radial=12)",
       "source_vertices": 338,
       "source_triangles": 672
     },
     {
       "name": "hair_mid_00",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 19.0 deg, z_top 1.02, z_end 0.54, radial_off +0.015, width_r 0.028, thick_r 0.020, lobes 2 groove 0.21, amp 0.020 cycles 1.6, radial 0.012, swirl +10 deg, end_curl 0.012, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 19.0 deg, z_top 1.02, z_end 0.54, radial_off +0.015, width_r 0.028, thick_r 0.020, lobes 2 groove 0.21, amp 0.020 cycles 1.6, radial 0.012, swirl +10 deg, end_curl 0.012, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_mid_01",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 39.0 deg, z_top 1.06, z_end 0.62, radial_off +0.016, width_r 0.030, thick_r 0.022, lobes 2 groove 0.21, amp 0.024 cycles 1.8, radial 0.014, swirl -11 deg, end_curl 0.010, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 39.0 deg, z_top 1.06, z_end 0.62, radial_off +0.016, width_r 0.030, thick_r 0.022, lobes 2 groove 0.21, amp 0.024 cycles 1.8, radial 0.014, swirl -11 deg, end_curl 0.010, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_mid_02",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 59.0 deg, z_top 1.00, z_end 0.56, radial_off +0.012, width_r 0.026, thick_r 0.018, lobes 2 groove 0.21, amp 0.018 cycles 1.5, radial 0.010, swirl +12 deg, end_curl 0.014, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 59.0 deg, z_top 1.00, z_end 0.56, radial_off +0.012, width_r 0.026, thick_r 0.018, lobes 2 groove 0.21, amp 0.018 cycles 1.5, radial 0.010, swirl +12 deg, end_curl 0.014, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_mid_03",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 80.0 deg, z_top 0.98, z_end 0.52, radial_off +0.014, width_r 0.032, thick_r 0.024, lobes 2 groove 0.21, amp 0.022 cycles 1.7, radial 0.013, swirl -9 deg, end_curl 0.011, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 80.0 deg, z_top 0.98, z_end 0.52, radial_off +0.014, width_r 0.032, thick_r 0.024, lobes 2 groove 0.21, amp 0.022 cycles 1.7, radial 0.013, swirl -9 deg, end_curl 0.011, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_mid_04",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 100.0 deg, z_top 0.98, z_end 0.52, radial_off +0.014, width_r 0.032, thick_r 0.024, lobes 2 groove 0.21, amp 0.022 cycles 1.7, radial 0.013, swirl +9 deg, end_curl 0.011, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 100.0 deg, z_top 0.98, z_end 0.52, radial_off +0.014, width_r 0.032, thick_r 0.024, lobes 2 groove 0.21, amp 0.022 cycles 1.7, radial 0.013, swirl +9 deg, end_curl 0.011, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_mid_05",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 121.0 deg, z_top 1.00, z_end 0.56, radial_off +0.012, width_r 0.026, thick_r 0.018, lobes 2 groove 0.21, amp 0.018 cycles 1.5, radial 0.010, swirl -12 deg, end_curl 0.014, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 121.0 deg, z_top 1.00, z_end 0.56, radial_off +0.012, width_r 0.026, thick_r 0.018, lobes 2 groove 0.21, amp 0.018 cycles 1.5, radial 0.010, swirl -12 deg, end_curl 0.014, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_mid_06",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 141.0 deg, z_top 1.06, z_end 0.62, radial_off +0.016, width_r 0.030, thick_r 0.022, lobes 2 groove 0.21, amp 0.024 cycles 1.8, radial 0.014, swirl +11 deg, end_curl 0.010, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 141.0 deg, z_top 1.06, z_end 0.62, radial_off +0.016, width_r 0.030, thick_r 0.022, lobes 2 groove 0.21, amp 0.024 cycles 1.8, radial 0.014, swirl +11 deg, end_curl 0.010, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_mid_07",
       "material": "clay_hair_copper",
-      "shape": "2-lobe mid layer lock (copper #DE9A6E, phi 161.0 deg, z_top 1.02, z_end 0.54, radial_off +0.015, width_r 0.028, thick_r 0.020, lobes 2 groove 0.21, amp 0.020 cycles 1.6, radial 0.012, swirl -10 deg, end_curl 0.012, n=20, radial=10)",
+      "shape": "2-lobe mid layer lock (copper #D98A5F, phi 161.0 deg, z_top 1.02, z_end 0.54, radial_off +0.015, width_r 0.028, thick_r 0.020, lobes 2 groove 0.21, amp 0.020 cycles 1.6, radial 0.012, swirl -10 deg, end_curl 0.012, n=20, radial=10)",
       "source_vertices": 202,
       "source_triangles": 400
     },
     {
       "name": "hair_inner_01",
       "material": "clay_hair_deep",
-      "shape": "deep inner wave lock (clay_hair_deep #B06E4B, phi 36 deg, radius -0.03, z_top 1.04, z_end 0.44, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl +8 deg, n=28, radial=10)",
+      "shape": "deep inner wave lock (clay_hair_deep #9E5C3B, phi 36 deg, radius -0.03, z_top 1.04, z_end 0.44, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl +8 deg, n=28, radial=10)",
       "source_vertices": 282,
       "source_triangles": 560
     },
     {
       "name": "hair_inner_02",
       "material": "clay_hair_deep",
-      "shape": "deep inner wave lock (clay_hair_deep #B06E4B, phi 63 deg, radius -0.03, z_top 1.04, z_end 0.47, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl -9 deg, n=28, radial=10)",
+      "shape": "deep inner wave lock (clay_hair_deep #9E5C3B, phi 63 deg, radius -0.03, z_top 1.04, z_end 0.47, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl -9 deg, n=28, radial=10)",
       "source_vertices": 282,
       "source_triangles": 560
     },
     {
       "name": "hair_inner_03",
       "material": "clay_hair_deep",
-      "shape": "deep inner wave lock (clay_hair_deep #B06E4B, phi 90 deg, radius -0.03, z_top 1.04, z_end 0.45, width_r 0.050, thick_r 0.029, amp 0.000, cycles 1.5, radial 0.010, swirl +0 deg, n=28, radial=10)",
+      "shape": "deep inner wave lock (clay_hair_deep #9E5C3B, phi 90 deg, radius -0.03, z_top 1.04, z_end 0.45, width_r 0.050, thick_r 0.029, amp 0.000, cycles 1.5, radial 0.010, swirl +0 deg, n=28, radial=10)",
       "source_vertices": 282,
       "source_triangles": 560
     },
     {
       "name": "hair_inner_04",
       "material": "clay_hair_deep",
-      "shape": "deep inner wave lock (clay_hair_deep #B06E4B, phi 117 deg, radius -0.03, z_top 1.04, z_end 0.47, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl +9 deg, n=28, radial=10)",
+      "shape": "deep inner wave lock (clay_hair_deep #9E5C3B, phi 117 deg, radius -0.03, z_top 1.04, z_end 0.47, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl +9 deg, n=28, radial=10)",
       "source_vertices": 282,
       "source_triangles": 560
     },
     {
       "name": "hair_inner_05",
       "material": "clay_hair_deep",
-      "shape": "deep inner wave lock (clay_hair_deep #B06E4B, phi 144 deg, radius -0.03, z_top 1.04, z_end 0.44, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl -8 deg, n=28, radial=10)",
+      "shape": "deep inner wave lock (clay_hair_deep #9E5C3B, phi 144 deg, radius -0.03, z_top 1.04, z_end 0.44, width_r 0.050, thick_r 0.029, amp 0.014, cycles 1.5, radial 0.010, swirl -8 deg, n=28, radial=10)",
       "source_vertices": 282,
       "source_triangles": 560
     },
     {
       "name": "hair_side_r01",
       "material": "clay_hair_copper",
-      "shape": "symmetric face-side layer lock 01 (copper #DE9A6E inner/longer layer, x scaled to the narrower head 0.155..0.232, forward-shifted upper temple path y -0.020..-0.026 -> behind ear, root inside cap z 1.032 -> z_end 0.528, width_r 0.044, thick_r 0.026, +-0.013 1.25-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.227..0.232 y +0.036..+0.054 so the lobe/stud stay visible, Catmull-Rom)",
-      "source_vertices": 662,
-      "source_triangles": 1320
+      "shape": "symmetric face-side layer lock 01 (copper #D98A5F inner/longer layer, x scaled to the narrower head 0.155..0.232, forward-shifted upper temple path y -0.020..-0.026 -> behind ear, root inside cap z 1.032 -> z_end 0.440 buried behind the shoulder (+Y tail through cowl y +0.070 at z 0.540), width_r 0.044, thick_r 0.026, +-0.013 1.25-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.227..0.232 y +0.036..+0.054 so the lobe/stud stay visible, Catmull-Rom)",
+      "source_vertices": 734,
+      "source_triangles": 1464
     },
     {
       "name": "hair_side_r02",
       "material": "clay_hair_copper",
-      "shape": "symmetric face-side layer lock 02 (copper #DE9A6E outer/shorter layer, x 0.148..0.243, forward-shifted upper temple path y -0.024..-0.030 -> behind ear, root inside cap z 1.046 -> z_end 0.548, width_r 0.048, thick_r 0.028, +-0.011 1.05-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.234..0.243 y +0.030..+0.052 so the lobe/stud stay visible, Catmull-Rom)",
+      "shape": "symmetric face-side layer lock 02 (copper #D98A5F outer/shorter layer, x 0.148..0.243, forward-shifted upper temple path y -0.024..-0.030 -> behind ear, root inside cap z 1.046 -> z_end 0.440 buried behind the shoulder (+Y tail through cowl y +0.060 at z 0.560), width_r 0.048, thick_r 0.028, +-0.011 1.05-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.234..0.243 y +0.030..+0.052 so the lobe/stud stay visible, Catmull-Rom)",
       "source_vertices": 734,
       "source_triangles": 1464
     },
     {
       "name": "hair_side_l01",
       "material": "clay_hair_copper",
-      "shape": "symmetric face-side layer lock 01 (copper #DE9A6E inner/longer layer, x scaled to the narrower head 0.155..0.232, forward-shifted upper temple path y -0.020..-0.026 -> behind ear, root inside cap z 1.032 -> z_end 0.528, width_r 0.044, thick_r 0.026, +-0.013 1.25-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.227..0.232 y +0.036..+0.054 so the lobe/stud stay visible, Catmull-Rom)",
-      "source_vertices": 662,
-      "source_triangles": 1320
+      "shape": "symmetric face-side layer lock 01 (copper #D98A5F inner/longer layer, x scaled to the narrower head 0.155..0.232, forward-shifted upper temple path y -0.020..-0.026 -> behind ear, root inside cap z 1.032 -> z_end 0.440 buried behind the shoulder (+Y tail through cowl y +0.070 at z 0.540), width_r 0.044, thick_r 0.026, +-0.013 1.25-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.227..0.232 y +0.036..+0.054 so the lobe/stud stay visible, Catmull-Rom)",
+      "source_vertices": 734,
+      "source_triangles": 1464
     },
     {
       "name": "hair_side_l02",
       "material": "clay_hair_copper",
-      "shape": "symmetric face-side layer lock 02 (copper #DE9A6E outer/shorter layer, x 0.148..0.243, forward-shifted upper temple path y -0.024..-0.030 -> behind ear, root inside cap z 1.046 -> z_end 0.548, width_r 0.048, thick_r 0.028, +-0.011 1.05-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.234..0.243 y +0.030..+0.052 so the lobe/stud stay visible, Catmull-Rom)",
+      "shape": "symmetric face-side layer lock 02 (copper #D98A5F outer/shorter layer, x 0.148..0.243, forward-shifted upper temple path y -0.024..-0.030 -> behind ear, root inside cap z 1.046 -> z_end 0.440 buried behind the shoulder (+Y tail through cowl y +0.060 at z 0.560), width_r 0.048, thick_r 0.028, +-0.011 1.05-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.234..0.243 y +0.030..+0.052 so the lobe/stud stay visible, Catmull-Rom)",
       "source_vertices": 734,
       "source_triangles": 1464
     },
     {
       "name": "hair_front_00",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 1 inner short face-frame strand from buried temple-hairline root -> beside the face x 0.185 y -0.166 -> thin clavicle end z_end 0.555, width_r 0.026, thick_r 0.018, lobes 3 groove 0.28, S-wave 0.024 x 1.8 cycles + y 0.012, long flat-pointed ends 0.28/0.24, n=26, radial 10)",
+      "shape": "3-lobe chest-front wavy lock (layer 1 inner short face-frame strand from buried temple-hairline root -> beside the face x 0.185 y -0.166 -> thin end z_end 0.540 buried inside the cowl torus (y -0.060, behind the coat front), width_r 0.026, thick_r 0.018, lobes 3 groove 0.28, S-wave 0.024 x 1.8 cycles + y 0.012, long flat-pointed ends 0.196/0.168 (0.7x), n=26, radial 10)",
       "source_vertices": 262,
       "source_triangles": 520
     },
     {
       "name": "hair_front_01",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 2 neck-side strand from buried temple root -> fills beside the neck x 0.16..0.19 -> thin end z_end 0.488, width_r 0.028, thick_r 0.019, lobes 3 groove 0.27, S-wave 0.026 x 1.6 cycles + y 0.014, long flat-pointed ends 0.27/0.23, n=24, radial 10)",
+      "shape": "3-lobe chest-front wavy lock (layer 2 neck-side strand from buried temple root -> fills beside the neck x 0.16..0.19 -> thin end z_end 0.540 buried inside the cowl torus (y -0.055, behind the coat front), width_r 0.028, thick_r 0.019, lobes 3 groove 0.27, S-wave 0.026 x 1.6 cycles + y 0.014, long flat-pointed ends 0.189/0.161 (0.7x), n=24, radial 10)",
       "source_vertices": 242,
       "source_triangles": 480
     },
     {
       "name": "hair_front_02",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 3 long chest strand from buried forehead/temple root -> beside neck/face -> over cowl/coat front to chest z_end 0.430, width_r 0.032, thick_r 0.021, lobes 3 groove 0.26, S-wave 0.028 x 1.6 cycles + y 0.015, close to the cowl/coat surface without penetration, long flat-pointed ends 0.30/0.26, n=28, radial 11)",
+      "shape": "3-lobe chest-front wavy lock (layer 3 long chest strand from buried forehead/temple root -> beside neck/face -> over cowl/coat front, end z_end 0.540 buried inside the cowl torus (y -0.060, behind the coat front), width_r 0.032, thick_r 0.021, lobes 3 groove 0.26, S-wave 0.028 x 1.6 cycles + y 0.015, close to the cowl/coat surface without penetration, long flat-pointed ends 0.210/0.182 (0.7x), n=28, radial 11)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_front_03",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 4 outer shoulder strand from buried temple cap root -> wraps behind the ear at x 0.239 y +0.040..0.056 so the ear stays visible -> over the outer shoulder/cowl edge to z_end 0.470, width_r 0.036, thick_r 0.023, lobes 3 groove 0.30, S-wave 0.022 x 1.5 cycles + y 0.016, close to the shoulder surface without penetration, long flat-pointed ends 0.31/0.27, n=26, radial 12)",
+      "shape": "3-lobe chest-front wavy lock (layer 4 outer shoulder strand from buried temple cap root -> wraps behind the ear at x 0.239 y +0.040..0.056 so the ear stays visible -> over the outer shoulder/cowl edge, end z_end 0.540 buried inside the cowl torus (y -0.040, behind the coat front), width_r 0.036, thick_r 0.023, lobes 3 groove 0.30, S-wave 0.022 x 1.5 cycles + y 0.016, close to the shoulder surface without penetration, long flat-pointed ends 0.217/0.189 (0.7x), n=26, radial 12)",
       "source_vertices": 314,
       "source_triangles": 624
     },
     {
       "name": "hair_front_04",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 1 inner short face-frame strand from buried temple-hairline root -> beside the face x 0.185 y -0.166 -> thin clavicle end z_end 0.555, width_r 0.026, thick_r 0.018, lobes 3 groove 0.28, S-wave 0.024 x 1.8 cycles + y 0.012, long flat-pointed ends 0.28/0.24, n=26, radial 10)",
+      "shape": "3-lobe chest-front wavy lock (layer 1 inner short face-frame strand from buried temple-hairline root -> beside the face x 0.185 y -0.166 -> thin end z_end 0.540 buried inside the cowl torus (y -0.060, behind the coat front), width_r 0.026, thick_r 0.018, lobes 3 groove 0.28, S-wave 0.024 x 1.8 cycles + y 0.012, long flat-pointed ends 0.196/0.168 (0.7x), n=26, radial 10)",
       "source_vertices": 262,
       "source_triangles": 520
     },
     {
       "name": "hair_front_05",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 2 neck-side strand from buried temple root -> fills beside the neck x 0.16..0.19 -> thin end z_end 0.488, width_r 0.028, thick_r 0.019, lobes 3 groove 0.27, S-wave 0.026 x 1.6 cycles + y 0.014, long flat-pointed ends 0.27/0.23, n=24, radial 10)",
+      "shape": "3-lobe chest-front wavy lock (layer 2 neck-side strand from buried temple root -> fills beside the neck x 0.16..0.19 -> thin end z_end 0.540 buried inside the cowl torus (y -0.055, behind the coat front), width_r 0.028, thick_r 0.019, lobes 3 groove 0.27, S-wave 0.026 x 1.6 cycles + y 0.014, long flat-pointed ends 0.189/0.161 (0.7x), n=24, radial 10)",
       "source_vertices": 242,
       "source_triangles": 480
     },
     {
       "name": "hair_front_06",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 3 long chest strand from buried forehead/temple root -> beside neck/face -> over cowl/coat front to chest z_end 0.430, width_r 0.032, thick_r 0.021, lobes 3 groove 0.26, S-wave 0.028 x 1.6 cycles + y 0.015, close to the cowl/coat surface without penetration, long flat-pointed ends 0.30/0.26, n=28, radial 11)",
+      "shape": "3-lobe chest-front wavy lock (layer 3 long chest strand from buried forehead/temple root -> beside neck/face -> over cowl/coat front, end z_end 0.540 buried inside the cowl torus (y -0.060, behind the coat front), width_r 0.032, thick_r 0.021, lobes 3 groove 0.26, S-wave 0.028 x 1.6 cycles + y 0.015, close to the cowl/coat surface without penetration, long flat-pointed ends 0.210/0.182 (0.7x), n=28, radial 11)",
       "source_vertices": 310,
       "source_triangles": 616
     },
     {
       "name": "hair_front_07",
       "material": "clay_hair_copper",
-      "shape": "3-lobe chest-front wavy lock (layer 4 outer shoulder strand from buried temple cap root -> wraps behind the ear at x 0.239 y +0.040..0.056 so the ear stays visible -> over the outer shoulder/cowl edge to z_end 0.470, width_r 0.036, thick_r 0.023, lobes 3 groove 0.30, S-wave 0.022 x 1.5 cycles + y 0.016, close to the shoulder surface without penetration, long flat-pointed ends 0.31/0.27, n=26, radial 12)",
+      "shape": "3-lobe chest-front wavy lock (layer 4 outer shoulder strand from buried temple cap root -> wraps behind the ear at x 0.239 y +0.040..0.056 so the ear stays visible -> over the outer shoulder/cowl edge, end z_end 0.540 buried inside the cowl torus (y -0.040, behind the coat front), width_r 0.036, thick_r 0.023, lobes 3 groove 0.30, S-wave 0.022 x 1.5 cycles + y 0.016, close to the shoulder surface without penetration, long flat-pointed ends 0.217/0.189 (0.7x), n=26, radial 12)",
       "source_vertices": 314,
       "source_triangles": 624
     },
     {
       "name": "hair_rib_00",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_r01 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_r01 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_01",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_r02 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_r02 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_02",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_r03 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_r03 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_03",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_r04 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_r04 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_04",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_r05 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_r05 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_05",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_l01 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_l01 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_06",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_l02 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_l02 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_07",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_l03 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_l03 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_08",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_l04 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_l04 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_09",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_l05 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_l05 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_10",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_c01 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_c01 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_11",
       "material": "clay_hair_copper",
-      "shape": "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_r06 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
+      "shape": "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_r06 ridge, radius 0.0052 tapered ends, radial 6, n=16, center +0.25r above clump surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_12",
       "material": "clay_hair_copper",
-      "shape": "tapered outer lock ridge rib (copper #DE9A6E, follows hair_long_00 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
+      "shape": "tapered outer lock ridge rib (copper #D98A5F, follows hair_long_00 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_13",
       "material": "clay_hair_copper",
-      "shape": "tapered outer lock ridge rib (copper #DE9A6E, follows hair_long_04 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
+      "shape": "tapered outer lock ridge rib (copper #D98A5F, follows hair_long_04 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_14",
       "material": "clay_hair_copper",
-      "shape": "tapered outer lock ridge rib (copper #DE9A6E, follows hair_long_11 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
+      "shape": "tapered outer lock ridge rib (copper #D98A5F, follows hair_long_11 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_15",
       "material": "clay_hair_copper",
-      "shape": "tapered outer lock ridge rib (copper #DE9A6E, follows hair_long_15 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
+      "shape": "tapered outer lock ridge rib (copper #D98A5F, follows hair_long_15 ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=16, center +0.25r above lock surface, ~72% exposed)",
       "source_vertices": 98,
       "source_triangles": 192
     },
     {
       "name": "hair_rib_fine_00",
       "material": "clay_hair_copper",
-      "shape": "tapered fine front-strand rib (copper #DE9A6E, follows hair_front_00 ridge, radius 0.0032 tapered ends, radial 5, n=21, center +0.30r above strand surface, ~70% exposed)",
+      "shape": "tapered fine front-strand rib (copper #D98A5F, follows hair_front_00 ridge, radius 0.0032 tapered ends, radial 5, n=21, center +0.30r above strand surface, ~70% exposed)",
       "source_vertices": 107,
       "source_triangles": 210
     },
     {
       "name": "hair_rib_fine_01",
       "material": "clay_hair_copper",
-      "shape": "tapered fine front-strand rib (copper #DE9A6E, follows hair_front_01 ridge, radius 0.0036 tapered ends, radial 5, n=19, center +0.30r above strand surface, ~70% exposed)",
+      "shape": "tapered fine front-strand rib (copper #D98A5F, follows hair_front_01 ridge, radius 0.0036 tapered ends, radial 5, n=19, center +0.30r above strand surface, ~70% exposed)",
       "source_vertices": 97,
       "source_triangles": 190
     },
     {
       "name": "hair_rib_fine_02",
       "material": "clay_hair_copper",
-      "shape": "tapered fine front-strand rib (copper #DE9A6E, follows hair_front_04 ridge, radius 0.0032 tapered ends, radial 5, n=21, center +0.30r above strand surface, ~70% exposed)",
+      "shape": "tapered fine front-strand rib (copper #D98A5F, follows hair_front_04 ridge, radius 0.0032 tapered ends, radial 5, n=21, center +0.30r above strand surface, ~70% exposed)",
       "source_vertices": 107,
       "source_triangles": 210
     },
     {
       "name": "hair_rib_fine_03",
       "material": "clay_hair_copper",
-      "shape": "tapered fine front-strand rib (copper #DE9A6E, follows hair_front_05 ridge, radius 0.0036 tapered ends, radial 5, n=19, center +0.30r above strand surface, ~70% exposed)",
+      "shape": "tapered fine front-strand rib (copper #D98A5F, follows hair_front_05 ridge, radius 0.0036 tapered ends, radial 5, n=19, center +0.30r above strand surface, ~70% exposed)",
       "source_vertices": 97,
       "source_triangles": 190
     },
     {
       "name": "hair_rib_fine_04",
       "material": "clay_hair_copper",
-      "shape": "tapered fine outer lock rib (copper #DE9A6E, follows hair_long_02 ridge, radius 0.0030 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
+      "shape": "tapered fine outer lock rib (copper #D98A5F, follows hair_long_02 ridge, radius 0.0030 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
       "source_vertices": 82,
       "source_triangles": 160
     },
     {
       "name": "hair_rib_fine_05",
       "material": "clay_hair_copper",
-      "shape": "tapered fine outer lock rib (copper #DE9A6E, follows hair_long_06 ridge, radius 0.0038 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
+      "shape": "tapered fine outer lock rib (copper #D98A5F, follows hair_long_06 ridge, radius 0.0038 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
       "source_vertices": 82,
       "source_triangles": 160
     },
     {
       "name": "hair_rib_fine_06",
       "material": "clay_hair_copper",
-      "shape": "tapered fine outer lock rib (copper #DE9A6E, follows hair_long_09 ridge, radius 0.0030 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
+      "shape": "tapered fine outer lock rib (copper #D98A5F, follows hair_long_09 ridge, radius 0.0030 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
       "source_vertices": 82,
       "source_triangles": 160
     },
     {
       "name": "hair_rib_fine_07",
       "material": "clay_hair_copper",
-      "shape": "tapered fine outer lock rib (copper #DE9A6E, follows hair_long_13 ridge, radius 0.0038 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
+      "shape": "tapered fine outer lock rib (copper #D98A5F, follows hair_long_13 ridge, radius 0.0038 tapered ends, radial 5, n=16, center +0.30r above lock surface, ~70% exposed)",
       "source_vertices": 82,
       "source_triangles": 160
-    },
-    {
-      "name": "hair_fly_00",
-      "material": "clay_hair_copper",
-      "shape": "tapered flyaway wisp (copper #DE9A6E, width_r 0.0078, thick_r 0.0064, gentle flow-following Catmull-Rom arc, n=21, radial 8, root 0.45 tip 0.20)",
-      "source_vertices": 170,
-      "source_triangles": 336
-    },
-    {
-      "name": "hair_fly_01",
-      "material": "clay_hair_copper",
-      "shape": "tapered flyaway wisp (copper #DE9A6E, width_r 0.0086, thick_r 0.0070, gentle flow-following Catmull-Rom arc, n=17, radial 8, root 0.45 tip 0.20)",
-      "source_vertices": 138,
-      "source_triangles": 272
-    },
-    {
-      "name": "hair_fly_02",
-      "material": "clay_hair_copper",
-      "shape": "tapered flyaway wisp (copper #DE9A6E, width_r 0.0078, thick_r 0.0064, gentle flow-following Catmull-Rom arc, n=21, radial 8, root 0.45 tip 0.20)",
-      "source_vertices": 170,
-      "source_triangles": 336
-    },
-    {
-      "name": "hair_fly_03",
-      "material": "clay_hair_copper",
-      "shape": "tapered flyaway wisp (copper #DE9A6E, width_r 0.0086, thick_r 0.0070, gentle flow-following Catmull-Rom arc, n=17, radial 8, root 0.45 tip 0.20)",
-      "source_vertices": 138,
-      "source_triangles": 272
     }
   ],
-  "vertices": 56731,
-  "triangles": 74748,
+  "vertices": 55188,
+  "triangles": 73092,
   "primitives": 15,
   "materials": 15,
   "images": 2,
@@ -1147,38 +1077,38 @@
     "blender_zup": {
       "min": [
         -0.371,
-        -0.30514,
+        -0.29394,
         0.0
       ],
       "max": [
         0.371,
-        0.33323,
-        1.22344
+        0.33179,
+        1.20782
       ]
     },
     "gltf_yup": {
       "min": [
         -0.371,
         0,
-        -0.33323
+        -0.33179
       ],
       "max": [
         0.371,
-        1.22344,
-        0.30514
+        1.20782,
+        0.29394
       ]
     },
     "size_blender": [
       0.742,
-      0.63837,
-      1.22344
+      0.62573,
+      1.20782
     ],
-    "height_gltf_y": 1.22344
+    "height_gltf_y": 1.20782
   },
   "axes": "Blender Z-up, front -Y; glTF export Y-up, front +Z (camera looks at front from +Z)",
-  "scale": "1 unit = 1 m convention; bust height 1.223 units (1.10..1.36 range); origin near bottom center (z=0 hem)",
-  "glb_md5": "e33d491621160224187270d2cb42e4b2",
-  "glb_bytes": 7589680,
+  "scale": "1 unit = 1 m convention; bust height 1.208 units (1.10..1.36 range); origin near bottom center (z=0 hem)",
+  "glb_md5": "8dfb7fe17d8071f2afa925f624f6c0a3",
+  "glb_bytes": 7530352,
   "checks": {
     "extensions_zero": true,
     "no_root_extensions": true,
@@ -1207,10 +1137,10 @@
     "external_file_dependencies_zero": true
   },
   "limits": [
-    "15 Principled BSDF clay material slots (clay_freckle #E8C1B0 roughness 0.88, no normal map; clay_lips/clay_pearl/eye layers without normal map; 2 shared embedded 1024x1024 normal maps clay_normal/fiber_normal; exactly 8 materials with normal maps), no baseColor/roughness/occlusion/emissive textures",
+    "15 Principled BSDF clay material slots (clay_freckle #E3B49C roughness 0.88, no normal map; clay_lips/clay_pearl/eye layers without normal map; 2 shared embedded 1024x1024 normal maps clay_normal/fiber_normal; exactly 8 materials with normal maps), no baseColor/roughness/occlusion/emissive textures",
     "TEXCOORD_0 is a deterministic dominant-axis global planar projection, not a per-part UV atlas; normal maps are shared across materials and not localized per part",
     "normal maps are generated deterministically in-script (numpy integer hash, no np.random) and embedded in the GLB; no external data files",
     "Bevel/Subdivision modifiers not used; analytic primitives generated with direct segment density",
-    "Face is an asymmetric deformed parametric ellipsoid (narrow tall adult oval: HEAD_RX 0.195, HEAD_RY 0.270, HEAD_RZ 0.315, HEAD_RZ_BOT 0.68, chin z~0.654, lower 14% taper, cheek +0.020, chin bump 0.016, face width ~0.39; smooth deterministic front relief eye-socket recess +0.0050, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared identically by the head mesh and surface functions); brighter open soft-lidded almond eyes 0.0375x0.0100x0.0265 sclera embedded 0.0012 at x +-0.082, 0 deg tilt, grey-hazel iris #9A9470 and rim #5C5742, clay_skin upper_lid cover 0.0390x0.0052x0.0118 (center z 0.0180) covering only the top ~14-18% and ~25% thinner raised lower_lid 0.0365x0.0036x0.0060 (center (0,-0.0055,-0.0158)) covering the bottom ~12-14% smoothly, soft arched lash 0.0022->0.0014 radial 8; fuller brows clay_brow_mouth #A76B53 radius 0.0058->0.0032 radial 10 samples 6; defined natural nose 5 parts (bridge 14 rings 0.0080->0.0220 w, 0.0030->0.0260 p, 0.0050->0.0130 d, z 0.819..0.898, top sunk 0.006 into the glabella; tip 0.0290x0.0235x0.0200; wings 0.0100->0.0078 x 0.0135->0.0350->0.0090; columella 0.0115x0.0100x0.0065); brighter rose closed no-teeth smile with symmetric soft cupid's-bow upper lip (width 0.0070, thickness 0.0094), fuller lower lip (0.0104/0.0119), corners lifted +0.0128, half-widths 0.0735/0.0715/0.064 and very thin mouth_line radius 0.0004 (clay_brow_mouth #A76B53), clay_lips #F5C2BB; 60-spot merged freckles part (clay_freckle #E8C1B0, half-width 0.0010..0.0024, half-height 0.0009..0.0018, widely scattered, no under-eye clusters); ears 7 parts/side shifted inward to +-0.195 base (EAR_Z 0.845) + small pearl studs r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged); hair is 87 analytic clay parts: 1 warm copper-brown cap hair_cap (#B06E4B, 1.050x, 120x36, thin center-part groove depth -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, tucked -0.004), 17 calmer copper 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 parted at x=0 (copper #DE9A6E, width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only, crown-pole roots keep +0.0012 lift, taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22), 16 copper 3-lobe outer long wave locks hair_long_00..15 (phis 14..86/94..166 deg, groove 0.24..0.30, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12), 8 copper 2-lobe mid locks hair_mid_00..07 (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21, n=20, radial 10), 5 deep inner locks hair_inner_01..05 (#B06E4B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10), 4 copper face-side locks hair_side_r01/l01/r02/l02 (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, wrap above/behind the ear at y >= +0.030, lobe/stud visible), 8 copper chest-front wavy locks hair_front_00..07 (4 per side: inner face-frame z_end 0.555, neck-side z_end 0.488, long chest z_end 0.430, outer shoulder z_end 0.470; 3-lobe groove 0.28/0.27/0.26/0.30, width_r 0.026/0.028/0.032/0.036, thick_r 0.018/0.019/0.021/0.023, S-waves 0.022..0.028 + y 0.012..0.016, n 26/24/28/26, radial 10/10/11/12, long flat-pointed tapered ends end_w 0.27..0.31 / end_t 0.23..0.27, draped close to cowl/shoulder/coat without penetration), 16 copper strand ribs hair_rib_00..15 (n=16, radius 0.0045..0.0052, radial 6: 12 crown + 4 outer lock ridges), 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed: 4 front strands + 4 outer lock ridges), 4 copper flyaways hair_fly_00..03 (width_r 0.0078..0.0086, thick_r 0.0064..0.0070, n=17..21, radial 8); bust is cut flat at z=0 (no hands/forearms)"
+    "Face is an asymmetric deformed parametric ellipsoid (narrow tall adult oval: HEAD_RX 0.195, HEAD_RY 0.270, HEAD_RZ 0.300, HEAD_RZ_BOT 0.78, chin z~0.634, lower 8% taper, cheek +0.020, chin bump 0.016, face width ~0.39; smooth deterministic front relief eye-socket recess +0.0065, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared identically by the head mesh and surface functions); buried-bead concentric eyes 0.048 sphere sclera (local center (0,+0.026,0), front y -0.022, protrudes 0.022) embedded 0.0012 at x +-0.082, 0 deg tilt, grey-hazel iris #8F8A68 (0.0175x0.016x0.0175, local center (0,-0.0090,0), front -0.0250) and rim #5C5742 (0.021x0.018x0.021, local center (0,-0.0055,0), front -0.0235), pupil 0.0145x0.011x0.0145 (local center (0,-0.0155,0), front -0.0265), eye_hi 0.0034x0.0012x0.0038 on the iris sphere front (y -0.02302), clay_skin partial-sphere eyelid patches radius 0.0505 around the sclera center: upper_lid +Z polar cap 0..1.32 rad (20x8, front margin z +0.0125), lower_lid -Z polar cap 0..0.49 rad (20x8, front margin z -0.0446), no lash tube; pressed clay-strip brows (17 overlapping flat ellipsoid spots per side, tangent radius 0.0130->0.0105, face-normal thickness radius 0.0020, width radius 0.0078->0.0048, buried 0.0012 along the normal, 10x6) clay_brow_mouth #8A5138 at EYE_Z+0.052+0.0130 sin(pi u)^1.1 arc; single-loft nose 1 part (bridge 18 rings, z 0.798..0.898, half-width keys 0.027->0.034->0.020->0.008, protrusion keys 0.010->0.030->0.003, half-thickness proportional 0.0050+0.45*(w-0.008), under-tip protrusion tapered closed over t 0..0.14, top sunk 0.006 into the glabella; no tip/wing/columella parts); closed no-teeth smile with symmetric soft cupid's-bow upper lip (width 0.00595, thickness 0.00799), fuller lower lip (0.00884/0.01012), corners lifted +0.0100, half-widths 0.0440/0.0420/0.0380 and very thin mouth_line radius 0.0004 (clay_brow_mouth #8A5138), clay_lips #D99A84; 60-spot merged freckles part (clay_freckle #E3B49C, half-width 0.0010..0.0024, half-height 0.0009..0.0018, widely scattered, no under-eye clusters); ears 7 parts/side shifted inward to +-0.195 base (EAR_Z 0.845) + small pearl studs r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged); hair is 83 analytic clay parts: 1 warm copper-brown cap hair_cap (#9E5C3B, 1.050x, 120x36, thin center-part groove depth -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, tucked -0.004), 17 calmer copper 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 parted at x=0 (copper #D98A5F, width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only, crown-pole roots keep +0.0012 lift, taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22), 16 copper 3-lobe outer long wave locks hair_long_00..15 (phis 14..86/94..166 deg, groove 0.24..0.30 scaled 0.65x, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12), 8 copper 2-lobe mid locks hair_mid_00..07 (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21, n=20, radial 10), 5 deep inner locks hair_inner_01..05 (#9E5C3B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10), 4 copper face-side locks hair_side_r01/l01/r02/l02 (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, wrap above/behind the ear at y >= +0.030, lobe/stud visible, z_end 0.440 buried behind the shoulder (+Y)), 8 copper chest-front wavy locks hair_front_00..07 (4 per side: all four ends z_end 0.540 buried inside the cowl torus with y -0.040..-0.060 toward the neck (behind the coat front); 3-lobe groove 0.28/0.27/0.26/0.30, width_r 0.026/0.028/0.032/0.036, thick_r 0.018/0.019/0.021/0.023, S-waves 0.022..0.028 + y 0.012..0.016, n 26/24/28/26, radial 10/10/11/12, long flat-pointed tapered ends 0.7x end_w 0.189..0.217 / end_t 0.161..0.189, draped close to cowl/shoulder/coat without penetration), 16 copper strand ribs hair_rib_00..15 (n=16, radius 0.0045..0.0052, radial 6: 12 crown + 4 outer lock ridges), 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed: 4 front strands + 4 outer lock ridges); lock groove depth scaled 0.65x in ellipse_lock_mesh; flyaways removed; bust is cut flat at z=0 (no hands/forearms)"
   ]
 }

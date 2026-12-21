@@ -5,6 +5,8 @@
 // 속눈썹 아치·위 눈꺼풀 blink, 아치 눈썹, 작은 코, 로즈 입술(lipsGrp), 주근깨 52·볼터치·진주 스터드,
 // 민트 코트·나무 단추 3·패치 포켓·크림 니트 카울·둥근 어깨 캡·연속 소매.
 // 타이밍·포즈(POSES 9종, solve_maker_arm.mjs 역산)·표정 가중치·blink 시각·gaze는 v3.3과 동일.
+// v8 형상 교체(2026-12-21): 머리 타원 RX 0.315/RY 0.315, 둥근 큰 눈(EYE r 0.084·x 0.118·z 0.235, 캡 각도 축소, 위 눈꺼풀 r 0.094·thetaLength PI*0.48), 큰 코끝, 작은 입.
+// v9 재구성(2026-12-21): 세로 타원 머리(RX 0.300/RY 0.335)·턱 구체 x 0.88·z 0.092, 위 눈꺼풀 r 0.090·thetaLength PI*0.40·z 0.85·lidOpen -0.72, 주근깨 fill 35·실배치 33(0.55배·z flatten 0.08·#dca27e·코 제외), 볼터치 제거, 테이퍼 2마디 손가락+마디 경계 구+휴지 굽힘 x +0.15·fs 0.88배·손바닥 rbox seg 8·deform 0.0012/빈도 15, 코 deform 0.004/빈도 9·스케일 [1.35,0.85,0.95]·브리지 0.012+0.013u·콧구멍 점 제거.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { deform, rbox, mesh } from './character.js';
@@ -26,7 +28,7 @@ export const MAKER_YAW = 0.16;
 
 // 머리 타원체 (createMaker·updateMaker 공용): 얼굴 표면 z(x, y)
 const HC = new THREE.Vector3(0, 0.37, 0.01);
-const RX = 0.305, RY = 0.323, RZ = 0.293;
+const RX = 0.300, RY = 0.335, RZ = 0.293;
 const faceZ = (x, y) => { const dx = x / RX, dy = (y - HC.y) / RY; return HC.z + RZ * Math.sqrt(Math.max(0, 1 - dx * dx - dy * dy)); };
 const BROW_X = 0.114, BROW_Y = 0.533, BROW_YS = [0.523, 0.537, 0.536, 0.520];
 
@@ -231,10 +233,10 @@ export function createMaker(mats) {
   const upper = new THREE.Group(); root.add(upper);
 
   const M = {
-    skin: mats.clay('#f6d8c8', { repeat: [1.5, 1.5], normalScale: 0.52, roughness: 0.58, clearcoat: 0.05 }),
+    skin: mats.clay('#f5d3ba', { repeat: [1.5, 1.5], normalScale: 0.52, roughness: 0.58, clearcoat: 0.05 }),
     skinDark: mats.clay('#d9a28e', { repeat: [1, 1], normalScale: 0.38, roughness: 0.6 }),
-    cheek: mats.clay('#e39a87', { repeat: [0.8, 0.8], normalScale: 0.26, roughness: 0.64 }),
-    freckle: mats.clay('#d1906f', { repeat: [0.5, 0.5], normalScale: 0.2, roughness: 0.62 }),
+    cheek: mats.clay('#e8ac95', { repeat: [0.8, 0.8], normalScale: 0.26, roughness: 0.64 }),
+    freckle: mats.clay('#dca27e', { repeat: [0.5, 0.5], normalScale: 0.2, roughness: 0.62 }),
     hairDeep: mats.clay('#7a4126', { repeat: [1.7, 1.7], normalScale: 1.08, roughness: 0.62, clearcoat: 0.08 }),
     hairCopper: mats.clay('#a35d36', { repeat: [1.6, 1.6], normalScale: 1.0, roughness: 0.62, clearcoat: 0.08 }),
     hairLight: mats.clay('#c47e4e', { repeat: [1.5, 1.5], normalScale: 0.95, roughness: 0.62, clearcoat: 0.08 }),
@@ -252,8 +254,8 @@ export function createMaker(mats) {
     teeth: mats.clay('#fff8ec', { repeat: [0.4, 0.4], normalScale: 0.15, roughness: 0.32, clearcoat: 0.35 }),
     eyeWhite: new THREE.MeshPhysicalNodeMaterial({ color: '#fff5ea', roughness: 0.10, clearcoat: 0.75, clearcoatRoughness: 0.05 }),
     irisRim: new THREE.MeshPhysicalNodeMaterial({ color: '#6f6950', roughness: 0.16, clearcoat: 0.9, clearcoatRoughness: 0.05 }),
-    iris: new THREE.MeshPhysicalNodeMaterial({ color: '#8c8763', roughness: 0.16, clearcoat: 0.9, clearcoatRoughness: 0.05 }),
-    pupil: new THREE.MeshPhysicalNodeMaterial({ color: '#2a2320', roughness: 0.16, clearcoat: 0.9, clearcoatRoughness: 0.05 }),
+    iris: new THREE.MeshPhysicalNodeMaterial({ color: '#7d7a58', roughness: 0.16, clearcoat: 0.9, clearcoatRoughness: 0.05 }),
+    pupil: new THREE.MeshPhysicalNodeMaterial({ color: '#1e1917', roughness: 0.16, clearcoat: 0.9, clearcoatRoughness: 0.05 }),
   };
   const hlMat = mats.glow(1.0, 0.98, 0.92);
 
@@ -293,7 +295,7 @@ export function createMaker(mats) {
       cg.scale(1, 1, 0.86);
       cg.computeVertexNormals();
       mesh(deform(cg, seed + 8, 0.0045, 7), M.cream, upper);
-      mesh(new THREE.SphereGeometry(0.092, 24, 18), M.cream, upper, [0, 0.952, 0.155], [0, 0, 0], [1.22, 0.58, 0.52]);
+      mesh(new THREE.SphereGeometry(0.092, 24, 18), M.cream, upper, [0, 0.950, 0.163], [0, 0, 0], [1.34, 0.66, 0.55]);
     }
   }
 
@@ -308,17 +310,20 @@ export function createMaker(mats) {
     mesh(deform(new THREE.SphereGeometry(0.106, 20, 16), seed + 31 + side, 0.004, 9), M.coatMint, upper, [side * 0.316, 0.895, 0.0], [0, 0, 0], [0.96, 0.90, 0.94]);
     mesh(new THREE.TorusGeometry(0.064, 0.020, 10, 28), M.coatMintDark, el, [0, -0.412, 0], [Math.PI / 2, 0, 0]);
     const wr = new THREE.Group(); wr.position.set(0, -ARM_L2, 0); el.add(wr);
-    mesh(deform(rbox(0.112, 0.102, 0.062, 4, 0.032), seed + 17 + side, 0.003, 15), M.skin, wr, [0, -0.062, 0]);
+    mesh(deform(rbox(0.112, 0.102, 0.062, 8, 0.032), seed + 17 + side, 0.0012, 15), M.skin, wr, [0, -0.062, 0]);
     mesh(new THREE.SphereGeometry(0.054, 16, 12), M.skin, wr, [0, -0.004, 0], [0, 0, 0], [1, 0.9, 0.95]);
     // 손가락 4지: [fx, 길이, 반지름] — 엄지 쪽이 index (긴 손가락)
-    const fs = [[-0.042, 0.086, 0.0185], [-0.014, 0.098, 0.0195], [0.015, 0.090, 0.0185], [0.041, 0.073, 0.0170]];
+    // v9 재구성: 반경 테이블 0.88배, 2마디 테이퍼(원위부 끝 반경 = 기단부의 0.62배) 원뿔+마디 경계 구 2개(0.80fr·0.62fr)+겹침 확대, 휴지 굽힘은 applyPose의 rotation.x 식에 +0.15 합산(같은 방향)
+    const fs = [[-0.042, 0.086, 0.0185 * 0.88], [-0.014, 0.098, 0.0195 * 0.88], [0.015, 0.090, 0.0185 * 0.88], [0.041, 0.073, 0.0170 * 0.88]];
     const fingers = [];
     for (let i = 0; i < 4; i++) {
       const fx = fs[i][0] * side, fl = fs[i][1], fr = fs[i][2];
       const fg = new THREE.Group(); fg.position.set(fx, -0.102, 0.004); wr.add(fg);
       fg.userData.baseZ = (fx / 0.040) * 0.16;
-      mesh(new THREE.CapsuleGeometry(fr, fl * 0.40, 6, 10), M.skin, fg, [0, -fl * 0.255, 0]);
-      mesh(new THREE.CapsuleGeometry(fr * 0.90, fl * 0.30, 6, 10), M.skin, fg, [0, -fl * 0.685, 0.006]);
+      mesh(new THREE.CylinderGeometry(fr, fr * 0.80, fl * 0.50, 10), M.skin, fg, [0, -fl * 0.25, 0]);
+      mesh(new THREE.CylinderGeometry(fr * 0.80, fr * 0.62, fl * 0.44, 10), M.skin, fg, [0, -fl * 0.66, 0.002]);
+      mesh(new THREE.SphereGeometry(fr * 0.80, 10, 8), M.skin, fg, [0, -fl * 0.47, 0.001]);
+      mesh(new THREE.SphereGeometry(fr * 0.62, 10, 8), M.skin, fg, [0, -fl * 0.88, 0.004]);
       fingers.push(fg);
     }
     const thumb = new THREE.Group(); thumb.position.set(-side * 0.056, -0.040, 0.012); wr.add(thumb);
@@ -334,21 +339,21 @@ export function createMaker(mats) {
 
   // 두상 + 턱/볼 (좁고 긴 성인 여성 타원형)
   mesh(deform(new THREE.SphereGeometry(RX, 52, 40), seed + 20, 0.004, 7), M.skin, head, [HC.x, HC.y, HC.z], [0, 0, 0], [1.0, RY / RX, RZ / RX]);
-  mesh(deform(new THREE.SphereGeometry(0.148, 26, 20), seed + 21, 0.0028, 8), M.skin, head, [0, 0.178, 0.104], [0, 0, 0], [0.98, 0.90, 0.86]);
+  mesh(deform(new THREE.SphereGeometry(0.148, 26, 20), seed + 21, 0.0028, 8), M.skin, head, [0, 0.178, 0.092], [0, 0, 0], [0.88, 0.90, 0.86]);
   for (const sx of [-1, 1]) {
     mesh(deform(new THREE.SphereGeometry(0.104, 22, 16), seed + 22 + sx, 0.0026, 9), M.skin, head, [sx * 0.132, 0.292, 0.148], [0, 0, 0], [1.0, 0.92, 0.80]);
   }
-  // 귀 + 귓속 + 진주 스터드 (스터드 [±0.306,0.368,0.062] r 0.022)
+  // 귀 + 귓속 + 진주 스터드 (스터드 [±0.316,0.368,0.062] r 0.022)
   const pearls = [];
   for (const sx of [-1, 1]) {
-    mesh(deform(new THREE.SphereGeometry(0.074, 20, 16), seed + 24 + sx, 0.0028, 11), M.skin, head, [sx * 0.288, 0.385, 0.030], [0, 0, 0], [0.38, 0.95, 0.76]);
-    mesh(new THREE.SphereGeometry(0.036, 14, 12), M.skinDark, head, [sx * 0.302, 0.382, 0.052], [0, 0, 0], [0.30, 0.72, 0.46]);
-    pearls.push(mesh(new THREE.SphereGeometry(0.022, 16, 12), M.pearl, head, [sx * 0.306, 0.368, 0.062]));
+    mesh(deform(new THREE.SphereGeometry(0.074, 20, 16), seed + 24 + sx, 0.0028, 11), M.skin, head, [sx * 0.298, 0.385, 0.030], [0, 0, 0], [0.38, 0.95, 0.76]);
+    mesh(new THREE.SphereGeometry(0.036, 14, 12), M.skinDark, head, [sx * 0.312, 0.382, 0.052], [0, 0, 0], [0.30, 0.72, 0.46]);
+    pearls.push(mesh(new THREE.SphereGeometry(0.022, 16, 12), M.pearl, head, [sx * 0.316, 0.368, 0.062]));
   }
 
-  // ---- 눈: 구형 셸 + 구면 캡(림·홍채·동공), 살짝 더 함몰(z 0.241) ----
+  // ---- 눈: 구형 셸 + 구면 캡(림·홍채·동공), v8 둥근 큰 눈(r 0.084, z 0.235) ----
   const irisGs = [], lids = [], highlights = [], whites = [], lashes = [];
-  const EYE = { x: 0.110, y: 0.402, z: 0.241, r: 0.076 };
+  const EYE = { x: 0.118, y: 0.402, z: 0.235, r: 0.084 };
   const EYE_SC = [1.0, 0.97, 0.80];
   for (const sx of [-1, 1]) {
     const eg = new THREE.Group(); eg.position.set(sx * EYE.x, EYE.y, EYE.z); head.add(eg);
@@ -361,23 +366,23 @@ export function createMaker(mats) {
       cg.scale(EYE.r * grow, EYE.r * grow, EYE.r * grow);
       return mesh(cg, mat, ig, [0, 0, 0]);
     };
-    eyeCap(0.70, M.irisRim, 1.020);
-    eyeCap(0.645, M.iris, 1.026);
-    eyeCap(0.33, M.pupil, 1.034);
+    eyeCap(0.44, M.irisRim, 1.020);
+    eyeCap(0.40, M.iris, 1.026);
+    eyeCap(0.20, M.pupil, 1.034);
     const hr = EYE.r * 1.046;
     const hl = mesh(new THREE.SphereGeometry(0.0100, 12, 10), hlMat, ig, [-0.017, 0.018, Math.sqrt(hr * hr - 0.017 * 0.017 - 0.018 * 0.018) - 0.002], [0, 0, 0], [1, 1, 0.42]);
     const hl2 = mesh(new THREE.SphereGeometry(0.0050, 10, 8), hlMat, ig, [0.015, -0.012, Math.sqrt(hr * hr - 0.015 * 0.015 - 0.012 * 0.012) - 0.002], [0, 0, 0], [1, 1, 0.42]);
     highlights.push(hl, hl2);
     irisGs.push(ig);
     // 위 눈꺼풀 (구면 캡; rotation.x 로 열고 닫음)
-    const lid = mesh(new THREE.SphereGeometry(0.086, 28, 16, 0, TAU, 0, Math.PI * 0.56), M.skin, eg, [0, 0, 0], [0, 0, 0], [1.0, 1.03, 1.0]);
+    const lid = mesh(new THREE.SphereGeometry(0.090, 28, 16, 0, TAU, 0, Math.PI * 0.40), M.skin, eg, [0, 0, 0], [0, 0, 0], [1.0, 1.03, 0.85]);
     lids.push(lid);
     // 위 속눈썹 라인 (눈 위 아치 5점; eg 고정)
     const lashPts = [];
     for (let k = 0; k < 5; k++) {
       const a = -0.85 + 1.7 * (k / 4);
       const lx = 0.056 * Math.sin(a), ly = 0.056 * Math.cos(a);
-      const lz = Math.sqrt(Math.max(0.0005, 0.086 * 0.086 - lx * lx - (ly / 1.03) * (ly / 1.03))) + 0.003;
+      const lz = Math.sqrt(Math.max(0.0005, 0.090 * 0.090 - lx * lx - (ly / 1.03) * (ly / 1.03))) + 0.003;
       lashPts.push([lx, ly, lz]);
     }
     lashes.push(mesh(sweep(lashPts, 0.0045, 14, 7), M.lash, eg));
@@ -394,19 +399,18 @@ export function createMaker(mats) {
     brows.push(pv);
   }
 
-  // ---- 코: 코끝 r 0.030·z 0.318, 피부 같은 톤(skin) ----
-  mesh(sweep([[0, 0.430, faceZ(0, 0.430) + 0.001], [0, 0.398, 0.282], [0, 0.359, 0.307]], (u) => 0.011 + 0.008 * u, 16, 10), M.skin, head);
-  mesh(deform(new THREE.SphereGeometry(0.030, 24, 18), seed + 30, 0.0018, 11), M.skin, head, [0, 0.322, 0.318], [0, 0, 0], [1.02, 0.88, 0.95]);
-  for (const sx of [-1, 1]) mesh(new THREE.SphereGeometry(0.0045, 10, 8), M.skinDark, head, [sx * 0.016, 0.303, 0.341], [0, 0, 0], [1.0, 0.55, 0.45]);
+  // ---- 코: 코끝 r 0.034·z 0.318(v9 재구성: deform 0.004/빈도 9·스케일 [1.35,0.85,0.95], 브리지 0.012+0.013u·끝 z 0.312, 콧구멍 점 제거) ----
+  mesh(sweep([[0, 0.430, faceZ(0, 0.430) + 0.001], [0, 0.398, 0.282], [0, 0.359, 0.312]], (u) => 0.012 + 0.013 * u, 16, 10), M.skin, head);
+  mesh(deform(new THREE.SphereGeometry(0.034, 24, 18), seed + 30, 0.004, 9), M.skin, head, [0, 0.322, 0.318], [0, 0, 0], [1.35, 0.85, 0.95]);
 
   // ---- 입: 다문 미소 라인 + 얇은 로즈빛 입술(lipsGrp) <-> 벌린 입 ----
-  const smilePts = [[-0.082, 0.229], [-0.047, 0.207], [0, 0.198], [0.047, 0.207], [0.082, 0.229]].map(([x, y]) => [x, y, faceZ(x, y) + 0.0045]);
+  const smilePts = [[-0.068, 0.229], [-0.039, 0.207], [0, 0.198], [0.039, 0.207], [0.068, 0.229]].map(([x, y]) => [x, y, faceZ(x, y) + 0.0045]);
   const mouthSmile = mesh(sweep(smilePts, (u) => 0.0045 + 0.0045 * Math.sin(Math.PI * u), 20, 8), M.mouthLine, head);
   const lipsGrp = new THREE.Group(); head.add(lipsGrp);
   {
-    const upPts = [[-0.076, 0.229], [-0.043, 0.214], [0, 0.209], [0.043, 0.214], [0.076, 0.229]].map(([x, y]) => [x, y, faceZ(x, y) + 0.004]);
+    const upPts = [[-0.063, 0.229], [-0.036, 0.214], [0, 0.209], [0.036, 0.214], [0.063, 0.229]].map(([x, y]) => [x, y, faceZ(x, y) + 0.004]);
     mesh(sweep(upPts, (u) => 0.0032 + 0.0060 * Math.pow(Math.sin(Math.PI * u), 0.7), 20, 8), M.lips, lipsGrp);
-    const loPts = [[-0.069, 0.226], [-0.036, 0.193], [0, 0.184], [0.036, 0.193], [0.069, 0.226]].map(([x, y]) => [x, y, faceZ(x, y) + 0.006]);
+    const loPts = [[-0.057, 0.226], [-0.030, 0.193], [0, 0.184], [0.030, 0.193], [0.057, 0.226]].map(([x, y]) => [x, y, faceZ(x, y) + 0.006]);
     mesh(sweep(loPts, (u) => 0.0040 + 0.0085 * Math.pow(Math.sin(Math.PI * u), 0.7), 20, 8), M.lips, lipsGrp);
   }
   const mouthOpen = new THREE.Group(); mouthOpen.position.set(0, 0.203, faceZ(0, 0.203) + 0.010); head.add(mouthOpen);
@@ -415,34 +419,30 @@ export function createMaker(mats) {
   const teeth = mesh(rbox(0.072, 0.022, 0.016, 3, 0.009), M.teeth, mouthOpen, [0, 0.021, 0.020]);
   mouthOpen.visible = false;
 
-  // ---- 볼터치 ----
-  for (const sx of [-1, 1]) {
-    const bz = faceZ(0.182, 0.266);
-    mesh(new THREE.SphereGeometry(0.032, 18, 14), M.cheek, head, [sx * 0.182, 0.266, bz + 0.002], [0, sx * 0.52, 0], [1.0, 0.66, 0.16]);
-  }
+  // ---- 볼터치 메시 제거(v9 재구성): 인공 패치 루프 삭제, M.cheek 재질 정의는 유지 ----
 
-  // ---- 주근깨 52개: 작고 낮게(r 0.0022~0.0032, z flatten 0.22) ----
+  // ---- 주근깨 fill 35·실배치 33(v9 재구성): 작고 깊게 묻음(r 0.00121~0.00176 = 기존 0.55배, z flatten 0.08, 표면 +0.0006, #dca27e) ----
   const faceSurfZ = (x, y) => {
     let z = -1;
     const cx = x / RX, cy = (y - HC.y) / RY, cq = 1 - cx * cx - cy * cy;
     if (cq > 0) z = Math.max(z, HC.z + RZ * Math.sqrt(cq));
     {
-      const jx = x / 0.145, jy = (y - 0.178) / 0.1332, jq = 1 - jx * jx - jy * jy;
-      if (jq > 0) z = Math.max(z, 0.104 + 0.1273 * Math.sqrt(jq));
+      const jx = x / 0.1302, jy = (y - 0.178) / 0.1332, jq = 1 - jx * jx - jy * jy;
+      if (jq > 0) z = Math.max(z, 0.092 + 0.1273 * Math.sqrt(jq));
     }
     for (const s of [-1, 1]) {
       const kx = (x - s * 0.132) / 0.104, ky = (y - 0.292) / 0.09568, kq = 1 - kx * kx - ky * ky;
       if (kq > 0) z = Math.max(z, 0.148 + 0.0832 * Math.sqrt(kq));
     }
     {
-      const tx = x / 0.0306, ty = (y - 0.322) / 0.0264, tq = 1 - tx * tx - ty * ty;
-      if (tq > 0) z = Math.max(z, 0.318 + 0.0285 * Math.sqrt(tq));
+      const tx = x / 0.0459, ty = (y - 0.322) / 0.0289, tq = 1 - tx * tx - ty * ty;
+      if (tq > 0) z = Math.max(z, 0.318 + 0.0323 * Math.sqrt(tq));
     }
     if (y <= 0.430 && y >= 0.359 && Math.abs(x) < 0.020) {
       let zc, u;
       if (y > 0.398) { const w = (0.430 - y) / 0.032; zc = lerp(faceZ(0, 0.430) + 0.001, 0.282, w); u = 0.30 * w; }
-      else { const w = (0.398 - y) / 0.039; zc = lerp(0.282, 0.307, w); u = 0.30 + 0.70 * w; }
-      const br = 0.011 + 0.008 * clamp(u);
+      else { const w = (0.398 - y) / 0.039; zc = lerp(0.282, 0.312, w); u = 0.30 + 0.70 * w; }
+      const br = 0.012 + 0.013 * clamp(u);
       const bx = Math.abs(x);
       if (bx < br) z = Math.max(z, zc + Math.sqrt(br * br - bx * bx));
     }
@@ -452,10 +452,12 @@ export function createMaker(mats) {
     const fr = [];
     const blocked = (x, y) => {
       const ax = Math.abs(x);
-      const ex = (ax - 0.110) / 0.088, ey = (y - 0.402) / 0.070;
+      const ex = (ax - 0.118) / 0.088, ey = (y - 0.402) / 0.082;
       if (ex * ex + ey * ey < 1) return true; // 눈 흰자·눈꺼풀 영역
       if (ax > 0.024 && ax < 0.218 && y > 0.510 && y < 0.562) return true; // 눈썹 밴드
       if (ax < 0.098 && y > 0.170 && y < 0.242) return true; // 입·입술 주변
+      const nx = x / 0.050, ny = (y - 0.330) / 0.100;
+      if (nx * nx + ny * ny < 1) return true; // 코 제외 타원(v9fix3: 코 위 주근깨 금지, 중심 (0,0.330) 반경 x 0.050·y 0.100 → 상단 y 0.430까지 차단)
       return false;
     };
     const fill = (quota, salt, pickX, pickY) => {
@@ -464,19 +466,20 @@ export function createMaker(mats) {
         const x = pickX(salt + i, h01(seed, salt + i, 1));
         const y = pickY(salt + i, h01(seed, salt + i, 2));
         if (!blocked(x, y)) {
-          fr.push([x, y, 0.0022 + 0.0010 * h01(seed, 940 + fr.length, 9)]);
+          fr.push([x, y, 0.00121 + 0.00055 * h01(seed, 940 + fr.length, 9)]);
           n++;
         }
         i++;
       }
     };
-    // v3.4: 코허리 12·볼 24·이마 6·관자 6·턱 4 = 52 (눈·눈썹·입 주변은 blocked로 제외해 화면에서 가려지지 않게)
-    fill(12, 900, (s, v) => (v - 0.5) * 0.050, (s, v) => 0.336 + v * 0.054);
+    // v9 재구성: 52→35개(그룹별 비례 축소). 코허리 2는 코 제외 타원에 전부 걸러짐(실배치 33)·볼 9×2=18·이마 5·관자 3×2=6·턱 2×2=4
+    // (눈·눈썹·입·코 주변은 blocked로 제외해 화면에서 가려지지 않게)
+    fill(2, 900, (s, v) => (v - 0.5) * 0.050, (s, v) => 0.336 + v * 0.054);
     for (const sx of [-1, 1]) {
       const off = sx > 0 ? 60 : 0;
-      fill(12, 920 + off, (s, v) => sx * (0.078 + v * 0.117), (s, v) => 0.268 + v * 0.060);
+      fill(9, 920 + off, (s, v) => sx * (0.078 + v * 0.117), (s, v) => 0.268 + v * 0.060);
     }
-    fill(6, 950, (s, v) => (v - 0.5) * 0.210, (s, v) => 0.556 + v * 0.032);
+    fill(5, 950, (s, v) => (v - 0.5) * 0.210, (s, v) => 0.556 + v * 0.032);
     for (const sx of [-1, 1]) {
       const off = sx > 0 ? 30 : 0;
       fill(3, 970 + off, (s, v) => sx * (0.205 + v * 0.030), (s, v) => 0.398 + v * 0.060);
@@ -488,7 +491,7 @@ export function createMaker(mats) {
     for (const [x, y, r] of fr) {
       const z = faceSurfZ(x, y);
       if (z < 0.1) continue;
-      mesh(new THREE.SphereGeometry(r, 8, 6), M.freckle, head, [x, y, z + 0.0014], [0, Math.atan2(x, 0.29) * 0.55, 0], [1, 1, 0.22]);
+      mesh(new THREE.SphereGeometry(r, 8, 6), M.freckle, head, [x, y, z + 0.0006], [0, Math.atan2(x, 0.29) * 0.55, 0], [1, 1, 0.08]);
     }
   }
   // =================== 머리카락 v3: 매끈한 클레이 헤어 매스 + 가슴까지 흐르는 웨이브 ===================
@@ -509,7 +512,7 @@ export function createMaker(mats) {
     HC.y + (CAPV3[1] + lift) * Math.sin(el),
     HC.z + (CAPV3[2] + lift) * Math.cos(el) * Math.cos(az)
   );
-  // (a) 캡: SphereGeometry(1,48,32,0,TAU,0,PI*0.58) rotateX(-0.945) scale (0.334,0.350,0.326) at HC
+  // (a) 캡: SphereGeometry(1,48,32,0,TAU,0,PI*0.58) rotateX(-1.000) scale (0.327,0.350,0.326) at HC
   {
     const cap = new THREE.SphereGeometry(1, 48, 32, 0, TAU, 0, Math.PI * 0.58);
     cap.rotateX(-1.000);
@@ -773,7 +776,7 @@ function applyPose(h, pr, pl, jR, jL, extraR, extraL) {
   h.armL.wr.rotation.set(pl.wx, -pl.wy, -pl.wz);
   for (const [arm, pose, extra] of [[h.armR, pr, extraR], [h.armL, pl, extraL]]) {
     arm.fingers.forEach((fg, i) => {
-      fg.rotation.x = -(pose.curl + (extra ? extra[i] : 0));
+      fg.rotation.x = -(pose.curl + (extra ? extra[i] : 0) + 0.15); // v9fix3: 휴지 굽힘 +0.15를 curl과 같은 방향으로 합산
       fg.rotation.z = fg.userData.baseZ * pose.spread;
     });
     arm.thumb.rotation.set(-0.30 - 0.35 * pose.curl, 0, arm.thumb.userData.baseZ * (0.80 + 0.30 * pose.spread));
@@ -866,7 +869,7 @@ export function updateMaker(h, ts) {
   const blinkAmt = bl < 0.082 ? 1 : 0;
   const wide = clamp(0.90 * wAwe1 + 0.95 * wAwe2 + 0.92 * wCheek + 0.32 * wCheer + 0.12 * wClap);
   const joy = clamp(0.52 * wCheer + 0.42 * wClap + 0.16 * wLean + 0.08 * wAwe1);
-  const lidOpen = -0.54 - 0.26 * wide + 0.30 * joy;
+  const lidOpen = -0.72 - 0.26 * wide + 0.30 * joy;
   const lidAngle = lerp(lidOpen, 1.22, blinkAmt);
   for (const l of h.lids) l.rotation.x = lidAngle;
   h.highlights.forEach((hl) => { hl.visible = blinkAmt < 0.5; });

@@ -1,10 +1,10 @@
-# Blender 5.3 headless build script for the teaser clay Rena bust (POC round 7 v5 micro polish).
+# Blender 5.3 headless build script for the teaser clay Rena bust (v9 rebuild).
 # Run from stage3 (default writes stage3/assets/teaser/clay/):
 #   /opt/homebrew/bin/blender -b --factory-startup --python tools/blender/build_clay_rena.py
 # Or with an explicit output folder (never touches the default asset folder):
 #   /opt/homebrew/bin/blender -b --factory-startup --python tools/blender/build_clay_rena.py -- <outdir>
 # Builds an original clay/vinyl-doll bust named Rena from analytic primitives only
-# (narrower taller adult oval deformed parametric head with smooth front-face relief / warm copper-brown deep under-scalp cap with thin center-part groove / 17 overlapped 3-lobe crown clumps (incl. 5 bridging) parted at x=0 / slimmer 3-lobe long wave locks with radial S-waves / 2-lobe mid layer locks / symmetric face-side layer locks / 8 slimmer chest-front wavy locks (4 layers per side) / 16 surface strand ribs + 8 fine strand ribs / flyaways / 7-part anatomical ears / smoother natural mid nose with stronger bridge + tip + soft alar wings + columella / brighter open soft-lidded almond grey-hazel eyes with lower lids / fuller natural arched brows / brighter rose no-teeth smile with faint lip line / widely scattered merged freckles / lathe torso / lofted sleeves / torus / ellipsoid), deterministic manual merge into a single mesh
+# (narrower taller adult oval deformed parametric head with smooth front-face relief / warm copper-brown deep under-scalp cap with thin center-part groove / 17 overlapped 3-lobe crown clumps (incl. 5 bridging) parted at x=0 / slimmer 3-lobe long wave locks with radial S-waves (groove 0.65x) / 2-lobe mid layer locks / symmetric face-side layer locks ending behind the shoulder / 8 slimmer chest-front wavy locks (4 layers per side, tips buried -0.05, ends 0.7x) / 16 surface strand ribs + 8 fine strand ribs / no flyaways / 7-part anatomical ears / single-loft nose from glabella to under the tip / buried-bead concentric grey-hazel eyes with partial-sphere eyelid caps / pressed clay-strip brows / small rose no-teeth smile with faint lip line / widely scattered merged freckles / lathe torso / lofted sleeves / torus / ellipsoid), deterministic manual merge into a single mesh
 # 'clay_rena' with Principled BSDF high-roughness clay materials, analytic projected UVs,
 # two deterministic embedded tangent-space normal maps (clay grain/fingerprints + felt/wool
 # fiber) shared across material slots, and exports a constraint-clean GLB for hwaro glb.rs:
@@ -44,24 +44,24 @@ os.makedirs(out_dir, exist_ok=True)
 glb_path = os.path.join(out_dir, "rena_clay.glb")
 meta_path = os.path.join(out_dir, "build_meta.json")
 readme_path = os.path.join(out_dir, "README.md")
-BUILD_DATE = "2026-12-17"
+BUILD_DATE = "2026-12-21"
 
 PALETTE_HEX = {
-    "clay_skin": "#F7E1DB",
+    "clay_skin": "#F5D9C8",
     "clay_blush": "#EBC3BB",
-    "clay_brow_mouth": "#A76B53",
-    "clay_lips": "#F5C2BB",
-    "clay_hair_copper": "#DE9A6E",
-    "clay_hair_deep": "#B06E4B",
+    "clay_brow_mouth": "#8A5138",
+    "clay_lips": "#D99A84",
+    "clay_hair_copper": "#D98A5F",
+    "clay_hair_deep": "#9E5C3B",
     "clay_coat_mint": "#9CBFAD",
     "clay_knit_cream": "#F1E4CB",
     "clay_pearl": "#FFF7E8",
-    "clay_button": "#C9B38F",
-    "clay_sclera": "#F5EADF",
+    "clay_button": "#9A7148",
+    "clay_sclera": "#FFF9EE",
     "clay_iris_rim": "#5C5742",
-    "clay_iris_hazel": "#9A9470",
-    "clay_pupil": "#2B211C",
-    "clay_freckle": "#E8C1B0",
+    "clay_iris_hazel": "#8F8A68",
+    "clay_pupil": "#1D1712",
+    "clay_freckle": "#E3B49C",
 }
 PALETTE_ROUGHNESS = {
     "clay_skin": 0.86,
@@ -465,6 +465,34 @@ def ellipsoid(name, radius, location, scale=(1.0, 1.0, 1.0), rot=(0.0, 0.0, 0.0)
     return mesh_object(name, verts, faces)
 
 
+def sphere_cap_mesh(name, radius, location, rot, polar_end, pole_sign=1.0, segments=20, rings=8):
+    # Deterministic partial UV sphere cap around the +Z pole (pole_sign=+1) or -Z pole (pole_sign=-1):
+    # polar angle 0..polar_end, latitude bands = rings, open rim (no closing disc). Baked transform.
+    place = make_placer((1.0, 1.0, 1.0), rot, location)
+    verts = [place(0.0, 0.0, pole_sign * radius)]
+    for r in range(1, rings + 1):
+        phi = polar_end * r / rings
+        z = math.cos(phi) * radius * pole_sign
+        rr = math.sin(phi) * radius
+        for s in range(segments):
+            th = 2.0 * math.pi * s / segments
+            verts.append(place(rr * math.cos(th), rr * math.sin(th), z))
+    faces = []
+    top = 0
+    for s in range(segments):
+        s1 = (s + 1) % segments
+        faces.append((top, 1 + s, 1 + s1))
+    for r in range(rings - 1):
+        row = 1 + r * segments
+        nxt = row + segments
+        for s in range(segments):
+            s1 = (s + 1) % segments
+            faces.append((row + s, nxt + s, nxt + s1, row + s1))
+    if pole_sign < 0.0:
+        faces = [tuple(reversed(f)) for f in faces]
+    return mesh_object(name, verts, faces)
+
+
 def torus(name, major, minor, location, scale=(1.0, 1.0, 1.0), rot=(0.0, 0.0, 0.0), seg_major=28, seg_min=10):
     # Deterministic analytic torus in the local XY plane (hole axis = local Z), baked transform.
     place = make_placer(scale, rot, location)
@@ -646,12 +674,12 @@ def swept_lock(name, points, width_r, thick_r, radial=12, samples_per_seg=8,
     return mesh_object(name, verts, faces)
 
 
-# ---- Rena anatomy constants (round 7 v5: narrow tall adult oval face 0.39 wide x 0.53 tall with smoother fuller cheeks and softer jaw, brighter open soft-lidded almond grey-hazel eyes with lower lids, fuller natural arched brows, stronger natural mid nose, brighter rose closed smile, subtle widely scattered freckles, richer calmer copper wavy hair with 14 crown clumps + 8 chest-front locks) ----
+# ---- Rena anatomy constants (v9 rebuild: narrow tall adult oval face 0.39 wide x 0.53 tall with smoother fuller cheeks and softer jaw, buried-bead concentric grey-hazel eyes with partial-sphere eyelid caps, pressed clay-strip brows, single-loft nose, small rose closed smile, subtle widely scattered freckles, calmer copper wavy hair with 17 crown clumps + 8 chest-front locks, no flyaways) ----
 HEAD_C = Vector((0.0, 0.0, 0.868))
 HEAD_RX = 0.195
 HEAD_RY = 0.270
-HEAD_RZ = 0.315
-HEAD_RZ_BOT = 0.68
+HEAD_RZ = 0.300
+HEAD_RZ_BOT = 0.78
 EYE_Z = HEAD_C.z + 0.010      # 0.878
 NOSE_Z = HEAD_C.z - 0.052     # 0.816
 LIP_Z = HEAD_C.z - 0.114      # 0.754
@@ -681,7 +709,7 @@ def head_taper(h):
     lower = sstep(0.10, -1.0, h)
     top = sstep(0.55, 1.0, h)
     cheek = math.exp(-((h + 0.30) / 0.24) ** 2)
-    return (1.0 - 0.14 * lower) * (1.0 - 0.05 * top) * (1.0 + 0.020 * cheek)
+    return (1.0 - 0.08 * lower) * (1.0 - 0.05 * top) * (1.0 + 0.020 * cheek)
 
 
 def head_depth(h):
@@ -693,12 +721,12 @@ def head_chin_bump(h):
 
 
 def face_relief(x, z):
-    # Round 7 v5 smooth deterministic front-face relief, shared identically by head_mesh (head_map_dir) and
+    # V8 reshape smooth deterministic front-face relief, shared identically by head_mesh (head_map_dir) and
     # head_surface_point: returns a Y offset (positive = recessed inward, negative = pushed forward).
-    # (1) broad soft eye-socket recess around each eye (depth +0.0050), (2) gentle cheekbone fullness
+    # (1) broad soft eye-socket recess around each eye (depth +0.0065), (2) gentle cheekbone fullness
     # (-0.0038) below/outside the eye, (3) subtle brow ridge (-0.0020) above the brows; mouth/chin natural.
     ax = abs(x)
-    r_eye = 0.0050 * math.exp(-((ax - 0.082) / 0.030) ** 2 - ((z - EYE_Z) / 0.019) ** 2)
+    r_eye = 0.0065 * math.exp(-((ax - 0.082) / 0.030) ** 2 - ((z - EYE_Z) / 0.019) ** 2)
     r_cheek = -0.0042 * math.exp(-((ax - 0.112) / 0.046) ** 2 - ((z - 0.800) / 0.030) ** 2)
     r_brow = -0.0020 * math.exp(-((z - (EYE_Z + 0.052)) / 0.015) ** 2) * math.exp(-(ax / 0.105) ** 4)
     r_mouth_side = -0.0016 * math.exp(-((ax - 0.062) / 0.026) ** 2 - ((z - 0.772) / 0.022) ** 2)
@@ -777,7 +805,7 @@ def head_normal(x, z):
     return p.y, n
 
 
-# ---- Copper scalp cap + smooth wave locks (round 7 v5) -------------------------------------
+# ---- Copper scalp cap + smooth wave locks (v9 rebuild) -------------------------------------
 # Hairline pol_max by angular distance from the front (-90 az): front 55.5 .. temple 83 .. side 89 .. back 131.
 # Smoother monotone PCHIP keys keep the hairline curve C1-smooth with no jagged wave or pointed notch.
 HAIRLINE_KEYS = ((0.0, 55.5), (28.0, 61.0), (48.0, 72.0), (64.0, 83.0), (90.0, 89.0),
@@ -869,7 +897,7 @@ def hair_scalp_point(az_deg, pol_deg, extra=0.0):
     rad = p_surf - HEAD_C
     rdir = rad.normalized()
     base = HEAD_C + rad * HAIR_CAP_SCALE
-    # Round 7 v5: the warm copper-brown deep under-cap carries a thin soft center-part groove (depth -0.0030,
+    # V8 reshape: the warm copper-brown deep under-cap carries a thin soft center-part groove (depth -0.0030,
     # width 0.010) along x=0 over the crown, faded out at the forehead hairline boundary so it never notches.
     interior = base + rdir * (extra + hair_part_groove(base))
     boundary = p_surf - rdir * 0.004
@@ -1039,7 +1067,8 @@ def ellipse_lock_mesh(name, centers, wr_list, tr_list, radial=12, axis_xy=(0.0, 
         tr = tr_list[i]
         for j in range(radial):
             th = 2.0 * math.pi * j / radial
-            lm = 1.0 + (groove * math.cos(lobes * th + lobe_phase) if lobes else 0.0)
+            # v9 rebuild: lock groove depth softened globally to 0.65x (less tentacle-like ridges).
+            lm = 1.0 + (groove * 0.65 * math.cos(lobes * th + lobe_phase) if lobes else 0.0)
             q = p + w * (math.cos(th) * wr * lm) + nrm * (math.sin(th) * tr * lm)
             verts.append((q.x, q.y, q.z))
     faces = []
@@ -1161,7 +1190,7 @@ ARM_PROFILE = [  # (center_x magnitude, center_y, radius, z)
     (0.210, 0.000, 0.016, 0.545),
     (0.205, 0.000, 0.006, 0.556),
 ]
-NECK_PROFILE = [  # round 7 v5: radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, fuller neck), z extent unchanged
+NECK_PROFILE = [  # v9 rebuild: radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, fuller neck), z extent unchanged
     (0.1123, 0.545),
     (0.1062, 0.600),
     (0.1037, 0.655),
@@ -1254,9 +1283,9 @@ for bname, bz in (("button_top", 0.365), ("button_bottom", 0.285)):
 
 # ---- Head and clay doll face ----------------------------------------------------------------
 add_part(head_mesh("head"), "clay_skin",
-         "deformed asymmetric parametric ellipsoid (narrow tall adult oval HEAD_RX 0.195/HEAD_RY 0.270/HEAD_RZ 0.315/HEAD_RZ_BOT 0.68, softer rounded jaw/chin, lower 14% taper, cheek +0.020, smooth front relief: eye-socket recess +0.0050, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020)")
+         "deformed asymmetric parametric ellipsoid (narrow tall adult oval HEAD_RX 0.195/HEAD_RY 0.270/HEAD_RZ 0.300/HEAD_RZ_BOT 0.78, softer rounded jaw/chin, lower 8% taper, cheek +0.020, smooth front relief: eye-socket recess +0.0065, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020)")
 
-# 7-part anatomical clay ears per side (round 7 v5): base plate + slim helix rim + inner antihelix curve +
+# 7-part anatomical clay ears per side (v9 rebuild): base plate + slim helix rim + inner antihelix curve +
 # single recessed concha hollow (clay_blush) + smaller tragus + lobe tucked up to meet the helix end + small stud.
 # Head side at ear height (z 0.845) is x ~ 0.193 (HEAD_RX 0.195); ear assembly shifted inward -0.034 to
 # match the narrower head, base plate at x=0.195; helix x +0.006..0.012 in front. EAR_Z 0.845; pearl is a small
@@ -1291,27 +1320,46 @@ for side, sname in ((1.0, "r"), (-1.0, "l")):
     add_part(ellipsoid("pearl_" + sname, 0.0048, (side * 0.1985, -0.012, 0.800), segments=12, rings=8),
              "clay_pearl", "sphere (small pearl stud earring, r 0.0048, flush on the front-bottom of the earlobe at +-0.1985/-0.012/0.800)")
 
-# Nose (round 7 v5): more defined natural mid nose — stronger bridge lofted from the glabella (EYE_Z+0.020=0.898)
-# down to the tip (clear glabella-to-tip central ridge in 3/4 without a sharp line) + rounded mid-size tip + smaller
-# soft alar wings merged into the tip + soft columella. NOSE_Z 0.816.
+# Nose (v9 rebuild): one continuous single loft from the glabella (EYE_Z+0.020=0.898) down past the tip to
+# just below NOSE_Z-0.018=0.798; no separate tip/wing/columella blobs. NOSE_Z 0.816.
 NOSE_BRIDGE_TOP = EYE_Z + 0.020   # 0.898
-NOSE_BRIDGE_LOW = NOSE_Z + 0.003  # 0.819
+NOSE_BRIDGE_LOW = NOSE_Z - 0.018  # 0.798
+# Keyframes (z, value): half-width 0.027(under)->0.034(tip)->0.020(bridge)->0.008(glabella);
+# forward protrusion 0.010(under)->0.030(tip)->0.003(glabella).
+NOSE_W_KEYS = ((0.798, 0.027), (NOSE_Z, 0.034), (NOSE_Z + 0.032, 0.020), (0.898, 0.008))
+NOSE_P_KEYS = ((0.798, 0.010), (NOSE_Z, 0.030), (0.898, 0.003))
+
+
+def _lerp_keys(keys, z):
+    if z <= keys[0][0]:
+        return keys[0][1]
+    if z >= keys[-1][0]:
+        return keys[-1][1]
+    for i in range(len(keys) - 1):
+        z0, v0 = keys[i]
+        z1, v1 = keys[i + 1]
+        if z0 <= z <= z1:
+            u = (z - z0) / (z1 - z0)
+            u = u * u * (3.0 - 2.0 * u)
+            return v0 + (v1 - v0) * u
+    return keys[-1][1]
 
 
 def _nose_bridge_ring(t):
-    # t = 0 at the low/tip end, t = 1 at the top/glabella end.
+    # t = 0 at the low/under-tip end (NOSE_Z-0.018), t = 1 at the top/glabella end (EYE_Z+0.020).
     z = NOSE_BRIDGE_LOW + (NOSE_BRIDGE_TOP - NOSE_BRIDGE_LOW) * t
     face_y = head_surface_y(0.0, z)
-    w = 0.0080 + (0.0220 - 0.0080) * ((1.0 - t) ** 0.9)
-    p = 0.0030 + (0.0260 - 0.0030) * ((1.0 - t) ** 1.5)
-    d = 0.0050 + (0.0130 - 0.0050) * ((1.0 - t) ** 0.9)
-    # Round 7 v5: sink the top of the bridge 0.006 back into the glabella so it melts smoothly between the
-    # brows with no rising line/ridge on the forehead (emerges smoothly below z ~0.884).
+    w = _lerp_keys(NOSE_W_KEYS, z)
+    p = _lerp_keys(NOSE_P_KEYS, z)
+    d = 0.0050 + 0.45 * (w - 0.0080)   # half-thickness proportional to half-width
+    # close the under-tip end: reduce the forward protrusion over the last 14% of the loft (t 0..0.14)
+    p *= 0.18 + 0.82 * sstep(0.0, 0.14, t)
+    # sink the top of the bridge 0.006 back into the glabella so it melts smoothly between the brows
     blend = 0.0060 * sstep(0.45, 1.0, t)
     return z, face_y + d - p + blend, w, d
 
 
-def nose_bridge_mesh(name, rings=14, segments=16):
+def nose_bridge_mesh(name, rings=18, segments=16):
     verts = []
     for i in range(rings):
         t = i / float(rings - 1)
@@ -1342,31 +1390,17 @@ def nose_bridge_mesh(name, rings=14, segments=16):
     return mesh_object(name, verts, faces)
 
 
-nose_p = head_surface_point(0.0, NOSE_Z)
 add_part(nose_bridge_mesh("nose_bridge"), "clay_skin",
-         "loft (defined natural nose bridge melted into the glabella, 14 z rings z NOSE_Z+0.003..EYE_Z+0.020=0.819..0.898, half-width 0.0080->0.0220 t^0.9, forward protrusion 0.0030->0.0260 t^1.5, half-thickness 0.0050->0.0130 t^0.9, top sunk 0.006 into the glabella between the brows, 16-seg ellipse, back buried in face, end caps)")
-add_part(ellipsoid("nose", 1.0, (0.0, nose_p.y - 0.0200, NOSE_Z + 0.0040), scale=(0.0290, 0.0235, 0.0200),
-                   rot=(math.radians(-4.0), 0.0, 0.0), segments=20, rings=12),
-         "clay_skin", "ellipsoid (defined rounded mid-size nose tip, scale 0.0290x0.0235x0.0200, center (0, nose_p.y-0.0200, NOSE_Z+0.0040), rot X -4 deg)")
-for side, sname in ((1.0, "r"), (-1.0, "l")):
-    wing_specs = ((0.0135, -0.0100, NOSE_Z + 0.0145), (0.0270, -0.0175, NOSE_Z + 0.0065),
-                  (0.0350, -0.0210, NOSE_Z - 0.0025), (0.0260, -0.0220, NOSE_Z - 0.0105),
-                  (0.0090, -0.0205, NOSE_Z - 0.0135))
-    wing_pts = []
-    for (wx, wy, wz) in wing_specs:
-        x = side * wx
-        wing_pts.append((x, head_surface_y(x, wz) + wy, wz))
-    add_part(swept_tube("nose_wing_" + sname, wing_pts, 0.0100, radial=10, samples_per_seg=5, end_radius=0.0078),
-             "clay_skin", "swept tube (slimmer alar wing merged into the tip and face with both ends buried, radius 0.0100->0.0078, radial 10, samples 5, 5 pts x 0.0135->0.0350->0.0090, y follows face surface minus 0.0100..0.0220, z offsets +0.0145..-0.0135 from NOSE_Z)")
-add_part(ellipsoid("nose_columella", 1.0, (0.0, nose_p.y - 0.0205, NOSE_Z - 0.0075),
-                   scale=(0.0115, 0.0100, 0.0065), segments=12, rings=8),
-         "clay_skin", "ellipsoid (soft columella under-plane, scale 0.0115x0.0100x0.0065, center (0, nose_p.y-0.0205, NOSE_Z-0.0075))")
+         "single loft (v9 nose: one continuous clay piece from the glabella to under the tip, 18 z rings z NOSE_Z-0.018..EYE_Z+0.020=0.798..0.898, half-width keys 0.027(under)->0.034(tip NOSE_Z)->0.020(bridge)->0.008(glabella), forward protrusion keys 0.010(under)->0.030(tip)->0.003(glabella), half-thickness proportional 0.0050+0.45*(w-0.008), under-tip protrusion tapered closed over t 0..0.14, top sunk 0.006 into the glabella, 16-seg ellipse, back buried in face, end caps)")
 
-# Eyes (round 7 v5): larger open soft-lidded almond grey-hazel clay eyes centered at x +-0.082, EYE_Z 0.878,
-# embedded only 0.0012 into the face inside the smooth eye-socket relief; thin clay_skin upper lid raised to cover
-# only the top ~14-18% of the iris (brighter open look), a ~25% thinner raised clay_skin lower lid softly wraps the
-# bottom ~12-14% of the eye (no under-eye bag), smooth arched upper lash tube radius 0.0022->0.0014 outer lifted
-# into a soft smile; 0 deg tilt (neutral bright almond), no lower lashes.
+# Eyes (v9 rebuild): buried-bead concentric spheres (front = local -Y) with partial-sphere eyelid caps.
+# Local eye origin P = face surface - normal*0.0012; front face offsets are measured from P:
+#   sclera   r (0.048, 0.048, 0.048)  center y +0.026  -> front y = +0.026 - 0.048 = -0.0220 (protrudes 0.022)
+#   iris_rim r (0.021, 0.018, 0.021)  front y = -0.0220 - 0.0015 = -0.0235 -> center y = -0.0235 + 0.018 = -0.0055
+#   iris     r (0.0175, 0.016, 0.0175) front y = -0.0235 - 0.0015 = -0.0250 -> center y = -0.0250 + 0.016 = -0.0090
+#   pupil    r (0.0145, 0.011, 0.0145) front y = -0.0250 - 0.0015 = -0.0265 -> center y = -0.0265 + 0.011 = -0.0155
+# Eyelid caps: concentric partial-sphere shell radius 0.0505 around the sclera center (0, +0.026, 0):
+# upper +Z polar cap 0..1.32 rad, lower -Z polar cap 0..0.49 rad, clay_skin. No lash tube.
 EYE_CENTER_X = 0.082
 EYE_EMBED = 0.0012
 for side, sname in ((1.0, "r"), (-1.0, "l")):
@@ -1386,87 +1420,30 @@ for side, sname in ((1.0, "r"), (-1.0, "l")):
                         segments=segments, rings=rings)
         add_part(obj, mat_name, desc)
 
-    eye_layer("sclera_" + sname, "clay_sclera", (0.0375, 0.0100, 0.0265), (0.0, 0.0, 0.0), 20, 10,
-              "ellipsoid (open almond clay sclera, face-normal aligned, embedded 0.0012 into the face)")
-    eye_layer("iris_rim_" + sname, "clay_iris_rim", (0.0215, 0.0038, 0.0210), (0.0, -0.0072, 0.0), 16, 8,
-              "ellipsoid (muted olive-grey iris rim #5C5742, offset y -0.0072)")
-    eye_layer("iris_" + sname, "clay_iris_hazel", (0.0182, 0.0032, 0.0178), (0.0, -0.0086, 0.0), 16, 8,
-              "ellipsoid (brighter grey-hazel iris #9A9470, offset y -0.0086)")
-    eye_layer("pupil_" + sname, "clay_pupil", (0.0072, 0.0020, 0.0078), (0.0, -0.0104, 0.0), 12, 7,
-              "ellipsoid (warm dark brown pupil, offset y -0.0104)")
+    eye_layer("sclera_" + sname, "clay_sclera", (0.048, 0.048, 0.048), (0.0, 0.026, 0.0), 20, 12,
+              "sphere (buried bead clay sclera r 0.048, local center (0,+0.026,0) -> front y -0.022 (protrudes 0.022), face-normal aligned, eye origin embedded 0.0012 into the face)")
+    eye_layer("iris_rim_" + sname, "clay_iris_rim", (0.021, 0.018, 0.021), (0.0, -0.0055, 0.0), 16, 10,
+              "ellipsoid (muted olive-grey iris rim #5C5742, radii 0.021x0.018x0.021, local center (0,-0.0055,0) -> front y -0.0235, 0.0015 ahead of sclera front)")
+    eye_layer("iris_" + sname, "clay_iris_hazel", (0.0175, 0.016, 0.0175), (0.0, -0.0090, 0.0), 16, 10,
+              "ellipsoid (grey-hazel iris #8F8A68, radii 0.0175x0.016x0.0175, local center (0,-0.0090,0) -> front y -0.0250, 0.0015 ahead of rim front)")
+    eye_layer("pupil_" + sname, "clay_pupil", (0.0145, 0.011, 0.0145), (0.0, -0.0155, 0.0), 16, 10,
+              "ellipsoid (warm dark brown pupil, radii 0.0145x0.011x0.0145, local center (0,-0.0155,0) -> front y -0.0265, 0.0015 ahead of iris front)")
     hi_x, hi_z = -0.0052, 0.0052
-    iris_cy, iris_ry, iris_rx, iris_rz = -0.0086, 0.0032, 0.0182, 0.0178
+    iris_cy, iris_ry, iris_rx, iris_rz = -0.0090, 0.016, 0.0175, 0.0175
     under = math.sqrt(max(1.0 - (hi_x / iris_rx) ** 2 - (hi_z / iris_rz) ** 2, 1e-6))
     iris_surf_y = iris_cy - iris_ry * under
     hi_cy = (iris_surf_y - 0.0005) + 0.0010
     eye_layer("eye_hi_" + sname, "clay_pearl", (0.0034, 0.0012, 0.0038), (hi_x, hi_cy, hi_z), 10, 7,
-              "ellipsoid (small lively pearl eye highlight, upper-left spot, 0.0034x0.0012x0.0038)")
-    # upper lid (round 7 v5): thin smooth skin ellipsoid raised slightly; its visible lower edge crosses the
-    # sclera at local z ~ +0.0119 so only the top ~17% (14-18%) of the 0.0178 iris half-height is covered (more open).
-    lid_rx, lid_ry, lid_rz, lid_cy, lid_cz = 0.0390, 0.0052, 0.0118, -0.00455, 0.0180
-    eye_layer("upper_lid_" + sname, "clay_skin", (lid_rx, lid_ry, lid_rz), (0.0, lid_cy, lid_cz), 20, 10,
-              "ellipsoid (thin smooth clay_skin upper eyelid cover, scale 0.0390x0.0052x0.0118, local center (0,-0.00455,0.0180), covers iris top ~14-18% (brighter open almond), low protrusion)")
-    # lower lid (round 7 v5): ~25% thinner, smaller and slightly raised clay_skin ellipsoid hugging the bottom of
-    # the eye; visible upper edge crosses the sclera at local z ~ -0.0130 so the bottom ~12-14% of the iris is
-    # softly covered and the under-eye reads smooth with no baggy ridge.
-    lol_rx, lol_ry, lol_rz, lol_cy, lol_cz = 0.0365, 0.0036, 0.0060, -0.0055, -0.0158
-    eye_layer("lower_lid_" + sname, "clay_skin", (lol_rx, lol_ry, lol_rz), (0.0, lol_cy, lol_cz), 20, 10,
-              "ellipsoid (thin smooth clay_skin lower eyelid, scale 0.0365x0.0036x0.0060, local center (0,-0.0055,-0.0158), ~25% thinner and slightly raised, covers iris bottom ~12-14%, hugs the sclera smoothly without a baggy ridge)")
+              "ellipsoid (single lively pearl eye highlight on the iris sphere front, upper-left spot (-0.0052,+0.0052), y %.5f = iris surface %.5f + 0.0005, 0.0034x0.0012x0.0038)" % (hi_cy, iris_surf_y))
+    # eyelid caps: partial-sphere patches radius 0.0505 concentric with the sclera center (0,+0.026,0)
+    lid_center = (0.0, 0.026, 0.0)
+    add_part(sphere_cap_mesh("upper_lid_" + sname, 0.0505, eye_center(lid_center), rot_xyz, 1.32, 1.0, 20, 8),
+             "clay_skin",
+             "partial sphere cap (clay_skin upper eyelid patch, radius 0.0505 around sclera center (0,+0.026,0), +Z polar cap 0..1.32 rad, 20x8, front margin z +0.0125)")
+    add_part(sphere_cap_mesh("lower_lid_" + sname, 0.0505, eye_center(lid_center), rot_xyz, 0.49, -1.0, 20, 8),
+             "clay_skin",
+             "partial sphere cap (clay_skin lower eyelid patch, radius 0.0505 around sclera center (0,+0.026,0), -Z polar cap 0..0.49 rad, 20x8, front margin z -0.0446)")
 
-    def lid_edge_z(lx_abs):
-        # z where the lid front surface meets the sclera front surface (visible lid margin) at |lx|
-        def diff(z):
-            vl = 1.0 - (lx_abs / lid_rx) ** 2 - ((z - lid_cz) / lid_rz) ** 2
-            vs = 1.0 - (lx_abs / 0.0375) ** 2 - (z / 0.0265) ** 2
-            yl = lid_cy - lid_ry * math.sqrt(max(vl, 0.0))
-            ys = -0.0100 * math.sqrt(max(vs, 0.0))
-            return yl - ys
-        lo, hi = 0.0005, 0.020
-        for _ in range(24):
-            mid = 0.5 * (lo + hi)
-            if diff(mid) < 0.0:
-                hi = mid
-            else:
-                lo = mid
-        return 0.5 * (lo + hi)
-
-    lash_pts = []
-    for i in range(11):
-        u = i / 10.0
-        lx = side * (-0.030 + 0.060 * u)
-        lz = lid_edge_z(abs(lx)) + 0.0002 + 0.0010 * (math.sin(math.pi * u) ** 1.2) + 0.0018 * (u ** 1.5)
-        val_lid = 1.0 - (lx / lid_rx) ** 2 - ((lz - lid_cz) / lid_rz) ** 2
-        val_scl = 1.0 - (lx / 0.0375) ** 2 - (lz / 0.0265) ** 2
-        y_lid = lid_cy - lid_ry * math.sqrt(val_lid) if val_lid > 0.0 else None
-        y_scl = -0.0100 * math.sqrt(val_scl) if val_scl > 0.0 else None
-        if y_lid is not None and y_scl is not None:
-            ly = min(y_lid, y_scl)
-        elif y_lid is not None:
-            ly = y_lid
-        elif y_scl is not None:
-            ly = y_scl
-        else:
-            ly = -0.0030
-        ly -= 0.0007
-        lash_pts.append(eye_center((lx, ly, lz)))
-    add_part(swept_tube("upper_lash_" + sname, lash_pts, 0.0022, radial=8, samples_per_seg=4, end_radius=0.0014),
-             "clay_brow_mouth", "swept tube (soft arched upper lid lash line following the raised lid margin, short outer arch lifted into a soft smile, radius 0.0022->0.0014, 11 points, no full eye rim)")
-
-# Natural fuller arched light reddish-brown brows (inner thicker, outer thinner), clay_brow_mouth #A76B53.
-for side, sname in ((1.0, "r"), (-1.0, "l")):
-    brow_pts = []
-    for i in range(9):
-        u = i / 8.0
-        bx = side * (0.034 + 0.104 * u)
-        bz = EYE_Z + 0.035 + 0.0070 * (math.sin(math.pi * u) ** 1.1) + 0.0025 * u
-        by = head_surface_y(bx, bz) - 0.0015
-        brow_pts.append((bx, by, bz))
-    add_part(swept_tube("brow_" + sname, brow_pts, 0.0058, radial=10, samples_per_seg=6, end_radius=0.0032),
-             "clay_brow_mouth", "swept tube (fuller natural arched brow, bx +-(0.034+0.104u), bz EYE_Z+0.035+0.0070 sin(pi u)^1.1 arc +0.0025u, surface y -0.0015, radius 0.0058 inner -> 0.0032 outer, radial 10, samples 6, 9 points, clay_brow_mouth #A76B53)")
-
-# Mouth (round 7 v5): closed bright natural no-teeth smile — brighter rose lips (LIP_HALF 0.0735, LIP_LOWER_HALF 0.0715),
-# corners lifted +0.0128 (slightly warmer smile), thinner upper lip / fuller lower lip, natural cupid's-bow,
-# very thin soft clay_brow_mouth mouth_line radius 0.0004 between the lips; no teeth and no mouth interior part.
 def merged_ellipsoid_mesh(name, items):
     # Deterministic merged ellipsoid spots: items = [(location, radii, rot_xyz, segments, rings), ...]
     verts = []
@@ -1501,14 +1478,52 @@ def merged_ellipsoid_mesh(name, items):
     return mesh_object(name, verts, faces)
 
 
-LIP_HALF = 0.0735
-LIP_LOWER_HALF = 0.0715
-MOUTH_HALF = 0.064
-SMILE_LIFT = 0.0128
-LIP_UPPER_W = 0.0070
-LIP_UPPER_T = 0.0094
-LIP_LOWER_W = 0.0104
-LIP_LOWER_T = 0.0119
+# Pressed clay-strip brows (v9 rebuild fix): 17 overlapping flat ellipsoid spots along the arch path (same
+# path/arch as before: bx +-(0.034+0.104u), bz EYE_Z+0.052+0.0130 sin(pi u)^1.1 +0.0025u), oriented by the
+# head surface normal (thin axis, radius 0.0020) and tangent (long axis, radius 0.0130->0.0105 so the
+# 17 spots overlap into one continuous strip); spot centers buried 0.0012 inside the face along the
+# normal so the edges sink in. clay_brow_mouth #8A5138.
+for side, sname in ((1.0, "r"), (-1.0, "l")):
+    arch = []
+    for i in range(17):
+        u = i / 16.0
+        bx = side * (0.034 + 0.104 * u)
+        bz = EYE_Z + 0.052 + 0.0130 * (math.sin(math.pi * u) ** 1.1) + 0.0025 * u
+        arch.append((bx, bz, u))
+    brow_items = []
+    for i, (bx, bz, u) in enumerate(arch):
+        sp = head_surface_point(bx, bz)
+        _, n = head_normal(bx, bz)
+        n = n.normalized()
+        p0 = head_surface_point(arch[max(i - 1, 0)][0], arch[max(i - 1, 0)][1])
+        p1 = head_surface_point(arch[min(i + 1, 16)][0], arch[min(i + 1, 16)][1])
+        t = (p1 - p0).normalized()
+        b = t.cross(n)
+        if b.length < 1e-6:
+            b = Vector((0.0, 0.0, 1.0))
+        b.normalize()
+        t = n.cross(b).normalized()
+        rm = Matrix((t, n, b)).transposed()
+        re = rm.to_euler()
+        rt = 0.0130 - 0.0025 * u
+        rw = 0.0078 - 0.0030 * u
+        rn = 0.0020
+        loc = sp - n * 0.0012
+        brow_items.append(((loc.x, loc.y, loc.z), (rt, rn, rw), (re.x, re.y, re.z), 10, 6))
+    add_part(merged_ellipsoid_mesh("brow_" + sname, brow_items), "clay_brow_mouth",
+             "merged flat ellipsoid brow strip (pressed clay band, 17 overlapping spots along bx +-(0.034+0.104u), bz EYE_Z+0.052+0.0130 sin(pi u)^1.1 +0.0025u, tangent radius 0.0130->0.0105, face-normal thickness radius 0.0020, width radius 0.0078->0.0048, centers buried 0.0012 along the normal, head normal/tangent oriented, 10x6, clay_brow_mouth #8A5138)")
+
+# Mouth (v9 rebuild): closed natural no-teeth smile — smaller softer rose lips (LIP_HALF 0.0440, LIP_LOWER_HALF 0.0420, MOUTH_HALF 0.0380, thickness x0.85, clay_lips #D99A84),
+# corners lifted +0.0100 (slightly warmer smile), thinner upper lip / fuller lower lip, natural cupid's-bow,
+# very thin soft clay_brow_mouth mouth_line radius 0.0004 between the lips; no teeth and no mouth interior part.
+LIP_HALF = 0.0440
+LIP_LOWER_HALF = 0.0420
+MOUTH_HALF = 0.0380
+SMILE_LIFT = 0.0100
+LIP_UPPER_W = 0.00595
+LIP_UPPER_T = 0.00799
+LIP_LOWER_W = 0.00884
+LIP_LOWER_T = 0.01012
 
 
 def mouth_line_z(x):
@@ -1588,9 +1603,9 @@ def smile_lip_mesh(name, half, width_r, thick_r, is_upper, radial=14):
 
 
 add_part(smile_lip_mesh("lip_upper", LIP_HALF, LIP_UPPER_W, LIP_UPPER_T, True, radial=14),
-         "clay_lips", "symmetric flattened lock (closed soft cupid's-bow upper lip, clay_lips #F5C2BB, half-width +-0.0735, width_r 0.0070, thick_r 0.0094, corners taper 0.28/0.42, bow 0.0014, center seam lifted +0.0128 at corners)")
+         "clay_lips", "symmetric flattened lock (closed soft cupid's-bow upper lip, clay_lips #D99A84, half-width +-0.0440, width_r 0.00595, thick_r 0.00799, corners taper 0.28/0.42, bow 0.0014, center seam lifted +0.0100 at corners)")
 add_part(smile_lip_mesh("lip_lower", LIP_LOWER_HALF, LIP_LOWER_W, LIP_LOWER_T, False, radial=14),
-         "clay_lips", "symmetric flattened lock (closed fuller lower lip, clay_lips #F5C2BB, half-width +-0.0715, width_r 0.0104, thick_r 0.0119, corners taper 0.28/0.42, meets the upper lip at the mouth line, corners lifted +0.0128)")
+         "clay_lips", "symmetric flattened lock (closed fuller lower lip, clay_lips #D99A84, half-width +-0.0420, width_r 0.00884, thick_r 0.01012, corners taper 0.28/0.42, meets the upper lip at the mouth line, corners lifted +0.0100)")
 mouth_line_pts = []
 for i in range(11):
     u = -1.0 + 2.0 * i / 10.0
@@ -1600,9 +1615,9 @@ for i in range(11):
     sy = head_surface_y(sx, sz) - off
     mouth_line_pts.append((sx, sy, sz))
 add_part(swept_tube("mouth_line", mouth_line_pts, 0.0004, radial=6, samples_per_seg=4, end_radius=0.0004),
-         "clay_brow_mouth", "swept tube (very thin soft clay_brow_mouth #A76B53 closed-smile line between the lips, half-width +-0.064, corners lifted +0.0128, radius 0.0004, 11 points)")
+         "clay_brow_mouth", "swept tube (very thin soft clay_brow_mouth #8A5138 closed-smile line between the lips, half-width +-0.0380, corners lifted +0.0100, radius 0.0004, 11 points)")
 
-# ---- Freckles (round 7 v5): one merged part of 60 subtle small flat ellipsoid spots widely scattered on the face
+# ---- Freckles (v9 rebuild): one merged part of 60 subtle small flat ellipsoid spots widely scattered on the face
 # Deterministic fixed coordinate list (no random module): x, z, half-width x, half-height z, roll deg. The fixed base
 # scatter is remapped deterministically onto the narrower/longer v3 face (x * 0.85, z relative to eye * 1.10) and
 # the spot sizes trimmed (x 0.0010..0.0024, z 0.0009..0.0020). Sparse spots across nose bridge/upper sides, both
@@ -1661,15 +1676,15 @@ for fi, (fx, fz, frx, frz, froll) in enumerate(FRECKLE_SPOTS):
     fth = 0.00046 + 0.00012 * (((fi * 5) % 3) / 2.0)
     freckle_items.append(((floc.x, floc.y, floc.z), (nfrx, fth, nfrz), (re.x, re.y, re.z), 7, 3))
 add_part(merged_ellipsoid_mesh("freckles", freckle_items), "clay_freckle",
-         "merged flat ellipsoid freckle spots (%d spots, clay_freckle #E8C1B0, fixed v4 scatter x*0.85 / relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush center +0.00012 normal, segments 7 rings 3, scattered on nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters)" % len(FRECKLE_SPOTS))
+         "merged flat ellipsoid freckle spots (%d spots, clay_freckle #E3B49C, fixed v4 scatter x*0.85 / relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush center +0.00012 normal, segments 7 rings 3, scattered on nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters)" % len(FRECKLE_SPOTS))
 
-# ---- Clay hair (round 7 v5, 87 parts) -------------------------------------------------------
-# Center-part wavy calmer copper hair over a warm copper-brown deep under-cap (clay_hair_deep #B06E4B):
+# ---- Clay hair (v9 rebuild, 83 parts) -------------------------------------------------------
+# Center-part wavy calmer copper hair over a warm copper-brown deep under-cap (clay_hair_deep #9E5C3B):
 #   base cap 1 + crown clumps 17 + outer 3-lobe long locks 16 + mid 2-lobe layer locks 8 +
 #   inner deep locks 5 + face-side layer locks 4 + chest-front wavy locks 8 + surface strand ribs 16 +
-#   fine strand ribs 8 + flyaways 4 = 87 parts (copper #DE9A6E except cap + inner deep locks; 17 crown clumps).
+#   fine strand ribs 8 = 83 parts (copper #D98A5F except cap + inner deep locks; 17 crown clumps; flyaways removed).
 add_part(hair_cap_mesh("hair_cap"), "clay_hair_deep",
-         "warm copper-brown deep under-scalp cap (clay_hair_deep #B06E4B, 1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove depth -0.0030 width 0.010 from forehead hairline over crown, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004 inside head)")
+         "warm copper-brown deep under-scalp cap (clay_hair_deep #9E5C3B, 1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove depth -0.0030 width 0.010 from forehead hairline over crown, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004 inside head)")
 
 
 def _mirror_lock(d):
@@ -1748,10 +1763,10 @@ def lock_taper_factors(t, root=0.55, end_w=0.42, end_t=0.40, shrink0=0.58):
 
 
 # --- 2. Crown clumps (17, copper): 3-lobe locks snapped along the cap surface, rewritten around the
-# center part x = 0 (round 7 v5): pairs r01..r04 / l01..l04 start on the part meridian from the front
+# center part x = 0 (v9 rebuild): pairs r01..r04 / l01..l04 start on the part meridian from the front
 # hairline (root buried inside the hairline) over the crown to the back and sweep out to the front-side, side
 # and side-back; pairs b01..b04 start on the back part meridian and cover the upper back; bridging pair
-# r05/l05 covers the upper side-back gap. v5 additions: single centered front bridge c01 runs down the front
+# r05/l05 covers the upper side-back gap. Reshape additions: single centered front bridge c01 runs down the front
 # center meridian (az -90, pol 4..52) from the front crown pole over the exposed cap so the top-front center
 # valley and forehead-top V gap are covered by one broad smooth copper clump (tapering to a soft point at the
 # hairline, leaving only the thin part crease elsewhere), and bridging pair r06/l06 fills the front-side
@@ -1863,7 +1878,7 @@ for cname, ctrl_azpol, cw, ct, off_base, off_peak, croot in CROWN_CLUMPS:
         out_dirs.append(d)
         wr_list.append(wr)
         tr_list.append(tr)
-    # Center part (round 7 v5): the front root clumps (y <= -0.10, forehead hairline/upper forehead) are
+    # Center part (v9 rebuild): the front root clumps (y <= -0.10, forehead hairline/upper forehead) are
     # allowed to overlap across x = 0 so the cap/forehead skin never opens as a spike or wedge at the part;
     # the clearance then blends smoothly over y -0.10..-0.03 to the fine CROWN_PART_CLEAR 0.0020 groove
     # (~0.004 wide) over the crown, which reads as one thin continuous part crease instead of a deep gap.
@@ -1916,7 +1931,7 @@ for cname, ctrl_azpol, cw, ct, off_base, off_peak, croot in CROWN_CLUMPS:
     add_part(path_lobe_lock_mesh("hair_crown_" + cname, centers, wr_list, tr_list, out_dirs, radial=CROWN_RADIAL,
                                  lobes=CROWN_LOBES, groove=CROWN_GROOVE, lobe_phase=CROWN_PHASE),
              "clay_hair_copper",
-             "3-lobe crown clump (copper #DE9A6E, cap-snapped Catmull path %d samples, center part root buried inside hairline, width_r %.3f, thick_r %.3f, lobes 3 groove %.2f, root lift %.4f, peak %.4f, end lift %.4f, root factor %.2f, root tuck-embed %.3f (hairline roots only, pole roots lifted), taper t=%.2f..%.2f to width %.2f / thick %.2f, tip embed %.3f from t=%.2f, center-part clearance %.4f, radial %d)"
+             "3-lobe crown clump (copper #D98A5F, cap-snapped Catmull path %d samples, center part root buried inside hairline, width_r %.3f, thick_r %.3f, lobes 3 groove %.2f, root lift %.4f, peak %.4f, end lift %.4f, root factor %.2f, root tuck-embed %.3f (hairline roots only, pole roots lifted), taper t=%.2f..%.2f to width %.2f / thick %.2f, tip embed %.3f from t=%.2f, center-part clearance %.4f, radial %d)"
              % (CROWN_SAMPLES, cw, ct, CROWN_GROOVE, off_base, off_peak, CROWN_END_LIFT, croot, root_embed,
                 CROWN_TAPER_START, CROWN_TAPER_END, CROWN_END_W, CROWN_END_T, CROWN_EMBED_DEPTH,
                 CROWN_EMBED_START, CROWN_PART_CLEAR, CROWN_RADIAL))
@@ -1957,7 +1972,7 @@ for i, d in enumerate(HAIR_LONG):
     add_part(ellipse_lock_mesh(lname, centers, wr_list, tr_list, radial=12, lobes=HAIR_LONG_LOBES,
                                groove=d["groove"], lobe_phase=HAIR_LONG_PHASE),
              "clay_hair_copper",
-             "3-lobe long wave lock (outer layer, copper #DE9A6E, phi %.1f deg, z_top %.2f, z_end %.2f, layer %+.3f, width_r %.3f, thick_r %.3f, lobes 3 groove %.2f, tangent amp %.3f cycles %.1f, radial S-wave %.3f cycles2 %.1f, swirl %+.0f deg, n=28, radial=12)"
+             "3-lobe long wave lock (outer layer, copper #D98A5F, phi %.1f deg, z_top %.2f, z_end %.2f, layer %+.3f, width_r %.3f, thick_r %.3f, lobes 3 groove %.2f, tangent amp %.3f cycles %.1f, radial S-wave %.3f cycles2 %.1f, swirl %+.0f deg, n=28, radial=12)"
              % (d["phi"], d["z_top"], d["z_end"], d["layer"], d["width"], d["thick"], d["groove"],
                 d["amp"], d["cycles"], d["radial_amp"], d["cycles2"], d["swirl"]))
 
@@ -1979,7 +1994,7 @@ for i, d in enumerate(HAIR_MID):
                             radial_amp=d["radial_amp"], cycles2=d["cycles2"], phase2=d["phase2"],
                             root_tuck=0.028, lobes=2, groove=0.21, lobe_phase=math.pi, end_curl=d["end_curl"]),
              "clay_hair_copper",
-             "2-lobe mid layer lock (copper #DE9A6E, phi %.1f deg, z_top %.2f, z_end %.2f, radial_off %+.3f, width_r %.3f, thick_r %.3f, lobes 2 groove 0.21, amp %.3f cycles %.1f, radial %.3f, swirl %+.0f deg, end_curl %.3f, n=20, radial=10)"
+             "2-lobe mid layer lock (copper #D98A5F, phi %.1f deg, z_top %.2f, z_end %.2f, radial_off %+.3f, width_r %.3f, thick_r %.3f, lobes 2 groove 0.21, amp %.3f cycles %.1f, radial %.3f, swirl %+.0f deg, end_curl %.3f, n=20, radial=10)"
              % (d["phi"], d["z_top"], d["z_end"], d["radial_off"], d["width"], d["thick"],
                 d["amp"], d["cycles"], d["radial_amp"], d["swirl"], d["end_curl"]))
 
@@ -1997,7 +2012,7 @@ for i, d in enumerate(HAIR_INNER):
                             d["phase"], d["swirl"], radius_off=-0.03, radial=10,
                             radial_amp=d["radial_amp"], cycles2=d["cycles2"], phase2=d["phase2"]),
              "clay_hair_deep",
-             "deep inner wave lock (clay_hair_deep #B06E4B, phi %.0f deg, radius -0.03, z_top 1.04, z_end %.2f, width_r 0.050, thick_r 0.029, amp %.3f, cycles 1.5, radial %.3f, swirl %+.0f deg, n=28, radial=10)"
+             "deep inner wave lock (clay_hair_deep #9E5C3B, phi %.0f deg, radius -0.03, z_top 1.04, z_end %.2f, width_r 0.050, thick_r 0.029, amp %.3f, cycles 1.5, radial %.3f, swirl %+.0f deg, n=28, radial=10)"
              % (d["phi"], d["z_end"], d["amp"], d["radial_amp"], d["swirl"]))
 
 # --- 6. Face-side layer locks (4, copper): hair_side_r01/l01 (inner/longer) and hair_side_r02/l02
@@ -2007,31 +2022,33 @@ for i, d in enumerate(HAIR_INNER):
 HAIR_SIDE_WAY_01 = [
     (0.155, -0.020, 1.032), (0.178, -0.026, 1.008), (0.197, -0.022, 0.974),
     (0.213, 0.000, 0.934), (0.227, 0.036, 0.888), (0.232, 0.054, 0.840), (0.231, 0.054, 0.786),
-    (0.222, 0.028, 0.720), (0.208, -0.026, 0.628), (0.180, -0.050, 0.528),
+    (0.222, 0.040, 0.720), (0.208, 0.040, 0.630), (0.196, 0.070, 0.540), (0.180, 0.110, 0.440),
 ]
 HAIR_SIDE_WAY_02 = [
     (0.148, -0.024, 1.046), (0.172, -0.030, 1.024), (0.194, -0.024, 0.992),
     (0.215, -0.002, 0.952), (0.234, 0.030, 0.902), (0.243, 0.050, 0.850), (0.243, 0.052, 0.790),
-    (0.238, 0.028, 0.720), (0.227, -0.012, 0.648), (0.206, -0.042, 0.590), (0.181, -0.058, 0.548),
+    (0.238, 0.035, 0.720), (0.227, 0.035, 0.650), (0.206, 0.060, 0.560), (0.181, 0.105, 0.440),
 ]
 for side, sname in ((1.0, "r"), (-1.0, "l")):
     add_part(hair_side_lock("hair_side_%s01" % sname, side, HAIR_SIDE_WAY_01, 0.044, 0.026,
                             0.013, 1.25, 0.6),
              "clay_hair_copper",
-             "symmetric face-side layer lock 01 (copper #DE9A6E inner/longer layer, x scaled to the narrower head 0.155..0.232, forward-shifted upper temple path y -0.020..-0.026 -> behind ear, root inside cap z 1.032 -> z_end 0.528, width_r 0.044, thick_r 0.026, +-0.013 1.25-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.227..0.232 y +0.036..+0.054 so the lobe/stud stay visible, Catmull-Rom)")
+             "symmetric face-side layer lock 01 (copper #D98A5F inner/longer layer, x scaled to the narrower head 0.155..0.232, forward-shifted upper temple path y -0.020..-0.026 -> behind ear, root inside cap z 1.032 -> z_end 0.440 buried behind the shoulder (+Y tail through cowl y +0.070 at z 0.540), width_r 0.044, thick_r 0.026, +-0.013 1.25-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.227..0.232 y +0.036..+0.054 so the lobe/stud stay visible, Catmull-Rom)")
     add_part(hair_side_lock("hair_side_%s02" % sname, side, HAIR_SIDE_WAY_02, 0.048, 0.028,
                             0.011, 1.05, 2.2),
              "clay_hair_copper",
-             "symmetric face-side layer lock 02 (copper #DE9A6E outer/shorter layer, x 0.148..0.243, forward-shifted upper temple path y -0.024..-0.030 -> behind ear, root inside cap z 1.046 -> z_end 0.548, width_r 0.048, thick_r 0.028, +-0.011 1.05-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.234..0.243 y +0.030..+0.052 so the lobe/stud stay visible, Catmull-Rom)")
+             "symmetric face-side layer lock 02 (copper #D98A5F outer/shorter layer, x 0.148..0.243, forward-shifted upper temple path y -0.024..-0.030 -> behind ear, root inside cap z 1.046 -> z_end 0.440 buried behind the shoulder (+Y tail through cowl y +0.060 at z 0.560), width_r 0.048, thick_r 0.028, +-0.011 1.05-cycle horizontal wave, covering the temple down to the narrower head and wrapping above/behind the ear at x 0.234..0.243 y +0.030..+0.052 so the lobe/stud stay visible, Catmull-Rom)")
 
-# --- 6b. Chest-front wavy locks (8, copper): hair_front_00..07 — round 7 v5: four overlapping slimmer
+# --- 6b. Chest-front wavy locks (8, copper): hair_front_00..07 — v9 rebuild: four overlapping slimmer
 # strands per side in 4 layers: 00/04 inner short face-frame from the temple hairline down beside the face
-# to z~0.555, 01/05 neck-side strand filling beside the neck to z~0.49, 02/06 long chest strand beside the
-# neck over cowl/coat front to z~0.43, 03/07 outer shoulder strand to z~0.47. Roots are buried inside the
-# hair cap, falling beside the face in front of the ear, draped close to the cowl/shoulder/coat surface
-# without penetration. 3-lobe cross-section, groove 0.26..0.30, width 0.026..0.036, thick 0.018..0.023,
-# n 24..28, radial 10..12, distinct loose S-wave (x 0.022..0.028 + y 0.012..0.016), long flat-pointed
-# tapered ends (end_w 0.27..0.31, end_t 0.23..0.27). Coat/cowl/sleeve geometry itself is unchanged.
+# to z 0.540, 01/05 neck-side strand filling beside the neck to z 0.540, 02/06 long chest strand beside the
+# neck over cowl/coat front to z 0.540, 03/07 outer shoulder strand to z 0.540 (v9 fix: all four ends raised
+# into the cowl torus z 0.535+-0.06 r 0.162 and moved toward the neck (+Y, y -0.040..-0.060) so the tips
+# bury behind the coat front and vanish from view). Roots are buried inside the hair cap, falling beside the
+# face in front of the ear, draped close to the cowl/shoulder/coat surface without penetration. 3-lobe cross-section,
+# groove 0.26..0.30, width 0.026..0.036, thick 0.018..0.023, n 24..28, radial 10..12, distinct loose S-wave
+# (x 0.022..0.028 + y 0.012..0.016), long flat-pointed ends scaled 0.7x (end_w 0.189..0.217, end_t 0.161..0.189).
+# Coat/cowl/sleeve geometry itself is unchanged.
 FRONT_STORE = {}
 
 
@@ -2072,51 +2089,48 @@ def hair_front_lock(name, side, way_xyz, width_r, thick_r, wave_x, wave_y, cycle
 HAIR_FRONT_INNER = [
     (0.112, -0.106, 1.052), (0.150, -0.150, 0.995), (0.176, -0.162, 0.940),
     (0.185, -0.166, 0.885), (0.188, -0.164, 0.825), (0.187, -0.162, 0.765),
-    (0.185, -0.162, 0.705), (0.180, -0.170, 0.650), (0.171, -0.174, 0.605),
-    (0.160, -0.176, 0.575), (0.150, -0.178, 0.555),
+    (0.185, -0.162, 0.705), (0.180, -0.170, 0.650), (0.171, -0.168, 0.610), (0.160, -0.145, 0.580), (0.150, -0.095, 0.556), (0.150, -0.060, 0.540),
 ]
 HAIR_FRONT_NECK = [
     (0.110, -0.110, 1.055), (0.148, -0.152, 0.996), (0.176, -0.164, 0.938),
     (0.187, -0.168, 0.880), (0.189, -0.168, 0.818), (0.190, -0.172, 0.755),
-    (0.187, -0.180, 0.695), (0.178, -0.190, 0.635), (0.168, -0.196, 0.585),
-    (0.160, -0.196, 0.540), (0.154, -0.188, 0.505), (0.148, -0.174, 0.488),
+    (0.187, -0.180, 0.695), (0.178, -0.190, 0.635), (0.168, -0.180, 0.595), (0.160, -0.150, 0.570), (0.154, -0.100, 0.552), (0.148, -0.055, 0.540),
 ]
 HAIR_FRONT_MIDDLE = [
     (0.108, -0.112, 1.056), (0.146, -0.154, 0.996), (0.172, -0.165, 0.945),
     (0.188, -0.168, 0.890), (0.196, -0.166, 0.828), (0.198, -0.164, 0.768),
-    (0.197, -0.172, 0.708), (0.193, -0.188, 0.650), (0.186, -0.200, 0.598),
-    (0.179, -0.208, 0.558), (0.168, -0.210, 0.515), (0.156, -0.208, 0.482),
-    (0.145, -0.198, 0.458), (0.136, -0.172, 0.440), (0.128, -0.150, 0.430),
+    (0.197, -0.172, 0.708), (0.193, -0.188, 0.650), (0.186, -0.195, 0.600), (0.179, -0.180, 0.580), (0.168, -0.140, 0.566),
+    (0.156, -0.105, 0.558), (0.145, -0.080, 0.550), (0.136, -0.065, 0.545), (0.128, -0.060, 0.540),
 ]
 HAIR_FRONT_OUTER = [
     (0.118, -0.112, 1.050), (0.160, -0.144, 0.985), (0.200, -0.112, 0.938),
     (0.226, -0.038, 0.900), (0.239, 0.040, 0.862), (0.241, 0.056, 0.820),
     (0.236, 0.018, 0.770), (0.232, -0.042, 0.720), (0.230, -0.088, 0.670),
-    (0.228, -0.112, 0.620), (0.224, -0.122, 0.575), (0.218, -0.110, 0.535),
-    (0.214, -0.094, 0.500), (0.208, -0.084, 0.470),
+    (0.228, -0.112, 0.620), (0.224, -0.085, 0.590), (0.218, -0.065, 0.565),
+    (0.214, -0.050, 0.550), (0.208, -0.040, 0.540),
 ]
 for side, sname in ((1.0, "r"), (-1.0, "l")):
     b0 = 0 if side > 0 else 4
     add_part(hair_front_lock("hair_front_%02d" % b0, side, HAIR_FRONT_INNER,
                              0.026, 0.018, 0.024, 0.012, 1.8, 0.5, 1.4, n=26, radial=10, groove=0.28,
-                             end_w=0.28, end_t=0.24),
+                             end_w=0.196, end_t=0.168),
              "clay_hair_copper",
-             "3-lobe chest-front wavy lock (layer 1 inner short face-frame strand from buried temple-hairline root -> beside the face x 0.185 y -0.166 -> thin clavicle end z_end 0.555, width_r 0.026, thick_r 0.018, lobes 3 groove 0.28, S-wave 0.024 x 1.8 cycles + y 0.012, long flat-pointed ends 0.28/0.24, n=26, radial 10)")
+             "3-lobe chest-front wavy lock (layer 1 inner short face-frame strand from buried temple-hairline root -> beside the face x 0.185 y -0.166 -> thin end z_end 0.540 buried inside the cowl torus (y -0.060, behind the coat front), width_r 0.026, thick_r 0.018, lobes 3 groove 0.28, S-wave 0.024 x 1.8 cycles + y 0.012, long flat-pointed ends 0.196/0.168 (0.7x), n=26, radial 10)")
     add_part(hair_front_lock("hair_front_%02d" % (b0 + 1), side, HAIR_FRONT_NECK,
                              0.028, 0.019, 0.026, 0.014, 1.6, 2.1, 0.8, n=24, radial=10, groove=0.27,
-                             end_w=0.27, end_t=0.23),
+                             end_w=0.189, end_t=0.161),
              "clay_hair_copper",
-             "3-lobe chest-front wavy lock (layer 2 neck-side strand from buried temple root -> fills beside the neck x 0.16..0.19 -> thin end z_end 0.488, width_r 0.028, thick_r 0.019, lobes 3 groove 0.27, S-wave 0.026 x 1.6 cycles + y 0.014, long flat-pointed ends 0.27/0.23, n=24, radial 10)")
+             "3-lobe chest-front wavy lock (layer 2 neck-side strand from buried temple root -> fills beside the neck x 0.16..0.19 -> thin end z_end 0.540 buried inside the cowl torus (y -0.055, behind the coat front), width_r 0.028, thick_r 0.019, lobes 3 groove 0.27, S-wave 0.026 x 1.6 cycles + y 0.014, long flat-pointed ends 0.189/0.161 (0.7x), n=24, radial 10)")
     add_part(hair_front_lock("hair_front_%02d" % (b0 + 2), side, HAIR_FRONT_MIDDLE,
                              0.032, 0.021, 0.028, 0.015, 1.6, 0.4, 2.4, n=28, radial=11, groove=0.26,
-                             end_w=0.30, end_t=0.26),
+                             end_w=0.210, end_t=0.182),
              "clay_hair_copper",
-             "3-lobe chest-front wavy lock (layer 3 long chest strand from buried forehead/temple root -> beside neck/face -> over cowl/coat front to chest z_end 0.430, width_r 0.032, thick_r 0.021, lobes 3 groove 0.26, S-wave 0.028 x 1.6 cycles + y 0.015, close to the cowl/coat surface without penetration, long flat-pointed ends 0.30/0.26, n=28, radial 11)")
+             "3-lobe chest-front wavy lock (layer 3 long chest strand from buried forehead/temple root -> beside neck/face -> over cowl/coat front, end z_end 0.540 buried inside the cowl torus (y -0.060, behind the coat front), width_r 0.032, thick_r 0.021, lobes 3 groove 0.26, S-wave 0.028 x 1.6 cycles + y 0.015, close to the cowl/coat surface without penetration, long flat-pointed ends 0.210/0.182 (0.7x), n=28, radial 11)")
     add_part(hair_front_lock("hair_front_%02d" % (b0 + 3), side, HAIR_FRONT_OUTER,
                              0.036, 0.023, 0.022, 0.016, 1.5, 0.9, 2.0, n=26, radial=12, groove=0.30,
-                             end_w=0.31, end_t=0.27),
+                             end_w=0.217, end_t=0.189),
              "clay_hair_copper",
-             "3-lobe chest-front wavy lock (layer 4 outer shoulder strand from buried temple cap root -> wraps behind the ear at x 0.239 y +0.040..0.056 so the ear stays visible -> over the outer shoulder/cowl edge to z_end 0.470, width_r 0.036, thick_r 0.023, lobes 3 groove 0.30, S-wave 0.022 x 1.5 cycles + y 0.016, close to the shoulder surface without penetration, long flat-pointed ends 0.31/0.27, n=26, radial 12)")
+             "3-lobe chest-front wavy lock (layer 4 outer shoulder strand from buried temple cap root -> wraps behind the ear at x 0.239 y +0.040..0.056 so the ear stays visible -> over the outer shoulder/cowl edge, end z_end 0.540 buried inside the cowl torus (y -0.040, behind the coat front), width_r 0.036, thick_r 0.023, lobes 3 groove 0.30, S-wave 0.022 x 1.5 cycles + y 0.016, close to the shoulder surface without penetration, long flat-pointed ends 0.217/0.189 (0.7x), n=26, radial 12)")
 
 # --- 7. Surface strand ribs (16, copper, kept): thin tapered tubes riding on the ridges (~72% exposed),
 # n=16, radius 0.0045..0.0052. 12 crown ribs follow the 12 main crown clump ridges; 4 outer lock ribs follow
@@ -2133,7 +2147,7 @@ for i, (centers, out_dirs, wr_list, tr_list) in enumerate(CROWN_STORE[:12]):
         rr = HAIR_RIB_RADIUS * (0.40 + 0.60 * (math.sin(math.pi * u) ** 0.6))
         samples.append((surf + nrm * (rr * 0.25), rr))
     add_part(cap_strand_mesh(rname, samples, radial=6), "clay_hair_copper",
-             "tapered crown clump ridge rib (copper #DE9A6E, follows hair_crown_%s ridge, radius 0.0052 tapered ends, radial 6, n=%d, center +0.25r above clump surface, ~72%% exposed)"
+             "tapered crown clump ridge rib (copper #D98A5F, follows hair_crown_%s ridge, radius 0.0052 tapered ends, radial 6, n=%d, center +0.25r above clump surface, ~72%% exposed)"
              % (CROWN_CLUMPS[i][0], len(samples)))
 
 HAIR_RIB_LOCK_INDICES = [0, 4, 11, 15]
@@ -2157,7 +2171,7 @@ for j, li in enumerate(HAIR_RIB_LOCK_INDICES):
         rr = base_r * (0.40 + 0.60 * (math.sin(math.pi * u) ** 0.6))
         samples.append((surf + nrm * (rr * 0.25), rr))
     add_part(cap_strand_mesh(rname, samples, radial=6), "clay_hair_copper",
-             "tapered outer lock ridge rib (copper #DE9A6E, follows hair_long_%02d ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=%d, center +0.25r above lock surface, ~72%% exposed)"
+             "tapered outer lock ridge rib (copper #D98A5F, follows hair_long_%02d ridge, radius 0.0045..0.0050 tapered ends, radial 6, n=%d, center +0.25r above lock surface, ~72%% exposed)"
              % (li, len(samples)))
 
 # --- 7b. Fine strand ribs (8, copper): thin tapered tubes on the front strands + outer long lock ridges
@@ -2176,7 +2190,7 @@ for j, fname in enumerate(HAIR_FINE_FRONT):
         rr = f_r * (0.35 + 0.65 * (math.sin(math.pi * u) ** 0.6))
         samples.append((surf + nrm * (rr * 0.30), rr))
     add_part(cap_strand_mesh("hair_rib_fine_%02d" % j, samples, radial=5), "clay_hair_copper",
-             "tapered fine front-strand rib (copper #DE9A6E, follows %s ridge, radius %.4f tapered ends, radial 5, n=%d, center +0.30r above strand surface, ~70%% exposed)"
+             "tapered fine front-strand rib (copper #D98A5F, follows %s ridge, radius %.4f tapered ends, radial 5, n=%d, center +0.30r above strand surface, ~70%% exposed)"
              % (fname, f_r, len(samples)))
 HAIR_FINE_LONG = [2, 6, 9, 13]
 for j, li in enumerate(HAIR_FINE_LONG):
@@ -2198,39 +2212,11 @@ for j, li in enumerate(HAIR_FINE_LONG):
         rr = base_r * (0.35 + 0.65 * (math.sin(math.pi * u) ** 0.6))
         samples.append((surf + nrm * (rr * 0.30), rr))
     add_part(cap_strand_mesh("hair_rib_fine_%02d" % (4 + j), samples, radial=5), "clay_hair_copper",
-             "tapered fine outer lock rib (copper #DE9A6E, follows hair_long_%02d ridge, radius %.4f tapered ends, radial 5, n=%d, center +0.30r above lock surface, ~70%% exposed)"
+             "tapered fine outer lock rib (copper #D98A5F, follows hair_long_%02d ridge, radius %.4f tapered ends, radial 5, n=%d, center +0.30r above lock surface, ~70%% exposed)"
              % (li, base_r, len(samples)))
 
-# --- 8. Flyaways (4, copper): 2 per side (temple/behind-ear + above-shoulder), gentle flow-following
-# wisps that protrude only ~0.008..0.015 outside the narrower hair silhouette (no U-hooks, vertical tails or top spikes).
-HAIR_FLY_SPECS = [
-    ("00", [(0.270, 0.056, 0.908), (0.289, 0.062, 0.897), (0.298, 0.068, 0.884),
-            (0.299, 0.072, 0.870), (0.290, 0.075, 0.856), (0.275, 0.076, 0.847)], 0.0078, 0.0064),
-    ("01", [(0.284, 0.006, 0.610), (0.296, 0.001, 0.592), (0.301, -0.003, 0.572),
-            (0.296, -0.006, 0.555), (0.282, -0.008, 0.542)], 0.0086, 0.0070),
-]
-HAIR_FLY_ALL = list(HAIR_FLY_SPECS) + [("0%d" % (2 + i), [(-x, y, z) for (x, y, z) in pts], fw_r, ft_r)
-                                       for i, (_, pts, fw_r, ft_r) in enumerate(HAIR_FLY_SPECS)]
-for fname, ctrl, fw_r, ft_r in HAIR_FLY_ALL:
-    smp = catmull_rom(ctrl, 4)
-    n = len(smp)
-    centers = []
-    out_dirs = []
-    wr_list = []
-    tr_list = []
-    for k, q in enumerate(smp):
-        t = k / float(n - 1)
-        grow = 0.45 + 0.55 * sstep(0.0, 0.18, t)
-        shrink = 1.0 - 0.80 * sstep(0.35, 1.0, t)
-        centers.append(q)
-        out_dirs.append((q - HEAD_C).normalized())
-        wr_list.append(fw_r * grow * shrink)
-        tr_list.append(ft_r * grow * shrink)
-    add_part(path_lobe_lock_mesh("hair_fly_" + fname, centers, wr_list, tr_list, out_dirs, radial=8,
-                                 lobes=0, groove=0.0, head_scale=0.5, tail_scale=0.5),
-             "clay_hair_copper",
-             "tapered flyaway wisp (copper #DE9A6E, width_r %.4f, thick_r %.4f, gentle flow-following Catmull-Rom arc, n=%d, radial 8, root 0.45 tip 0.20)"
-             % (fw_r, ft_r, n))
+# --- 8. Flyaways removed (v9 rebuild): the 4 protruding flyaway wisps were dropped so no hair spike
+# sticks out of the silhouette (hair parts 87 -> 83).
 
 # ---- Deterministic manual merge -------------------------------------------------------------
 mats = list(MATS.values())
@@ -2661,18 +2647,19 @@ if bbox_ok:
                 i, gmin[i], gmax[i], exp_min[i], exp_max[i]))
 checks["bbox_matches_mesh"] = bbox_ok
 
-# Required part coverage (round 7 v5 bust composition; hair 87 parts, ears 7 parts/side, nose 5 parts,
-# bright rose closed no-teeth smile, bright open soft-lidded almond eyes with lower lids, single merged freckles part).
+# Required part coverage (v9 rebuild bust composition; 128 parts total, hair 83 parts, ears 7 parts/side,
+# nose 1 single loft, buried-bead concentric eyes with partial-sphere eyelid caps, pressed brow strips,
+# closed no-teeth smile, single merged freckles part).
 part_names = set(p["name"] for p in meta_parts)
 part_mat = {p["name"]: p["material"] for p in meta_parts}
 required_part_groups = {
     "head": ["head"],
     "eyes": ["sclera_r", "sclera_l", "iris_rim_r", "iris_rim_l", "iris_r", "iris_l",
              "pupil_r", "pupil_l", "eye_hi_r", "eye_hi_l",
-             "upper_lash_r", "upper_lash_l", "upper_lid_r", "upper_lid_l",
+             "upper_lid_r", "upper_lid_l",
              "lower_lid_r", "lower_lid_l"],
     "brows": ["brow_r", "brow_l"],
-    "nose": ["nose", "nose_bridge", "nose_wing_r", "nose_wing_l", "nose_columella"],
+    "nose": ["nose_bridge"],
     "lips": ["lip_upper", "lip_lower", "mouth_line"],
     "freckles": ["freckles"],
     "ears": ["ear_base_r", "ear_base_l", "ear_helix_r", "ear_helix_l",
@@ -2687,8 +2674,7 @@ required_part_groups = {
                     "hair_inner_01", "hair_side_r01", "hair_side_l02",
                     "hair_front_00", "hair_front_01", "hair_front_02", "hair_front_03",
                     "hair_front_04", "hair_front_05", "hair_front_06", "hair_front_07",
-                    "hair_rib_00", "hair_rib_15", "hair_rib_fine_00", "hair_rib_fine_07",
-                    "hair_fly_00"],
+                    "hair_rib_00", "hair_rib_15", "hair_rib_fine_00", "hair_rib_fine_07"],
     "neck": ["neck"],
     "scarf_cowl": ["scarf_cowl", "scarf_shoulder", "cowl_inner_roll"],
     "mint_coat": ["coat_body", "coat_arm_r", "coat_arm_l"],
@@ -2705,11 +2691,11 @@ deep_hair_parts = ["hair_cap", "hair_inner_01", "hair_inner_02", "hair_inner_03"
 deep_bad = [nm for nm in deep_hair_parts if part_mat.get(nm) != "clay_hair_deep"]
 hair_parts_all = [nm for nm in part_names if nm.startswith("hair_")]
 checks["composition_parts_present"] = (
-    len(missing_groups) == 0 and len(deep_bad) == 0 and len(hair_parts_all) == 87
+    len(missing_groups) == 0 and len(deep_bad) == 0 and len(hair_parts_all) == 83
     and part_mat.get("freckles") == "clay_freckle"
 )
-if len(hair_parts_all) != 87:
-    problems.append("expected 87 hair parts, got %d" % len(hair_parts_all))
+if len(hair_parts_all) != 83:
+    problems.append("expected 83 hair parts, got %d" % len(hair_parts_all))
 if missing_groups:
     problems.append("missing composition part groups: %s" % missing_groups)
 if deep_bad:
@@ -2760,7 +2746,7 @@ meta = {
     "generator": "stage3/tools/blender/build_clay_rena.py",
     "build_date": BUILD_DATE,
     "blender_version": bpy.app.version_string,
-    "purpose": "Rena clay bust 7th POC (v5 micro polish) for the teaser — round-7 v5 micro polish: 15 material slots (clay_freckle #E8C1B0 no normal map -> pbr_prims 8; 2 shared embedded normal maps), palette clay_skin #F7E1DB, clay_blush #EBC3BB, clay_brow_mouth #A76B53, clay_lips #F5C2BB, clay_hair_copper #DE9A6E, clay_hair_deep #B06E4B, clay_iris_rim #5C5742, clay_iris_hazel #9A9470, clay_pupil #2B211C, clay_sclera #F5EADF, remaining clay_coat_mint #9CBFAD, clay_knit_cream #F1E4CB, clay_pearl #FFF7E8, clay_button #C9B38F unchanged; 138 parts total (hair 87 + body/face/ears/nose/etc 51); head (deformed asymmetric parametric ellipsoid, HEAD_RX 0.195 HEAD_RY 0.270 HEAD_RZ 0.315 HEAD_RZ_BOT 0.68, softer chin z~0.654, lower taper 14%, cheek +0.020, chin bump 0.016, face width ~0.39, smooth deterministic front relief: eye-socket recess +0.0050, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared by mesh and surface functions); brighter open soft-lidded almond grey-hazel eyes at x +-0.082, EYE_Z 0.878 (sclera 0.0375x0.0100x0.0265, iris_rim 0.0215x0.0038x0.0210 offset y -0.0072, iris 0.0182x0.0032x0.0178 offset y -0.0086, pupil 0.0072x0.0020x0.0078 offset y -0.0104, eye_hi 0.0034x0.0012x0.0038, embedded 0.0012 into the face, 0 deg tilt; thin smooth clay_skin upper_lid_r/l ellipsoid 0.0390x0.0052x0.0118 local center (0,-0.00455,0.0180) covering only the top ~14-18% of the iris (brighter open almond); ~25% thinner raised smooth clay_skin lower_lid_r/l ellipsoid 0.0365x0.0036x0.0060 local center (0,-0.0055,-0.0158) covering iris bottom ~12-14% (smooth under-eye, no bag); soft arched upper_lash_r/l tube radius 0.0022->0.0014 radial 8 along the lid margin with outer lift 0.0018u^1.5); fuller natural arched brows brow_r/l tube radius 0.0058->0.0032 radial 10 samples 6 at EYE_Z+0.035+0.0070 sin(pi u)^1.1 arc+0.0025u, bx +-(0.034+0.104u), surface y -0.0015, clay_brow_mouth #A76B53; defined natural mid nose 5 parts (nose_bridge loft 14 rings z NOSE_Z+0.003=0.819..EYE_Z+0.020=0.898, half-width 0.0080->0.0220 t^0.9, forward protrusion 0.0030->0.0260 t^1.5, half-thickness 0.0050->0.0130 t^0.9, top sunk 0.006 into the glabella, 16 seg; nose tip ellipsoid 0.0290x0.0235x0.0200 center (0, nose_p.y-0.0200, NOSE_Z+0.0040) rot X -4 deg; nose_wing_r/l swept tube 0.0100->0.0078 radial 10 samples 5 points x 0.0135->0.0350->0.0090 y face-0.0100..0.0220 z offsets +0.0145..-0.0135; nose_columella 0.0115x0.0100x0.0065 at (0, nose_p.y-0.0205, NOSE_Z-0.0075)); brighter rose closed no-teeth smile (LIP_HALF +-0.0735, LIP_LOWER_HALF +-0.0715, MOUTH_HALF +-0.064, smile corners lifted +0.0128, lip_upper width_r 0.0070 thick_r 0.0094 cupid's bow 0.0014, lip_lower width_r 0.0104 thick_r 0.0119 fuller, clay_lips #F5C2BB, symmetric tapered corners 0.28/0.42; mouth_line clay_brow_mouth #A76B53 very thin tube radius 0.0004; no teeth/mouth interior parts); freckles single merged part (clay_freckle #E8C1B0, 60 flat ellipsoid spots, fixed deterministic scatter remapped x*0.85 and relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush +0.00012 normal, segments 7 rings 3, widely scattered nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters); ears 7 parts/side shifted inward -0.034 to match the narrower head (base at +-0.195, helix +-0.200..0.207, antihelix +-0.2010..0.2025, concha +-0.1980, tragus +-0.203, lobe +-0.198; EAR_Z 0.845) + small pearl studs pearl_r/l r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged 0.545..0.708); hair 87 parts, center part x=0 over warm copper-brown cap #B06E4B (1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004) + 17 calmer copper #DE9A6E 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 around the center part (width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only (crown-pole roots keep +0.0012 lift), taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22) + 16 copper 3-lobe long wave locks (phis 14..86/94..166, groove 0.24..0.30, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12) + 8 copper 2-lobe mid locks (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21, n=20, radial 10) + 5 deep inner locks (#B06E4B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10) + 4 copper face-side locks (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, horizontal waves +-0.013/+-0.011, wrap above/behind the ear at y >= +0.030 so the lobe/stud stay visible) + 8 copper chest-front wavy locks hair_front_00..07, 4 per side in 4 layers: inner face-frame to z 0.555 width 0.026 thick 0.018 n=26 radial 10 groove 0.28, neck-side to z 0.488 width 0.028 thick 0.019 n=24 radial 10 groove 0.27, long chest over cowl/coat to z 0.430 width 0.032 thick 0.021 n=28 radial 11 groove 0.26, outer shoulder to z 0.470 width 0.036 thick 0.023 n=26 radial 12 groove 0.30, S-wave 0.022..0.028 + y 0.012..0.016, long flat-pointed tapered ends end_w 0.27..0.31 / end_t 0.23..0.27 + 16 copper strand ribs (n=16, radius 0.0045..0.0052, radial 6; 12 crown ribs + 4 outer lock ribs) + 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed; 4 front strands + 4 outer lock ridges) + 4 copper flyaways (width_r 0.0078..0.0086, thick_r 0.0064..0.0070, n=17..21, radial 8) = 87; coat/cowl/sleeves/buttons unchanged; natural sleeve shoulders (NOT the final Jeongho/Rena character asset)",
+    "purpose": "Rena clay bust v9 rebuild for the teaser: 15 material slots (clay_freckle #E3B49C no normal map -> pbr_prims 8; 2 shared embedded normal maps), palette clay_skin #F5D9C8, clay_blush #EBC3BB, clay_brow_mouth #8A5138, clay_lips #D99A84, clay_hair_copper #D98A5F, clay_hair_deep #9E5C3B, clay_iris_rim #5C5742, clay_iris_hazel #8F8A68, clay_pupil #1D1712, clay_sclera #FFF9EE, remaining clay_coat_mint #9CBFAD, clay_knit_cream #F1E4CB, clay_pearl #FFF7E8, clay_button #9A7148 unchanged; 128 parts total (hair 83 + body/face/ears/nose/etc 45); head (deformed asymmetric parametric ellipsoid, HEAD_RX 0.195 HEAD_RY 0.270 HEAD_RZ 0.300 HEAD_RZ_BOT 0.78, softer chin z~0.634, lower taper 8%, cheek +0.020, chin bump 0.016, face width ~0.39, smooth deterministic front relief: eye-socket recess +0.0065, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared by mesh and surface functions); buried-bead concentric grey-hazel eyes at x +-0.082, EYE_Z 0.878 (sclera sphere r 0.048 local center (0,+0.026,0) front y -0.022 protruding 0.022; iris_rim ellipsoid 0.021x0.018x0.021 local center (0,-0.0055,0) front y -0.0235 = sclera front -0.0015; iris 0.0175x0.016x0.0175 local center (0,-0.0090,0) front y -0.0250 = rim front -0.0015; pupil 0.0145x0.011x0.0145 local center (0,-0.0155,0) front y -0.0265 = iris front -0.0015; eye_hi 0.0034x0.0012x0.0038 single pearl highlight on the iris sphere front at (-0.0052,+0.0052), y -0.02302; eye origin embedded 0.0012 into the face, 0 deg tilt; partial-sphere eyelid patches radius 0.0505 concentric with the sclera center (0,+0.026,0): upper_lid_r/l +Z polar cap 0..1.32 rad (20x8, front margin z +0.0125), lower_lid_r/l -Z polar cap 0..0.49 rad (20x8, front margin z -0.0446), clay_skin, no lash tube); pressed clay-strip brows brow_r/l: 17 overlapping flat ellipsoid spots per side along bx +-(0.034+0.104u), bz EYE_Z+0.052+0.0130 sin(pi u)^1.1 arc+0.0025u, tangent radius 0.0130->0.0105, face-normal thickness radius 0.0020, width radius 0.0078->0.0048, centers buried 0.0012 along the head normal, head normal/tangent oriented, 10x6, clay_brow_mouth #8A5138; single-loft nose 1 part (nose_bridge loft 18 rings z NOSE_Z-0.018=0.798..EYE_Z+0.020=0.898, half-width keys 0.027(under)->0.034(tip NOSE_Z)->0.020(bridge)->0.008(glabella), forward protrusion keys 0.010->0.030(tip)->0.003(glabella), half-thickness proportional 0.0050+0.45*(w-0.008), under-tip protrusion tapered closed over t 0..0.14, top sunk 0.006 into the glabella, 16 seg; no separate tip/wing/columella parts); closed no-teeth smile (LIP_HALF +-0.0440, LIP_LOWER_HALF +-0.0420, MOUTH_HALF +-0.0380, smile corners lifted +0.0100, lip_upper width_r 0.00595 thick_r 0.00799 cupid's bow 0.0014, lip_lower width_r 0.00884 thick_r 0.01012 fuller, clay_lips #D99A84, symmetric tapered corners 0.28/0.42; mouth_line clay_brow_mouth #8A5138 very thin tube radius 0.0004; no teeth/mouth interior parts); freckles single merged part (clay_freckle #E3B49C, 60 flat ellipsoid spots, fixed deterministic scatter remapped x*0.85 and relative z*1.10, half-width 0.0010..0.0024, half-height 0.0009..0.0018, half-thickness 0.00046..0.00058, face-flush +0.00012 normal, segments 7 rings 3, widely scattered nose bridge/sides + both cheeks/zygomatic + forehead + temples + chin, no under-eye clusters); ears 7 parts/side shifted inward -0.034 to match the narrower head (base at +-0.195, helix +-0.200..0.207, antihelix +-0.2010..0.2025, concha +-0.1980, tragus +-0.203, lobe +-0.198; EAR_Z 0.845) + small pearl studs pearl_r/l r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged 0.545..0.708); hair 83 parts, center part x=0 over warm copper-brown cap #9E5C3B (1.050x deformed scalp, 120 az segments x 36 rings, thin center-part groove -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, boundary tucked -0.004) + 17 calmer copper #D98A5F 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 around the center part (width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only (crown-pole roots keep +0.0012 lift), taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22) + 16 copper 3-lobe long wave locks (phis 14..86/94..166, groove 0.24..0.30 scaled 0.65x, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12) + 8 copper 2-lobe mid locks (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21 scaled 0.65x, n=20, radial 10) + 5 deep inner locks (#9E5C3B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10) + 4 copper face-side locks (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, horizontal waves +-0.013/+-0.011, wrap above/behind the ear at y >= +0.030 so the lobe/stud stay visible, z_end 0.440 buried behind the shoulder (+Y tail through the cowl)) + 8 copper chest-front wavy locks hair_front_00..07, 4 per side in 4 layers: inner face-frame to z 0.540 width 0.026 thick 0.018 n=26 radial 10 groove 0.28, neck-side to z 0.540 width 0.028 thick 0.019 n=24 radial 10 groove 0.27, long chest over cowl/coat to z 0.540 width 0.032 thick 0.021 n=28 radial 11 groove 0.26, outer shoulder to z 0.540 width 0.036 thick 0.023 n=26 radial 12 groove 0.30, all four ends raised into the cowl torus (z 0.535+-0.06 r 0.162) with y -0.040..-0.060 toward the neck so the tips bury behind the coat front, S-wave 0.022..0.028 + y 0.012..0.016, long flat-pointed tapered ends 0.7x end_w 0.189..0.217 / end_t 0.161..0.189 + 16 copper strand ribs (n=16, radius 0.0045..0.0052, radial 6; 12 crown ribs + 4 outer lock ribs) + 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed; 4 front strands + 4 outer lock ridges) = 83 (flyaways removed); lock groove depth softened globally to 0.65x in ellipse_lock_mesh; coat/cowl/sleeves/buttons unchanged; natural sleeve shoulders (NOT the final Jeongho/Rena character asset)",
     "origin": "procedural analytic geometry + deterministic generated normal maps; external data 0; no external file dependencies",
     "palette_hex": PALETTE_HEX,
     "palette_linear": {k: [round(c, 6) for c in hex_to_linear_rgba(v)[:3]] for k, v in PALETTE_HEX.items()},
@@ -2793,11 +2779,11 @@ meta = {
     "glb_bytes": glb_bytes,
     "checks": checks,
     "limits": [
-        "15 Principled BSDF clay material slots (clay_freckle #E8C1B0 roughness 0.88, no normal map; clay_lips/clay_pearl/eye layers without normal map; 2 shared embedded 1024x1024 normal maps clay_normal/fiber_normal; exactly 8 materials with normal maps), no baseColor/roughness/occlusion/emissive textures",
+        "15 Principled BSDF clay material slots (clay_freckle #E3B49C roughness 0.88, no normal map; clay_lips/clay_pearl/eye layers without normal map; 2 shared embedded 1024x1024 normal maps clay_normal/fiber_normal; exactly 8 materials with normal maps), no baseColor/roughness/occlusion/emissive textures",
         "TEXCOORD_0 is a deterministic dominant-axis global planar projection, not a per-part UV atlas; normal maps are shared across materials and not localized per part",
         "normal maps are generated deterministically in-script (numpy integer hash, no np.random) and embedded in the GLB; no external data files",
         "Bevel/Subdivision modifiers not used; analytic primitives generated with direct segment density",
-        "Face is an asymmetric deformed parametric ellipsoid (narrow tall adult oval: HEAD_RX 0.195, HEAD_RY 0.270, HEAD_RZ 0.315, HEAD_RZ_BOT 0.68, chin z~0.654, lower 14% taper, cheek +0.020, chin bump 0.016, face width ~0.39; smooth deterministic front relief eye-socket recess +0.0050, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared identically by the head mesh and surface functions); brighter open soft-lidded almond eyes 0.0375x0.0100x0.0265 sclera embedded 0.0012 at x +-0.082, 0 deg tilt, grey-hazel iris #9A9470 and rim #5C5742, clay_skin upper_lid cover 0.0390x0.0052x0.0118 (center z 0.0180) covering only the top ~14-18% and ~25% thinner raised lower_lid 0.0365x0.0036x0.0060 (center (0,-0.0055,-0.0158)) covering the bottom ~12-14% smoothly, soft arched lash 0.0022->0.0014 radial 8; fuller brows clay_brow_mouth #A76B53 radius 0.0058->0.0032 radial 10 samples 6; defined natural nose 5 parts (bridge 14 rings 0.0080->0.0220 w, 0.0030->0.0260 p, 0.0050->0.0130 d, z 0.819..0.898, top sunk 0.006 into the glabella; tip 0.0290x0.0235x0.0200; wings 0.0100->0.0078 x 0.0135->0.0350->0.0090; columella 0.0115x0.0100x0.0065); brighter rose closed no-teeth smile with symmetric soft cupid's-bow upper lip (width 0.0070, thickness 0.0094), fuller lower lip (0.0104/0.0119), corners lifted +0.0128, half-widths 0.0735/0.0715/0.064 and very thin mouth_line radius 0.0004 (clay_brow_mouth #A76B53), clay_lips #F5C2BB; 60-spot merged freckles part (clay_freckle #E8C1B0, half-width 0.0010..0.0024, half-height 0.0009..0.0018, widely scattered, no under-eye clusters); ears 7 parts/side shifted inward to +-0.195 base (EAR_Z 0.845) + small pearl studs r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged); hair is 87 analytic clay parts: 1 warm copper-brown cap hair_cap (#B06E4B, 1.050x, 120x36, thin center-part groove depth -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, tucked -0.004), 17 calmer copper 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 parted at x=0 (copper #DE9A6E, width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only, crown-pole roots keep +0.0012 lift, taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22), 16 copper 3-lobe outer long wave locks hair_long_00..15 (phis 14..86/94..166 deg, groove 0.24..0.30, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12), 8 copper 2-lobe mid locks hair_mid_00..07 (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21, n=20, radial 10), 5 deep inner locks hair_inner_01..05 (#B06E4B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10), 4 copper face-side locks hair_side_r01/l01/r02/l02 (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, wrap above/behind the ear at y >= +0.030, lobe/stud visible), 8 copper chest-front wavy locks hair_front_00..07 (4 per side: inner face-frame z_end 0.555, neck-side z_end 0.488, long chest z_end 0.430, outer shoulder z_end 0.470; 3-lobe groove 0.28/0.27/0.26/0.30, width_r 0.026/0.028/0.032/0.036, thick_r 0.018/0.019/0.021/0.023, S-waves 0.022..0.028 + y 0.012..0.016, n 26/24/28/26, radial 10/10/11/12, long flat-pointed tapered ends end_w 0.27..0.31 / end_t 0.23..0.27, draped close to cowl/shoulder/coat without penetration), 16 copper strand ribs hair_rib_00..15 (n=16, radius 0.0045..0.0052, radial 6: 12 crown + 4 outer lock ridges), 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed: 4 front strands + 4 outer lock ridges), 4 copper flyaways hair_fly_00..03 (width_r 0.0078..0.0086, thick_r 0.0064..0.0070, n=17..21, radial 8); bust is cut flat at z=0 (no hands/forearms)",
+        "Face is an asymmetric deformed parametric ellipsoid (narrow tall adult oval: HEAD_RX 0.195, HEAD_RY 0.270, HEAD_RZ 0.300, HEAD_RZ_BOT 0.78, chin z~0.634, lower 8% taper, cheek +0.020, chin bump 0.016, face width ~0.39; smooth deterministic front relief eye-socket recess +0.0065, cheekbone fullness -0.0042, mouth-side fullness -0.0016, brow ridge -0.0020 shared identically by the head mesh and surface functions); buried-bead concentric eyes 0.048 sphere sclera (local center (0,+0.026,0), front y -0.022, protrudes 0.022) embedded 0.0012 at x +-0.082, 0 deg tilt, grey-hazel iris #8F8A68 (0.0175x0.016x0.0175, local center (0,-0.0090,0), front -0.0250) and rim #5C5742 (0.021x0.018x0.021, local center (0,-0.0055,0), front -0.0235), pupil 0.0145x0.011x0.0145 (local center (0,-0.0155,0), front -0.0265), eye_hi 0.0034x0.0012x0.0038 on the iris sphere front (y -0.02302), clay_skin partial-sphere eyelid patches radius 0.0505 around the sclera center: upper_lid +Z polar cap 0..1.32 rad (20x8, front margin z +0.0125), lower_lid -Z polar cap 0..0.49 rad (20x8, front margin z -0.0446), no lash tube; pressed clay-strip brows (17 overlapping flat ellipsoid spots per side, tangent radius 0.0130->0.0105, face-normal thickness radius 0.0020, width radius 0.0078->0.0048, buried 0.0012 along the normal, 10x6) clay_brow_mouth #8A5138 at EYE_Z+0.052+0.0130 sin(pi u)^1.1 arc; single-loft nose 1 part (bridge 18 rings, z 0.798..0.898, half-width keys 0.027->0.034->0.020->0.008, protrusion keys 0.010->0.030->0.003, half-thickness proportional 0.0050+0.45*(w-0.008), under-tip protrusion tapered closed over t 0..0.14, top sunk 0.006 into the glabella; no tip/wing/columella parts); closed no-teeth smile with symmetric soft cupid's-bow upper lip (width 0.00595, thickness 0.00799), fuller lower lip (0.00884/0.01012), corners lifted +0.0100, half-widths 0.0440/0.0420/0.0380 and very thin mouth_line radius 0.0004 (clay_brow_mouth #8A5138), clay_lips #D99A84; 60-spot merged freckles part (clay_freckle #E3B49C, half-width 0.0010..0.0024, half-height 0.0009..0.0018, widely scattered, no under-eye clusters); ears 7 parts/side shifted inward to +-0.195 base (EAR_Z 0.845) + small pearl studs r 0.0048 at +-0.1985/-0.012/0.800; neck radii 0.1123/0.1062/0.1037/0.1086 (+22% over the base profile, z unchanged); hair is 83 analytic clay parts: 1 warm copper-brown cap hair_cap (#9E5C3B, 1.050x, 120x36, thin center-part groove depth -0.0030 width 0.010 faded at the forehead hairline boundary, smooth hairline front 55.5/temple 83/side 89/back 131 deg, tucked -0.004), 17 calmer copper 3-lobe crown clumps hair_crown_r01..r06/l01..l06/b01..b04 + single centered front bridge c01 parted at x=0 (copper #D98A5F, width_r 0.058..0.076, thick_r 0.015..0.018, groove 0.18, root lift 0.0012, peak 0.0030..0.0048, end lift 0.0012, root factor 0.42..0.46, root tuck-embed 0.008 at hairline roots only, crown-pole roots keep +0.0012 lift, taper t=0.60..0.90 to width 0.46/thick 0.42, tip embed 0.008 from t=0.90, center-part clearance 0.0020 switching to -0.050 overlap near the pole (radial z 0.82..0.94) so the top dome closes smoothly; c01 is a broad full-width centered shield running down the front center meridian (az -90, pol 4..52) from the front crown pole to a soft pointed hairline tip, covering the top-front center valley and forehead-top V gap, r06/l06 bridge the front-side wedge gap (az ~ -20, pol 59..68), radial 14, n=22), 16 copper 3-lobe outer long wave locks hair_long_00..15 (phis 14..86/94..166 deg, groove 0.24..0.30 scaled 0.65x, width_r 0.036..0.044, thick_r 0.024..0.028, z_top 1.05..1.10, z_end 0.44..0.53, layer +-0.006, amp 0.028..0.036, radial S-wave 0.012..0.018, swirl +-8..14 deg, n=28, radial 12), 8 copper 2-lobe mid locks hair_mid_00..07 (phis 19/39/59/80/100/121/141/161, radial_off +0.012..+0.016, groove 0.21, n=20, radial 10), 5 deep inner locks hair_inner_01..05 (#9E5C3B, radius -0.03, width_r 0.050, thick_r 0.029, radial 10), 4 copper face-side locks hair_side_r01/l01/r02/l02 (x 0.148..0.243, forward-shifted upper temple paths, width_r 0.044/0.048, thick_r 0.026/0.028, wrap above/behind the ear at y >= +0.030, lobe/stud visible, z_end 0.440 buried behind the shoulder (+Y)), 8 copper chest-front wavy locks hair_front_00..07 (4 per side: all four ends z_end 0.540 buried inside the cowl torus with y -0.040..-0.060 toward the neck (behind the coat front); 3-lobe groove 0.28/0.27/0.26/0.30, width_r 0.026/0.028/0.032/0.036, thick_r 0.018/0.019/0.021/0.023, S-waves 0.022..0.028 + y 0.012..0.016, n 26/24/28/26, radial 10/10/11/12, long flat-pointed tapered ends 0.7x end_w 0.189..0.217 / end_t 0.161..0.189, draped close to cowl/shoulder/coat without penetration), 16 copper strand ribs hair_rib_00..15 (n=16, radius 0.0045..0.0052, radial 6: 12 crown + 4 outer lock ridges), 8 copper fine strand ribs hair_rib_fine_00..07 (radius 0.0030..0.0038, radial 5, n=16, both ends tapered, ~70% exposed: 4 front strands + 4 outer lock ridges); lock groove depth scaled 0.65x in ellipse_lock_mesh; flyaways removed; bust is cut flat at z=0 (no hands/forearms)",
     ],
 }
 with open(meta_path, "w", encoding="utf-8") as f:
@@ -2805,19 +2791,19 @@ with open(meta_path, "w", encoding="utf-8") as f:
     f.write("\n")
 
 check_lines = "\n".join("- `%s`: %s" % (k, "true" if v else "false") for k, v in checks.items())
-readme = f"""# rena_clay.glb — 레나 클레이 흉상 (7차 v5 POC)
+readme = f"""# rena_clay.glb — 레나 클레이 흉상 (v9 리빌드)
 
-- **용도**: 티저용 레나 클레이/비닐 인형 흉상 **7차 v5 마이크로 폴리시 POC** — 더 부드럽고 풍성한 볼·아래턱, 밝고 열린 부드러운 회헤이즐 아몬드 눈(위 덮개가 홍채 상단 ~14~18%만 덮고 ~25% 얇아져 살짝 올라간 아래 덮개가 하단 ~12~14%를 부드럽게 감쌈), 더 풍성한 자연 아치 눈썹, 더 뚜렷하고 자연스러운 중간 코, 밝은 로즈 다문 미소(치아·입안 없음), 아주 얇은 입술 선, 은은하게 고르게 흩어진 주근깨, 부드러운 구리 웨이브 머리(정수리 클럼프 17개·가슴 앞 가닥 8개·가는 결 리브 8개)를 갖춘 성인 여성 비율의 클레이 인형 흉상. 15재질 슬롯(clay_freckle #E8C1B0 노멀맵 없음), 총 **{len(meta_parts)}파트**(머리 87 + 몸·얼굴·귀·코·주근깨 51). 목(반지름 +22%)·코트·카울·소매·단추 지오메트리와 clay/LIGHT/SHOT/카메라/AA/outline 렌더 설정은 그대로다. 헤어밴드·앞머리·연지곤지·코 분홍점·치아 없음. 정호/최종 레나 캐릭터 자산이 아니다(스타일·구성 확인용 임시 자산).
-- **출처**: 전부 `stage3/tools/blender/build_clay_rena.py`의 analytic geometry(비대칭 변형 파라메트릭 head + 공유 정면 relief / 얇은 중앙 가르마 홈이 있는 따뜻한 구리갈색 속 두피 캡 / 캡 표면 스냅·가르마 뿌리 3로브 정수리 클럼프 17개 / 슬림 3로브 바깥 웨이브 락 16개 / 2로브 중간 레이어 락 8개 / 좌우 대칭 앞옆 레이어 락 4개 / 가슴 앞 3로브 웨이브 락 8개 / 표면 스트랜드 리브 16개 + 가는 스트랜드 리브 8개 / 잔머리 4개 / 해부 구조 귀 / 더 뚜렷한 loft 콧대·코끝·콧방울·밑면 / 밝고 열린 위·아래 눈꺼풀 덮개·부드러운 아치 속눈썹·풍성한 자연 아치 눈썹·다문 입술·아주 얇은 입술 선·고르게 흩어진 주근깨 / lathe / torus / lofted sleeve / ellipsoid)와 스크립트 내 결정론적 노멀맵 합성으로 계산. 결정론적 고정 좌표 목록 사용(난수 모듈 없음; 주근깨 60개 포함). 외부 모델·스캔·이미지·텍스처 데이터 0, 외부 파일 의존 0.
-- **구성**: 상수 HEAD_C=(0,0,0.868)·HEAD_RX **0.195**·HEAD_RY **0.270**·HEAD_RZ **0.315**·HEAD_RZ_BOT **0.68**(턱 z≈**0.654**, 아래 **14%** taper·볼 **+0.020**·chin bump 0.016, 얼굴 폭 ~0.39; 부드러운 정면 relief: 눈구멍 recess **+0.0050**·광대 볼록 **−0.0042**·입 옆 볼록 **−0.0016**·눈썹 위 ridge **−0.0020**, 메시와 표면 함수가 동일하게 공유), 파생 z: 눈 **0.878**(HEAD_C.z+0.010)·코 **0.816**(HEAD_C.z−0.052)·입 **0.754**(HEAD_C.z−0.114)·귀 **0.845**(HEAD_C.z−0.023).
-  - **눈·눈썹**: 눈 중심 x ±**0.082**, EYE_Z 0.878, 얼굴 법선 정렬 + **0°** 틸트(기울임 없음, 밝은 아몬드), 눈 표면을 얼굴에 **0.0012**만 매립. 흰자 clay_sclera **#F5EADF** **0.0375×0.0100×0.0265**, 짙은 올리브-그레이 림 clay_iris_rim **#5C5742** **0.0215×0.0038×0.0210**(y −0.0072), 밝은 회헤이즐 홍채 clay_iris_hazel **#9A9470** **0.0182×0.0032×0.0178**(y −0.0086), 동공 clay_pupil **#2B211C** **0.0072×0.0020×0.0078**(y −0.0104), 진주 하이라이트 clay_pearl **0.0034×0.0012×0.0038**. **위 눈꺼풀 덮개 upper_lid_r/l**(clay_skin, 얇고 매끄러운 ellipsoid **0.0390×0.0052×0.0118**, 로컬 중심 (0,−0.00455,**0.0180**))가 홍채 상단 약 **14~18%**만 덮음(더 열린 아몬드). **아래 눈꺼풀 덮개 lower_lid_r/l**(clay_skin, 약 25% 얇고 작아진 ellipsoid **0.0365×0.0036×0.0060**, 로컬 중심 (0,−0.0055,**−0.0158**)로 살짝 올림)가 홍채 하단 약 **12~14%**를 부드럽게 감싸 눈 아래가 매끈하고 안구가 공중에 뜬 구슬처럼 보이지 않게 함(처진 눈가·가방 인상 없음). 부드러운 아치 위 속눈썹 upper_lash_r/l(clay_brow_mouth **#A76B53**, swept_tube 반지름 **0.0022→0.0014**, radial 8, 11점, 위 덮개 가장자리 선을 따라가고 바깥쪽 짧은 아치 업 0.0018·u^1.5, 굵은 검은 테두리 없음·아래 속눈썹 없음). 눈썹 brow_r/l: clay_brow_mouth **#A76B53**, 반지름 **0.0058→0.0032**(안쪽 두껍고 바깥 가늘게), radial 10, samples 6, 9점, 위치 EYE_Z+**0.035**+**0.0070**·sin(πu)^1.1 아치+0.0025u, x ±(0.034+**0.104u**), 표면 y −0.0015.
-  - **코(5파트)**: ① nose_bridge loft **14 z링** z NOSE_Z+0.003=**0.819** → EYE_Z+0.020=**0.898**(꼭대기를 미간 안쪽 **0.006** 매몰해 이마에 선이 솟지 않고 부드럽게 녹음), 반폭 w **0.0080→0.0220**(t^0.9), 전방 돌출 p **0.0030→0.0260**(t^1.5), 반지름 d **0.0050→0.0130**(t^0.9), 링 중심 y=face_y+d−p+blend, 타원 16분할·양 끝 캡 ② 코끝 nose ellipsoid **0.0290×0.0235×0.0200**, center (0, nose_p.y−**0.0200**, NOSE_Z+0.0040), rot X −4° ③ 콧방울 nose_wing_r/l swept_tube **0.0100→0.0078**, radial 10, samples 5, 5점 경로 (side·0.0135, y−0.0100, +0.0145)→(0.0270, y−0.0175, +0.0065)→(0.0350, y−0.0210, −0.0025)→(0.0260, y−0.0220, −0.0105)→(0.0090, y−0.0205, −0.0135) (y=head_surface_y(x,z) 기준, 콧방울 바깥 ±0.035, 양 끝 코끝/얼굴 속 매몰) ④ 밑면 nose_columella ellipsoid **0.0115×0.0100×0.0065**, center (0, nose_p.y−0.0205, NOSE_Z−0.0075). 분홍점 없음.
-  - **입·미소(다문)**: 치아·입안 파트 없음. 입 폭 **±0.0735**(LIP_HALF), 아랫입술 **±0.0715**(LIP_LOWER_HALF), 입술 선 **±0.064**(MOUTH_HALF), 입꼬리 상승 **+0.0128**, 모두 **clay_lips #F5C2BB**. ① lip_upper 대칭 납작 lock: width_r **0.0070**, thick_r **0.0094**(이전보다 약 6% 얇게), 큐피드 보우 **0.0014**, 아랫입술과 만나는 입술 선 기점 +0.0004, 모서리 taper 0.28/0.42 ② lip_lower 대칭 납작 lock: width_r **0.0104**, thick_r **0.0119**(풍성, 이전보다 약 6% 얇게), 입술 선 −0.0004, 같은 모서리 taper ③ **mouth_line**(clay_brow_mouth **#A76B53**, 검은 선 금지·입술 사이 그림자 정도의 아주 얇은 부드러운 곡선) swept_tube 반지름 **0.0004**, 11점, 반폭 ±0.064, 입꼬리로 올라가는 곡선.
-  - **주근깨(단일 병합 파트 freckles)**: clay_freckle **#E8C1B0**, 고정 좌표 **60개** 납작 타원(반폭 **0.0010~0.0024**, 반높이 **0.0009~0.0018**, 반두께 **0.00046~0.00058**, 표면 +0.00012 법선, segments 7 rings 3, 얼굴 표면 flush). 고정 목록을 결정론적으로 x×0.85·눈 기준 상대 z×1.10 재매핑해 눈 아래 두 덩어리·클러스터 없이 코허리/콧대 주변 14·양 볼 광대 24·이마 10·관자 6·턱 6에 고르게 흩어짐.
+- **용도**: 티저용 레나 클레이/비닐 인형 흉상 **v9 리빌드** — 묻힌 구슬 동심 구 눈(흰자 r 0.048 구, 림·홍채·동공이 각각 앞면 0.0015씩 앞, 부분 구면 눈꺼풀 패치 +Z 0~1.32rad / -Z 0~0.49rad), 눌러 붙인 납작 띠 눈썹(스팟 17개 겹침), 미간부터 코끝 아래까지 단일 loft 코, 작아진 로즈 다문 미소(치아·입안 없음), 아주 얇은 입술 선, 피부에 가까운 주근깨, 구리 웨이브 머리(정수리 클럼프 17개·가슴 앞 가닥 8개·가는 결 리브 8개·잔머리 없음)를 갖춘 성인 여성 비율의 클레이 인형 흉상. 15재질 슬롯(clay_freckle #E3B49C 노멀맵 없음), 총 **{len(meta_parts)}파트**(머리 83 + 몸·얼굴·귀·코·주근깨 45). 목(반지름 +22%)·코트·카울·소매·단추 지오메트리와 clay/LIGHT/SHOT/카메라/AA/outline 렌더 설정은 그대로다. 헤어밴드·앞머리·연지곤지·코 분홍점·치아 없음. 정호/최종 레나 캐릭터 자산이 아니다(스타일·구성 확인용 임시 자산).
+- **출처**: 전부 `stage3/tools/blender/build_clay_rena.py`의 analytic geometry(비대칭 변형 파라메트릭 head + 공유 정면 relief / 얇은 중앙 가르마 홈이 있는 따뜻한 구리갈색 속 두피 캡 / 캡 표면 스냅·가르마 뿌리 3로브 정수리 클럼프 17개 / 슬림 3로브 바깥 웨이브 락 16개 / 2로브 중간 레이어 락 8개 / 좌우 대칭 앞옆 레이어 락 4개 / 가슴 앞 3로브 웨이브 락 8개 / 표면 스트랜드 리브 16개 + 가는 스트랜드 리브 8개 / 해부 구조 귀 / 미간~코끝 아래 단일 loft 코 / 묻힌 구슬 동심 구 눈·부분 구면 눈꺼풀 패치·눌러 붙인 납작 띠 눈썹·다문 입술·아주 얇은 입술 선·고르게 흩어진 주근깨 / lathe / torus / lofted sleeve / ellipsoid)와 스크립트 내 결정론적 노멀맵 합성으로 계산. 결정론적 고정 좌표 목록 사용(난수 모듈 없음; 주근깨 60개 포함). 외부 모델·스캔·이미지·텍스처 데이터 0, 외부 파일 의존 0.
+- **구성**: 상수 HEAD_C=(0,0,0.868)·HEAD_RX **0.195**·HEAD_RY **0.270**·HEAD_RZ **0.300**·HEAD_RZ_BOT **0.78**(턱 z≈**0.634**, 아래 **8%** taper·볼 **+0.020**·chin bump 0.016, 얼굴 폭 ~0.39; 부드러운 정면 relief: 눈구멍 recess **+0.0065**·광대 볼록 **−0.0042**·입 옆 볼록 **−0.0016**·눈썹 위 ridge **−0.0020**, 메시와 표면 함수가 동일하게 공유), 파생 z: 눈 **0.878**(HEAD_C.z+0.010)·코 **0.816**(HEAD_C.z−0.052)·입 **0.754**(HEAD_C.z−0.114)·귀 **0.845**(HEAD_C.z−0.023).
+  - **눈·눈썹**: 눈 중심 x ±**0.082**, EYE_Z 0.878, 얼굴 법선 정렬 + **0°** 틸트, 눈 원점을 얼굴에 **0.0012**만 매립(전방 = 로컬 −Y, 앞면 수치는 눈 원점 기준). **흰자 sclera_r/l**: clay_sclera **#FFF9EE**, 반경 **0.048** 구, 로컬 중심 (0,**+0.026**,0) → 앞면 y = +0.026−0.048 = **−0.0220**(약 0.022 돌출, 얼굴에 묻힌 구슬). **림 iris_rim_r/l**: clay_iris_rim **#5C5742**, 반경 **0.021×0.018×0.021**, 앞면이 흰자 앞면보다 0.0015 앞(−0.0235) → 중심 y = −0.0235+0.018 = **−0.0055**. **홍채 iris_r/l**: clay_iris_hazel **#8F8A68**, 반경 **0.0175×0.016×0.0175**, 앞면이 림보다 0.0015 앞(−0.0250) → 중심 y = −0.0250+0.016 = **−0.0090**. **동공 pupil_r/l**: clay_pupil **#1D1712**, 반경 **0.0145×0.011×0.0145**, 앞면이 홍채보다 0.0015 앞(−0.0265) → 중심 y = −0.0265+0.011 = **−0.0155**. **하이라이트 eye_hi_r/l**: clay_pearl **0.0034×0.0012×0.0038**, 홍채 구 앞면 기준 (−0.0052,+0.0052) 지점 y = **−0.02302**(홍채 곡면 y −0.02352 + 0.0005) 1개. **위 눈꺼풀 upper_lid_r/l**: clay_skin 부분 구면 패치, 흰자 중심 (0,+0.026,0) 기준 반경 **0.0505**, +Z 극축 캡 극각 **0~1.32rad**(20×8, 앞면 가장자리 z≈**+0.0125**). **아래 눈꺼풀 lower_lid_r/l**: 같은 중심·반경 0.0505, −Z 극축 캡 극각 **0~0.49rad**(20×8, 앞면 가장자리 z≈**−0.0446**). 타원체 눈꺼풀 알갱이·속눈썹 튜브 없음. **눈썹 brow_r/l**: 눌러 붙인 납작 띠 — 기존 merged_ellipsoid_mesh로 아치 경로(17점, x ±(0.034+**0.104u**), z EYE_Z+**0.052**+**0.0130**·sin(πu)^1.1+0.0025u) 위에 납작 타원 스팟 17개를 촘촘히 겹쳐 붙여 연속된 띠로 만듦(접선 반경 **0.0130→0.0105**, 얼굴 법선 두께 반경 **0.0020**, 폭 반경 **0.0078→0.0048**, 중심을 표면에서 법선 안쪽으로 **0.0012** 매몰, head 표면 법선·접선으로 회전, 10×6, clay_brow_mouth **#8A5138**).
+  - **코(1파트, 단일 로프트)**: nose_bridge 하나만 사용(코끝 타원체·콧방울 튜브·밑면 타원체 제거). 키프레임 z **NOSE_Z−0.018=0.798** → EYE_Z+0.020=**0.898**을 t로 매핑, 반폭 w **0.027(아래)→0.034(코끝 NOSE_Z)→0.020(브리지)→0.008(미간)**, 전방 돌출 p **0.010(아래)→0.030(코끝)→0.003(미간)**(z 키 0.798/0.816/0.848/0.898에서 smoothstep 보간), 반두께 d = **0.0050+0.45·(w−0.008)** 비례. t 0~0.14 구간에서 돌출을 0.18배까지 줄여 아래 끝을 둥글게 닫고, 꼭대기는 미간 안쪽 **0.006** 매몰해 이마에 선이 솟지 않게 함. 링 중심 y = face_y+d−p+blend, **18 z링**·타원 16분할·양 끝 캡. 분홍점 없음.
+  - **입·미소(다문)**: 치아·입안 파트 없음. 입 폭 **±0.0440**(LIP_HALF), 아랫입술 **±0.0420**(LIP_LOWER_HALF), 입술 선 **±0.0380**(MOUTH_HALF), 입꼬리 상승 **+0.0100**, 모두 **clay_lips #D99A84**. ① lip_upper 대칭 납작 lock: width_r **0.00595**, thick_r **0.00799**(두께 상수 4종 이전 대비 15% 감소), 큐피드 보우 **0.0014**, 아랫입술과 만나는 입술 선 기점 +0.0004, 모서리 taper 0.28/0.42 ② lip_lower 대칭 납작 lock: width_r **0.00884**, thick_r **0.01012**(풍성, 15% 감소), 입술 선 −0.0004, 같은 모서리 taper ③ **mouth_line**(clay_brow_mouth **#8A5138**, 아주 얇은 부드러운 곡선) swept_tube 반지름 **0.0004**, 11점, 반폭 ±0.0380, 입꼬리로 올라가는 곡선.
+  - **주근깨(단일 병합 파트 freckles)**: clay_freckle **#E3B49C**, 고정 좌표 **60개** 납작 타원(반폭 **0.0010~0.0024**, 반높이 **0.0009~0.0018**, 반두께 **0.00046~0.00058**, 표면 +0.00012 법선, segments 7 rings 3, 얼굴 표면 flush). 고정 목록을 결정론적으로 x×0.85·눈 기준 상대 z×1.10 재매핑해 눈 아래 두 덩어리·클러스터 없이 코허리/콧대 주변 14·양 볼 광대 24·이마 10·관자 6·턱 6에 고르게 흩어짐.
   - **귀·귀걸이**: 해부 구조 7파트/쪽 유지, 좁아진 머리(HEAD_RX 0.195)에 맞춰 안쪽으로 **−0.034** 이동(base ±**0.195**, helix ±**0.200..0.207**, antihelix ±**0.2010..0.2025**, concha ±**0.1980** clay_blush #EBC3BB, tragus ±**0.203**, lobe ±**0.198**; EAR_Z **0.845**, helix z 0.809..0.883). 진주 귀걸이 pearl_r/l는 작은 스터드 r **0.0048**, center ±**0.1985**/−0.012/**0.800**.
   - **목**: NECK_PROFILE 반지름 **0.1123/0.1062/0.1037/0.1086**(기본 대비 +22%), z 범위 0.545~0.708 그대로.
-  - **머리(87파트, 중앙 가르마·차분한 구리 웨이브)**: ① 속 두피 캡 hair_cap 1개(clay_hair_deep **#B06E4B**, 변형 두피 **1.050배**, 120 az×36 링, 중앙 x=0 얇은 가르마 홈 깊이 **−0.0030**·폭 **0.010**이 이마 헤어라인 경계에서 0으로 페이드되어 정수리까지 이어짐, 매끈한 헤어라인 앞 **55.5°**/관자 **83°**/옆 **89°**/뒤 **131°**, 경계 −0.004) ② **정수리 클럼프 17개**(구리 **#DE9A6E**, 3로브 groove 0.18, radial **14**, n=**22**, width_r **0.058~0.076**, thick_r **0.015~0.018**, 뿌리 lift **0.0012**·peak **0.0030~0.0048**·끝 lift **0.0012**, 뿌리 폭 계수 **0.42~0.46**, 뿌리 tuck-embed **0.008**(헤어라인 뿌리만; 정수리 극점 뿌리는 +0.0012 lift 유지), t=0.60~0.90 taper(끝 width **0.46**/thick **0.42**), t=0.90부터 팁 **0.008** 매몰, 중앙 가르마 클리어런스 **0.0020**이 정수리 극점 근처(radial z **0.82~0.94**)에서 **−0.050** 겹침으로 전환되어 폭이 조여지지 않고 극점 겹침으로 단일 완만 돔 실루엣·꼭대기 홈/노치 없음, 이마 헤어라인 앞뿌리(y≤−0.10)는 가르마를 겹쳐 덮음): **hair_crown_r01..r06 / l01..l06 / b01..b04 + 단일 중앙 브리지 c01**. r01/l01(가르마 앞 헤어라인 안쪽→관자 위), r02/l02(가르마 앞 정수리→앞측면), r03/l03(정수리 위→옆면), r04/l04(정수리 극점→옆뒤), r05/l05(브리징: 위 옆뒤 틈 덮음), **c01(단일 정면 중앙 브리지: az −90 정면 중심선을 정수리 앞 극점(pol 4)부터 헤어라인 위(pol 52)까지 폭 0.076으로 내려오며 끝을 뾰족하게 taper해 정면 꼭대기 중앙 골과 이마 위 V 홈을 매끄러운 구리 클럼프 하나로 덮음)**, **r06/l06(브리징: 앞옆 r02/r03/r04와 long 락 사이 쐐기 틈(az 약 −20, pol 59~68)을 덮음)**, b01/b02(뒤 정수리→뒤옆), b03/b04(뒤 정수리→뒤통수 안쪽). 뿌리 매몰·겹침·넓은 후반부 taper로 정수리 실루엣이 단일 완만 곡선이고 겹침 아티팩트·어두운 쐐기 틈·뾰족한 V 없음. ③ 바깥 긴 락 **16개**(구리, 3로브 groove **0.24~0.30**, radial **12**, n=28): hair_long_00..15, phi 14/24/34/44/54/64/74/86°와 거울 94..166°, z_top 1.05~1.10, z_end **0.44~0.53**, width_r **0.036~0.044**, thick_r **0.024~0.028**, ±0.006 레이어, 접선 amp 0.028~0.036 + radial S-웨이브 0.012~0.018, swirl ±8~14° ④ 중간 레이어 락 **8개**(구리, 2로브 groove 0.21, radial **10**, n=**20**) ⑤ 안쪽 속락 **5개**(clay_hair_deep **#B06E4B**, radius −0.03, width_r 0.050, thick_r 0.029, radial **10**) ⑥ 앞옆 레이어 락 **4개**(구리, x 0.148~0.243, 상단 관자 경로 y −0.020..−0.030, width_r 0.044/0.048, thick_r 0.026/0.028, 수평 웨이브 ±0.013/±0.011, 귀 뒤 y≥+0.030에서 감싸며 귓불·스터드 노출) ⑦ **가슴 앞 가닥 8개 hair_front_00..07**(구리, 좌우 4개씩 4층, 모두 3로브·뿌리 캡 안쪽 매몰·S-wave 0.022~0.028 + y 0.012~0.016·끝 납작·뾰족 taper **end_w 0.27~0.31 / end_t 0.23~0.27**, 얼굴 중앙·눈·볼·입은 가리지 않음): **00/04** 안쪽 프레임 가닥(관자 헤어라인→볼 옆 x≈0.185→목·카울 옆 z_end **0.555**, width_r **0.026**, thick_r **0.018**, groove 0.28, n=26, radial 10); **01/05** 목 옆 채우는 가닥(x 0.16~0.19, z_end **0.488**, width_r **0.028**, thick_r **0.019**, groove 0.27, n=24, radial 10); **02/06** 카울·코트 앞 가슴 가닥(z_end **0.430**, width_r **0.032**, thick_r **0.021**, groove 0.26, n=28, radial 11); **03/07** 어깨 바깥 물결 가닥(귀 뒤 감싸며 z_end **0.470**, width_r **0.036**, thick_r **0.023**, groove 0.30, n=26, radial 12). ⑧ 표면 스트랜드 리브 **16개**(구리, radial 6, n=**16**, radius **0.0045~0.0052**, ~72% 노출: crown 12 + long ridge 4) + **가는 스트랜드 리브 8개 hair_rib_fine_00..07**(구리, radius **0.0030~0.0038**, radial **5**, n=**16**, 양 끝 taper, 표면 위 ~70% 노출, 앞가닥 4 + 바깥 락 능선 4) ⑨ 잔머리 **4개**(구리, 완만, width_r 0.0078~0.0086, thick_r 0.0064~0.0070, n=17~21, radial 8). v5에서는 이마 위에 어두운 짧은 선으로 보이던 얇은 헤어라인 가장자리 가닥 4개를 삭제해 잔재가 없고, 옛 헤어·귀·치아/입안 부품 이름 잔재도 없음.
-- **재질**: Principled BSDF **15슬롯**(clay_skin, clay_blush, clay_brow_mouth, clay_lips, clay_hair_copper, clay_hair_deep, clay_coat_mint, clay_knit_cream, clay_pearl, clay_button, clay_sclera, clay_iris_rim, clay_iris_hazel, clay_pupil, clay_freckle). hex 팔레트 **15색**(**#F7E1DB**·**#EBC3BB**·**#A76B53**·**#F5C2BB**·**#DE9A6E**·**#B06E4B**·**#9CBFAD**·**#F1E4CB**·**#FFF7E8**·**#C9B38F**·**#F5EADF**·**#5C5742**·**#9A9470**·**#2B211C**·**#E8C1B0**)를 sRGB→linear 변환한 baseColorFactor, roughness 0.86~0.93(clay_freckle 0.88), metallic 0, Specular IOR Level 0.5.
+  - **머리(83파트, 중앙 가르마·차분한 구리 웨이브)**: ① 속 두피 캡 hair_cap 1개(clay_hair_deep **#9E5C3B**, 변형 두피 **1.050배**, 120 az×36 링, 중앙 x=0 얇은 가르마 홈 깊이 **−0.0030**·폭 **0.010**이 이마 헤어라인 경계에서 0으로 페이드되어 정수리까지 이어짐, 매끈한 헤어라인 앞 **55.5°**/관자 **83°**/옆 **89°**/뒤 **131°**, 경계 −0.004) ② **정수리 클럼프 17개**(구리 **#D98A5F**, 3로브 groove 0.18, radial **14**, n=**22**, width_r **0.058~0.076**, thick_r **0.015~0.018**, 뿌리 lift **0.0012**·peak **0.0030~0.0048**·끝 lift **0.0012**, 뿌리 폭 계수 **0.42~0.46**, 뿌리 tuck-embed **0.008**(헤어라인 뿌리만; 정수리 극점 뿌리는 +0.0012 lift 유지), t=0.60~0.90 taper(끝 width **0.46**/thick **0.42**), t=0.90부터 팁 **0.008** 매몰, 중앙 가르마 클리어런스 **0.0020**이 정수리 극점 근처(radial z **0.82~0.94**)에서 **−0.050** 겹침으로 전환되어 폭이 조여지지 않고 극점 겹침으로 단일 완만 돔 실루엣·꼭대기 홈/노치 없음, 이마 헤어라인 앞뿌리(y≤−0.10)는 가르마를 겹쳐 덮음): **hair_crown_r01..r06 / l01..l06 / b01..b04 + 단일 중앙 브리지 c01**. r01/l01(가르마 앞 헤어라인 안쪽→관자 위), r02/l02(가르마 앞 정수리→앞측면), r03/l03(정수리 위→옆면), r04/l04(정수리 극점→옆뒤), r05/l05(브리징: 위 옆뒤 틈 덮음), **c01(단일 정면 중앙 브리지: az −90 정면 중심선을 정수리 앞 극점(pol 4)부터 헤어라인 위(pol 52)까지 폭 0.076으로 내려오며 끝을 뾰족하게 taper해 정면 꼭대기 중앙 골과 이마 위 V 홈을 매끄러운 구리 클럼프 하나로 덮음)**, **r06/l06(브리징: 앞옆 r02/r03/r04와 long 락 사이 쐐기 틈(az 약 −20, pol 59~68)을 덮음)**, b01/b02(뒤 정수리→뒤옆), b03/b04(뒤 정수리→뒤통수 안쪽). 뿌리 매몰·겹침·넓은 후반부 taper로 정수리 실루엣이 단일 완만 곡선이고 겹침 아티팩트·어두운 쐐기 틈·뾰족한 V 없음. ③ 바깥 긴 락 **16개**(구리, 3로브 groove **0.24~0.30**×0.65(전역 완화), radial **12**, n=28): hair_long_00..15, phi 14/24/34/44/54/64/74/86°와 거울 94..166°, z_top 1.05~1.10, z_end **0.44~0.53**, width_r **0.036~0.044**, thick_r **0.024~0.028**, ±0.006 레이어, 접선 amp 0.028~0.036 + radial S-웨이브 0.012~0.018, swirl ±8~14° ④ 중간 레이어 락 **8개**(구리, 2로브 groove 0.21, radial **10**, n=**20**) ⑤ 안쪽 속락 **5개**(clay_hair_deep **#9E5C3B**, radius −0.03, width_r 0.050, thick_r 0.029, radial **10**) ⑥ 앞옆 레이어 락 **4개**(구리, x 0.148~0.243, 상단 관자 경로 y −0.020..−0.030, width_r 0.044/0.048, thick_r 0.026/0.028, 수평 웨이브 ±0.013/±0.011, 귀 뒤 y≥+0.030에서 감싸며 귓불·스터드 노출, 끝 z 0.440을 어깨 뒤(+Y)로 묻음) ⑦ **가슴 앞 가닥 8개 hair_front_00..07**(구리, 좌우 4개씩 4층, 모두 3로브·뿌리 캡 안쪽 매몰·S-wave 0.022~0.028 + y 0.012~0.016·끝 납작·뾰족 taper **0.7배 end_w 0.189~0.217 / end_t 0.161~0.189**, 끝 z 0.540(카울 토러스 안) 및 y −0.040~−0.060(목 쪽, 코트 앞면 뒤), 얼굴 중앙·눈·볼·입은 가리지 않음): **00/04** 안쪽 프레임 가닥(관자 헤어라인→볼 옆 x≈0.185→목·카울 옆 z_end **0.540**, width_r **0.026**, thick_r **0.018**, groove 0.28, n=26, radial 10); **01/05** 목 옆 채우는 가닥(x 0.16~0.19, z_end **0.540**, width_r **0.028**, thick_r **0.019**, groove 0.27, n=24, radial 10); **02/06** 카울·코트 앞 가슴 가닥(z_end **0.540**, width_r **0.032**, thick_r **0.021**, groove 0.26, n=28, radial 11); **03/07** 어깨 바깥 물결 가닥(귀 뒤 감싸며 z_end **0.540**, width_r **0.036**, thick_r **0.023**, groove 0.30, n=26, radial 12). ⑧ 표면 스트랜드 리브 **16개**(구리, radial 6, n=**16**, radius **0.0045~0.0052**, ~72% 노출: crown 12 + long ridge 4) + **가는 스트랜드 리브 8개 hair_rib_fine_00..07**(구리, radius **0.0030~0.0038**, radial **5**, n=**16**, 양 끝 taper, 표면 위 ~70% 노출, 앞가닥 4 + 바깥 락 능선 4) ⑨ 잔머리 파트 없음(v9 리빌드에서 튀어나온 flyaway 4개 제거, 락 홈 진폭은 ellipse_lock_mesh에서 전역 0.65배로 완화해 촉수 인상 감소). 옛 헤어·귀·치아/입안 부품 이름 잔재도 없음.
+- **재질**: Principled BSDF **15슬롯**(clay_skin, clay_blush, clay_brow_mouth, clay_lips, clay_hair_copper, clay_hair_deep, clay_coat_mint, clay_knit_cream, clay_pearl, clay_button, clay_sclera, clay_iris_rim, clay_iris_hazel, clay_pupil, clay_freckle). hex 팔레트 **15색**(**#F5D9C8**·**#EBC3BB**·**#8A5138**·**#D99A84**·**#D98A5F**·**#9E5C3B**·**#9CBFAD**·**#F1E4CB**·**#FFF7E8**·**#9A7148**·**#FFF9EE**·**#5C5742**·**#8F8A68**·**#1D1712**·**#E3B49C**)를 sRGB→linear 변환한 baseColorFactor, roughness 0.86~0.93(clay_freckle 0.88), metallic 0, Specular IOR Level 0.5.
 - **임베드 노멀맵 2장(1024×1024 PNG, normalTexture 전용)**: `clay_normal`(평균 B {clay_st['mean_b']:.2f}, 최대 기울기 {clay_st['max_tilt_deg']:.2f}°)과 `fiber_normal`(평균 B {fiber_st['mean_b']:.2f}, 최대 기울기 {fiber_st['max_tilt_deg']:.2f}°). 공유 이미지 2장 → 텍스처 2개, 엔진 텍스처 메모리 8 MiB(디코드 RGBA 4 MiB×2; mip 포함 약 10.7 MiB, 실측 texture_bytes는 로그 참조).
   - 매핑(노멀맵 있는 재질 **8개**): clay_normal → clay_skin, clay_blush, clay_brow_mouth, clay_button. fiber_normal → clay_hair_copper, clay_hair_deep, clay_coat_mint, clay_knit_cream. 노멀맵 없음(매끈, 7개) → clay_lips, clay_pearl, clay_sclera, clay_iris_rim, clay_iris_hazel, clay_pupil, **clay_freckle**.
 
@@ -2843,7 +2829,7 @@ cd stage3
 /opt/homebrew/bin/blender -b --factory-startup --python tools/blender/build_clay_rena.py && blender -b --factory-startup --python tools/blender/build_clay_rena.py -- run/clay_rena_build2 && md5 -q assets/teaser/clay/rena_clay.glb run/clay_rena_build2/rena_clay.glb
 ```
 
-스크립트는 GLB를 export한 뒤 내부 계약(extensionsUsed/Required·root/section extensions 부재, 단일 임베드 buffer uri 없음, 임베드 PNG 2장 1024×1024·디코드 4 MiB×2, textures 2개·normalTexture 전용·재질별 기대 이미지 매핑, skins/animations 0, TRIANGLES·POSITION/NORMAL/TEXCOORD_0·indices, material 8~15슬롯과 팔레트/PBR, 노멀맵 통계 가이드, bbox·높이 1.10~1.36, 필수 구성 파트(머리 87·crown 17·가슴 앞 hair_front_00..07·눈꺼풀 2종·다문 입 lips/mouth_line·주근깨 freckles·귀 7파트/쪽·코 5파트·clay_hair_deep 파트)·headband·옛 헤어/귀/치아/입안 부품 부재·눈 레이어 재질, 삼각형 예산 ≤78,000)을 자체 검사 {len(checks)}개로 확인해 통과 시에만 build_meta.json·README.md를 기록하고 성공 출력한다. 검사 실패 시 빌드는 실패로 종료되며 출력 GLB는 계약 미검증 파일이므로 사용하면 안 된다.
+스크립트는 GLB를 export한 뒤 내부 계약(extensionsUsed/Required·root/section extensions 부재, 단일 임베드 buffer uri 없음, 임베드 PNG 2장 1024×1024·디코드 4 MiB×2, textures 2개·normalTexture 전용·재질별 기대 이미지 매핑, skins/animations 0, TRIANGLES·POSITION/NORMAL/TEXCOORD_0·indices, material 8~15슬롯과 팔레트/PBR, 노멀맵 통계 가이드, bbox·높이 1.10~1.36, 필수 구성 파트(머리 83·crown 17·가슴 앞 hair_front_00..07·눈꺼풀 2종·다문 입 lips/mouth_line·주근깨 freckles·귀 7파트/쪽·코 1파트 nose_bridge·clay_hair_deep 파트)·headband·옛 헤어/귀/치아/입안 부품 부재·눈 레이어 재질, 삼각형 예산 ≤78,000)을 자체 검사 {len(checks)}개로 확인해 통과 시에만 build_meta.json·README.md를 기록하고 성공 출력한다. 검사 실패 시 빌드는 실패로 종료되며 출력 GLB는 계약 미검증 파일이므로 사용하면 안 된다.
 
 ## 실측값 (이 빌드)
 
@@ -2878,7 +2864,7 @@ cd stage3
 - PBR clay 경로(`hw_clay_pbr`)는 baseColor/normal/occlusion/emissive 텍스처만 사용하고 metallic-roughness/roughness는 무시한다. 노멀맵은 normalTexture 슬롯으로만 들어간다.
 - TEXCOORD_0는 면 법선 지배축 기반 결정론적 평면 투영이다(부위별 아틀라스 아님). 노멀맵 이음새가 실루엣 근처에서 보일 수 있다.
 - Bevel/Subdivision 모디파이어는 쓰지 않았다. analytic 프리미티브를 필요한 segment 수로 직접 생성해 정점 예산과 결정론을 확보했다.
-- 클레이/비닐 인형 POC 스타일이며 사실적 해부·의상 디테일은 의도적으로 없고, 머리는 개별 두발 시뮬레이션 없이 87개 analytic 파트(속 캡 1 + 정수리 클럼프 17 + 바깥 3로브 락 16 + 중간 2로브 락 8 + 안쪽 속락 5 + 앞옆 레이어 락 4 + 가슴 앞 가닥 8 + 표면 리브 16 + 가는 리브 8 + 잔머리 4)로 근사했다. 주근깨는 60개 납작 타원을 하나의 병합 파트로 만들었다.
+- 클레이/비닐 인형 POC 스타일이며 사실적 해부·의상 디테일은 의도적으로 없고, 머리는 개별 두발 시뮬레이션 없이 83개 analytic 파트(속 캡 1 + 정수리 클럼프 17 + 바깥 3로브 락 16 + 중간 2로브 락 8 + 안쪽 속락 5 + 앞옆 레이어 락 4 + 가슴 앞 가닥 8 + 표면 리브 16 + 가는 리브 8)로 근사했다. 주근깨는 60개 납작 타원을 하나의 병합 파트로 만들었다.
 - 귀는 helix/antihelix를 swept tube로, concha를 clay_blush ellipsoid로 근사한 해부 구조 7파트/쪽이며 실제 귓구멍·연골 홈을 파내지 않았다. 코는 별도 파트 5개(loft 콧대·코끝·콧방울·밑면)를 겹쳐 하나의 코로 읽히게 했고 콧구멍은 따로 뚫지 않았다. 입은 치아·입안 없이 다문 입술 두 개와 아주 얇은 입술 선으로 표현했다.
 """
 with open(readme_path, "w", encoding="utf-8") as f:
