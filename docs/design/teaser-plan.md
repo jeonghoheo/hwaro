@@ -1,5 +1,7 @@
 # hwaro 티저(오프닝) 기획·설계안 — «Зимние тайны / Winter Secrets / 겨울의 비밀» (대표 가제, 사용자 확정 필요)
 
+> **효력 정지 (2026-12-22)**: 이 문서의 사실적 인체·해부 기준(§1 캐릭터, §3.2, Stage 12 행, §10의 사실감 필수 요구 등)은 2026-12-16 클레이/비닐 인형 방향 결정으로 폐기됐다. 티저(Stage 12)는 클레이 기준으로 재작성할 때까지 착수하지 않으며, 재작성 전까지의 기준선은 main 자산(클레이 흉상 v5f/v5·씬패스 v6.2·clay night v3.4)과 2026-12-22 결정(단순화 우선)이다. 아래 본문은 이력 기록으로만 보존한다.
+
 - 기준일: 2026-12-15
 - 상태: **개정 9차 (2026-12-15 Stage 11 클레이/툰 셰이딩·깊이 외곽선·SSAA 구현·메인 재검증 완료(`docs/design/stage11-plan.md`, `docs/review/stage11-2026-12-15.md`), Stage 12 착수 전; 개정 8차의 정호·레나 최종 캐릭터 인체·얼굴·머리카락 사실감 요구(`docs/design/character-anatomy-spec.md`) 유지; 역할 분담 확정: Blender=에셋 제작 전용·hwaro=렌더러, TypeGPU/typegpu-kit 미도입, 물리 시뮬레이션 방침, CC0 무료 에셋 하이브리드 승인, Blender 자산 PoC 3종 검증)**
 - 브랜치: `feat/teaser`, 기준 커밋: `10e8966`
@@ -138,7 +140,7 @@
 |---|---|---|---|
 | Stage 10 — 저작 루프 + 에이전트 툴체인 | `hwagent` Rust 에이전트 CLI(단일 명령 렌더+검증+수집+summary), python-free 스모크, 컨택트시트(png crate) 생성, MCP `width`/`height`/결과·에러 조회, 카메라 `up` 지정, glTF 루프/poseBlend 보강, 씬 작성 피드백 루프. **Blender 5.3.0 헤드리스 자산 빌드 단계**(bpy는 에셋 빌드 내부에서만, 외부 python3 0) | 기존 baseline/스모크 md5 불변 + MCP E2E 스모크 + `smoke_teaser_characters.sh` python-free 통과 | 1~2일 |
 | Stage 11 — "툰/클레이 룩" (**완료 2026-12-15**) | 옵트인 스텝/소프트 셰이딩(`hw.kit.clay` 32B uniform, legacy 6 entry+PBR 2 entry), 매트 클레이 머티리얼(점토 grain·wrap·rim), 깊이 기반 외곽선, AA/SSAA 1..=4(`postFX` `aa`/`outline`). 기존 경로는 미사용 시 비트 동일 | `STAGE11 SMOKE OK`(22프레임 2회 22/22 md5·t0=t1=t15·음성 18/18·1080p aa2+outline w2+shadow+bloom 2회 1920×1080 md5 일치·render_ms 195/194 avg 194·texture_bytes 24930304), `cargo test --release` 42/42, `BASELINE OK (4)`, 기존 스모크 13종 OK, `MCP SMOKE` mp4 md5 불변, `TEAR CONTRACT OK (7)`. Khronos 10/10 재프로브는 캐시 부재로 미검증(`docs/design/stage11-plan.md` §6) | 1~2주(추정) |
-| Stage 12 — 티저/오프닝 제작 | Blender 헤드리스로 제작·검증한 **사실적 인체·얼굴·머리카락 기반 클레이/툰** 정호·레나 캐릭터(`character-anatomy-spec.md`)·소품·환경 `.glb`(리그·표정·애니메이션), 1080p 렌더, Rust(png crate) 타이틀/컨택트시트 합성, Rust WAV PCM 절차적 오디오, ffmpeg CLI(H.264+AAC) 마감 | 20~24초 1080p MP4, 2회 렌더 md5 일치, 인체·얼굴·머리카락 사실감 검수 포함 최종 합격 기준 통과 | 1~2주 |
+| Stage 12 — 티저/오프닝 제작 (**클레이 기준 재작성 대기**) | 기존 사실적 인체 기준 정의는 2026-12-22 효력 정지(문서 상단 참조). 재작성 시 범위: 클레이/비닐 정호·레나 캐릭터·소품·환경 `.glb`(리그·표정·애니메이션), 1080p 렌더, 타이틀/컨택트시트 합성, 절차적 오디오, ffmpeg 마감 — 최종 범위는 재작성 계획에서 확정 | 재작성 계획의 합격 기준(사용자 시각 판정 포함)에 따라 재확정. 기존 20~24초·사실감 기준은 폐기 | 별도 계획 수립 후 산정 |
 
 원칙: Stage 10·11은 엔진 변경이므로 기존 no-effect 보장(baseline/GLTF7/8/Khronos 10/10 불변)을 유지해야 한다. Stage 12의 텍스트/오디오 합성은 현재 엔진에 내장 기능이 없으므로 **외부 python3 프로세스 없는** Rust(png/WAV)·ffmpeg CLI·Blender 헤드리스(bpy는 에셋 빌드 내부 한정) 파이프라인으로 처리하는 계획이다. Blender는 에셋 제작만 하며 렌더링·물리 베이크는 하지 않는다(물리 시뮬레이션 필수 샷 없음; 대안은 §1 역할 분담). 메시 전용 Blender 자산 PoC(§9.1), 캐릭터 리그·morph·임베드 PNG PoC(§9.2), CC0 Poly Haven Lantern_01 임포트→정리→렌더 PoC(§9.3)가 완료됐다. 1080p 단일 프레임 최악 조합은 Stage 11에서 검증됐고(`docs/design/stage11-plan.md` §6), 최종 캐릭터 리그·표정/입모양·머리카락 물리, Geometry Nodes, 20~24초 분량 1080p 렌더 시간, 오디오/타이틀/마감은 여전히 미구현·미검증이다(§10). 기간은 모두 **추정치**이며 측정 근거가 없다.
 
