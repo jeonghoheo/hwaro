@@ -19,3 +19,6 @@ out*/
 # macOS
 .DS_Store
 *.log
+
+# Baku 제작 산출물 (스파이크/본편 작업 영역, 커밋 대상 아님)
+baku/
