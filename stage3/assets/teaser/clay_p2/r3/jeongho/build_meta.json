@@ -1,0 +1,1929 @@
+{
+  "asset": "jeongho_clay.glb",
+  "generator": "stage3/tools/blender/build_clay_p2_jeongho.py",
+  "p2_round": "r3",
+  "prim_contract": "P2 single mesh + (part group x base material) primitive slots + shared 2 textures; prims[] records name/index/material/triangles",
+  "build_date": "2026-12-17",
+  "blender_version": "5.3.0",
+  "purpose": "Jeongho clay bust 1st POC v5f (round 7 private-reference likeness pass 6) for the teaser: original clay/vinyl-doll bust in the Rena clay studio/style family: narrower taller soft-oval parametric head (HEAD_RX 0.245, HEAD_RY 0.258, HEAD_RZ 0.311, lower RZ factor 0.882 -> chin z 0.651 (shorter chin), lower taper 0.075, cheek +3.6% window 0.31 centred h -0.23, top 0.060, chin advance 0.012, crown lowered 5.5% above h 0.35, depth 0.018; LIP_Z 0.806) with integrated human nose sculpt field (NOSE_BRIDGE_TOP 0.985, slightly clearer bridge link amp 0.0080->0.0220 width 0.0155->0.030, less bulbous round tip gaussian width 0.0235 z width 0.0205 protrusion 0.0245, low wider alae +/-0.0285 width 0.0140 protrusion 0.011, alar crease grooves, alar-facial groove -0.0033 at +/-0.042 z NOSE_Z-0.012, nostril underside recess -0.0062 at +/-0.012, columella/philtrum; measured protrusion 0.0303; NO separate nose/nose_bridge/nose_wing/nose_tip_blush parts and NO cheek blush patches; clay_blush only on subtle ear concha), clear gentle bright dark-brown smiling eyes (v5f: sclera 0.033x0.0095x0.0155 (x narrowed so the side white beside the 0.035 iris is minimal) vertical radius 0.0155 < iris 0.0175 so almost no white shows above/below; iris rim diameter 0.035 centred local z -0.0006 (slightly lowered so the iris bottom meets the sclera edge, minimal lower white slit), iris 0.0150x0.0150, pupil 0.0068, flat flush skin upper lid hood 0.044x0.0080x0.0105 centre z 0.0235 lower edge z 0.0130 covering only the iris top ~13%, lower lid a thinner subtler sliver 0.036x0.0090x0.0024 centre z -0.0198 tucked deep behind and just below the sclera bottom, thin gentle centre-convex smile-arc upper lash r 0.0015 with <=1 deg outer lift, crisp highlight 0.0040 at upper-left iris, 3.0 deg outer tilt), thick relaxed natural straight-gentle-arch brows (#3B2D26, radius 0.0121->0.0090, arch height 0.0050, x 0.060..0.150, fuller rounded outer tail, sunk 0.004 into the skin, clear of rim tube), fuller natural dusty-rose lips (#E9B6A7, roughness 0.90, outward-flipped swept-lock normals so key light hits the lip surface) (half width 0.081, gentle corner lift 0.0120, fuller upper 0.0078x0.0096 half 0.077, fuller lower 0.0104x0.0116 half 0.074, clearer mouth line r 0.0015 pushed forward, subtle cupid bow), brighter peach skin (#F7E0CF), anatomical layered ears compact 0.94x at centre (+/-0.264, -0.046, 0.902) tilt 10.5 deg (base plate + C helix rim + antihelix ridge + crus + concha recess + tragus + lobe, shifted forward so both show in 3/4, no earrings), thin wire glasses (2 smooth 56x10-segment torus rims major 0.0655 tube 0.0032 outer diameter 0.1374 at +/-0.102, z EYE_Z+0.008, plane 0.018 in front of the face, 12 deg face wrap; thin raised arched bridge r 0.0030 centre z EYE_Z+0.022 pushed forward; 2 thin gently upward-curving temples r 0.0030 following the head side (tx 0.176..0.236) and rising over the upper ear top to hook behind it; 2 small restrained hinge beads 0.0040; existing clay_pupil material only, no new material slot), clay-coil layered hair (hidden thin scalp base clearance 0.004..0.008 with front hairline pol 65..68 (local recess pol 65..66 at the bang V notches) and small part notch pol ~57..58 near az -101 + 16 volume coil clumps + 20 surface strands (7 highlight + lift 0.012) + 9 fringe clumps (2 highlight) + 1 left temple coil, coil sampling 7; v5f: separated rounded-tip bang clumps (width 0.030..0.034, thick 0.020..0.023, blunt rounded end taper 0.66/0.60; start taper 0.40/0.34) split at the observer-left off-centre part into 2 left short bangs (tips az -124 pol 71 and az -139 pol 69) and right long sweeps separated into 4 distinct rounded staggered clump tips (A az -69 pol 72, B az -47 pol 73, C az -27 pol 72, outer rounded end D az -15 pol 75) with short filler layers (0.026x0.018) ending at pol 63 so 2-3 small V notches of forehead skin show between clumps and beside the part notch (forehead still mostly covered), smoother tucked crown/part-side start points (crown start taper 0.24/0.22, low-off strand_07/17) so there is no step/knob on the left crown outline, layered overlapping crown clumps 2 layers with mild asymmetry peak off 0.042 on the part side and total height ~1.294, narrower dispersed highlight strands (width 0.015..0.022, highlight fraction 30%), short sides/back ending above the ears with exposed ears, no long right-temple hook, base #38302D + highlight #6A5A53), deep olive slim parka with separated set-in sleeves (overlap 0.008..0.012, center max 0.318, radius max 0.084)/placket/3 buttons/zipper pull, open-front shirred fleece collar (C band around neck/shoulders width 0.045 thick 0.027 + 2 broad flat front lapels width 0.050 thick 0.023 ending z 0.436 + 2 shoulder fleece volumes + 48 small deterministic staggered tufts r 0.015..0.021 embedded 40..55% into the fleece surface, warm tan brown #9B7856), bright cream knit turtleneck 2 rolls (major 0.116/0.100), neat navy scarf (loops major 0.162/0.146 + slim tail + 4 fringe strands)",
+  "origin": "procedural analytic geometry + deterministic generated normal maps; external data 0; no external file dependencies; no private photo/blob copied",
+  "palette_hex": {
+    "clay_skin": "#F7E0CF",
+    "clay_blush": "#EDBFA8",
+    "clay_brow_mouth": "#3B2D26",
+    "clay_lips": "#E9B6A7",
+    "clay_hair_black": "#38302D",
+    "clay_hair_highlight": "#6A5A53",
+    "clay_parka_olive": "#5F6F5A",
+    "clay_fur_brown": "#9B7856",
+    "clay_knit_cream": "#F1E6CE",
+    "clay_scarf_navy": "#394870",
+    "clay_button": "#C19A5F",
+    "clay_sclera": "#F8F0E4",
+    "clay_iris_brown": "#6E4B35",
+    "clay_pupil": "#1D1715"
+  },
+  "palette_linear": {
+    "clay_skin": [
+      0.930111,
+      0.745404,
+      0.62396
+    ],
+    "clay_blush": [
+      0.846873,
+      0.520996,
+      0.391572
+    ],
+    "clay_brow_mouth": [
+      0.043735,
+      0.026241,
+      0.019382
+    ],
+    "clay_lips": [
+      0.814847,
+      0.467784,
+      0.386429
+    ],
+    "clay_hair_black": [
+      0.039546,
+      0.029557,
+      0.026241
+    ],
+    "clay_hair_highlight": [
+      0.144128,
+      0.102242,
+      0.0865
+    ],
+    "clay_parka_olive": [
+      0.114435,
+      0.158961,
+      0.102242
+    ],
+    "clay_fur_brown": [
+      0.327778,
+      0.187821,
+      0.093059
+    ],
+    "clay_knit_cream": [
+      0.879622,
+      0.791298,
+      0.617207
+    ],
+    "clay_scarf_navy": [
+      0.040915,
+      0.064803,
+      0.162029
+    ],
+    "clay_button": [
+      0.533276,
+      0.323143,
+      0.114435
+    ],
+    "clay_sclera": [
+      0.938686,
+      0.871367,
+      0.775822
+    ],
+    "clay_iris_brown": [
+      0.155926,
+      0.07036,
+      0.035601
+    ],
+    "clay_pupil": [
+      0.012286,
+      0.008568,
+      0.007499
+    ]
+  },
+  "palette_roughness": {
+    "clay_skin": 0.86,
+    "clay_blush": 0.88,
+    "clay_brow_mouth": 0.86,
+    "clay_lips": 0.9,
+    "clay_hair_black": 0.88,
+    "clay_hair_highlight": 0.86,
+    "clay_parka_olive": 0.91,
+    "clay_fur_brown": 0.94,
+    "clay_knit_cream": 0.93,
+    "clay_scarf_navy": 0.9,
+    "clay_button": 0.88,
+    "clay_sclera": 0.9,
+    "clay_iris_brown": 0.89,
+    "clay_pupil": 0.86
+  },
+  "material_normal_map": {
+    "clay_skin": "clay_normal",
+    "clay_blush": "clay_normal",
+    "clay_brow_mouth": "clay_normal",
+    "clay_lips": null,
+    "clay_hair_black": "fiber_normal",
+    "clay_hair_highlight": "fiber_normal",
+    "clay_parka_olive": "fiber_normal",
+    "clay_fur_brown": "fiber_normal",
+    "clay_knit_cream": "fiber_normal",
+    "clay_scarf_navy": "fiber_normal",
+    "clay_button": "clay_normal",
+    "clay_sclera": null,
+    "clay_iris_brown": null,
+    "clay_pupil": null
+  },
+  "normal_textures": {
+    "size": [
+      1024,
+      1024
+    ],
+    "images": [
+      "clay_normal",
+      "fiber_normal"
+    ],
+    "decoded_rgba_bytes_each": 4194304,
+    "decoded_rgba_bytes_total": 8388608,
+    "stats": {
+      "clay_normal": {
+        "mean_r": 127.5,
+        "mean_g": 127.51,
+        "mean_b": 250.21,
+        "max_tilt_deg": 24.0,
+        "p50_tilt_deg": 14.54,
+        "p90_tilt_deg": 24.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 24.0,
+        "cap_percentile": 90.0
+      },
+      "fiber_normal": {
+        "mean_r": 127.5,
+        "mean_g": 127.49,
+        "mean_b": 243.43,
+        "max_tilt_deg": 38.0,
+        "p50_tilt_deg": 22.56,
+        "p90_tilt_deg": 38.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 38.0,
+        "cap_percentile": 90.0
+      }
+    }
+  },
+  "parts": [
+    {
+      "name": "parka_body",
+      "material": "clay_parka_olive",
+      "prim": "outfit_rest",
+      "slot": "clay_parka_olive",
+      "shape": "lathe (broad-shoulder olive parka torso, flat cut hem at z=0)",
+      "source_vertices": 682,
+      "source_triangles": 1360
+    },
+    {
+      "name": "parka_arm_r",
+      "material": "clay_parka_olive",
+      "prim": "outfit_rest",
+      "slot": "clay_parka_olive",
+      "shape": "custom loft (right set-in sleeve rolling into shoulder, flat cut hem at z=0)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "parka_arm_l",
+      "material": "clay_parka_olive",
+      "prim": "outfit_rest",
+      "slot": "clay_parka_olive",
+      "shape": "custom loft (left set-in sleeve rolling into shoulder, flat cut hem at z=0)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "placket",
+      "material": "clay_parka_olive",
+      "prim": "outfit_rest",
+      "slot": "clay_parka_olive",
+      "shape": "swept flattened lock (front placket strip)",
+      "source_vertices": 332,
+      "source_triangles": 660
+    },
+    {
+      "name": "button_top",
+      "material": "clay_button",
+      "prim": "outfit_button",
+      "slot": "clay_button",
+      "shape": "ellipsoid (front placket toggle button)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "button_mid",
+      "material": "clay_button",
+      "prim": "outfit_button",
+      "slot": "clay_button",
+      "shape": "ellipsoid (front placket toggle button)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "button_low",
+      "material": "clay_button",
+      "prim": "outfit_button",
+      "slot": "clay_button",
+      "shape": "ellipsoid (front placket toggle button)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "zipper_pull",
+      "material": "clay_button",
+      "prim": "outfit_button",
+      "slot": "clay_button",
+      "shape": "ellipsoid (tall zipper pull above top button)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "neck",
+      "material": "clay_skin",
+      "prim": "neck",
+      "slot": "clay_skin_neck",
+      "shape": "lathe (thicker short neck between chin and turtleneck)",
+      "source_vertices": 102,
+      "source_triangles": 200
+    },
+    {
+      "name": "neck.001",
+      "material": "clay_skin",
+      "prim": "neck",
+      "slot": "clay_skin_neck",
+      "shape": "lathe (thicker short neck between chin and turtleneck)",
+      "source_vertices": 102,
+      "source_triangles": 200
+    },
+    {
+      "name": "knit_outer_roll",
+      "material": "clay_knit_cream",
+      "prim": "collar_knit",
+      "slot": "clay_knit_cream",
+      "shape": "torus (outer cream knit turtleneck roll)",
+      "source_vertices": 320,
+      "source_triangles": 640
+    },
+    {
+      "name": "knit_inner_roll",
+      "material": "clay_knit_cream",
+      "prim": "collar_knit",
+      "slot": "clay_knit_cream",
+      "shape": "torus (inner cream knit turtleneck roll hugging neck)",
+      "source_vertices": 320,
+      "source_triangles": 640
+    },
+    {
+      "name": "scarf_loop_lower",
+      "material": "clay_scarf_navy",
+      "prim": "collar_scarf",
+      "slot": "clay_scarf_navy",
+      "shape": "torus (lower neat navy scarf loop around collar)",
+      "source_vertices": 384,
+      "source_triangles": 768
+    },
+    {
+      "name": "scarf_loop_upper",
+      "material": "clay_scarf_navy",
+      "prim": "collar_scarf",
+      "slot": "clay_scarf_navy",
+      "shape": "torus (upper neat navy scarf loop around neck)",
+      "source_vertices": 384,
+      "source_triangles": 768
+    },
+    {
+      "name": "scarf_tail",
+      "material": "clay_scarf_navy",
+      "prim": "collar_scarf",
+      "slot": "clay_scarf_navy",
+      "shape": "swept flattened lock (slim navy scarf tail hanging in collar opening)",
+      "source_vertices": 518,
+      "source_triangles": 1032
+    },
+    {
+      "name": "scarf_fringe_0",
+      "material": "clay_scarf_navy",
+      "prim": "collar_scarf",
+      "slot": "clay_scarf_navy",
+      "shape": "swept tube (scarf tail fringe strand)",
+      "source_vertices": 56,
+      "source_triangles": 108
+    },
+    {
+      "name": "scarf_fringe_1",
+      "material": "clay_scarf_navy",
+      "prim": "collar_scarf",
+      "slot": "clay_scarf_navy",
+      "shape": "swept tube (scarf tail fringe strand)",
+      "source_vertices": 56,
+      "source_triangles": 108
+    },
+    {
+      "name": "scarf_fringe_2",
+      "material": "clay_scarf_navy",
+      "prim": "collar_scarf",
+      "slot": "clay_scarf_navy",
+      "shape": "swept tube (scarf tail fringe strand)",
+      "source_vertices": 56,
+      "source_triangles": 108
+    },
+    {
+      "name": "scarf_fringe_3",
+      "material": "clay_scarf_navy",
+      "prim": "collar_scarf",
+      "slot": "clay_scarf_navy",
+      "shape": "swept tube (scarf tail fringe strand)",
+      "source_vertices": 56,
+      "source_triangles": 108
+    },
+    {
+      "name": "shear_collar_band",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "swept flattened ribbon (open C fleece collar band around neck back and shoulders, gap at front)",
+      "source_vertices": 734,
+      "source_triangles": 1464
+    },
+    {
+      "name": "shear_lapel_r",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "swept flattened ribbon (broad flat front fleece lapel width 0.100 thick 0.046 opening inward, bottom z=0.436)",
+      "source_vertices": 374,
+      "source_triangles": 744
+    },
+    {
+      "name": "shear_lapel_l",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "swept flattened ribbon (broad flat front fleece lapel width 0.100 thick 0.046 opening inward, bottom z=0.436)",
+      "source_vertices": 374,
+      "source_triangles": 744
+    },
+    {
+      "name": "fur_shoulder_r",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (soft fleece shoulder volume blending band into shoulder)",
+      "source_vertices": 164,
+      "source_triangles": 324
+    },
+    {
+      "name": "fur_shoulder_l",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (soft fleece shoulder volume blending band into shoulder)",
+      "source_vertices": 164,
+      "source_triangles": 324
+    },
+    {
+      "name": "fur_tuft_00",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_01",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_02",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.020 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_03",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.019 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_04",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.021 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_05",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_06",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.015 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_07",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.017 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_08",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.019 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_09",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_10",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.020 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_11",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.015 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_12",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.021 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_13",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_14",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_15",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.017 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_16",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.019 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_17",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.021 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_18",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.020 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_19",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.015 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_20",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.017 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_21",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 band row0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_22",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 band row1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_23",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.020 band row2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_24",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 lapel r col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_25",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.019 lapel r col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_26",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.015 lapel r col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_27",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 lapel r col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_28",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.021 lapel r col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_29",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.017 lapel r col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_30",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.020 lapel r col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_31",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 lapel r col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_32",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.019 lapel r col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_33",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.015 lapel r col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_34",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 lapel r col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_35",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.021 lapel r col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_36",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 lapel l col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_37",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.019 lapel l col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_38",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.015 lapel l col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_39",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 lapel l col0)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_40",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.021 lapel l col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_41",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.017 lapel l col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_42",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.020 lapel l col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_43",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.016 lapel l col1)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_44",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.019 lapel l col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_45",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.015 lapel l col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_46",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.018 lapel l col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "fur_tuft_47",
+      "material": "clay_fur_brown",
+      "prim": "collar",
+      "slot": "clay_fur_brown",
+      "shape": "ellipsoid (staggered fleece tuft on shirred collar, r 0.021 lapel l col2)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "head",
+      "material": "clay_skin",
+      "prim": "head",
+      "slot": "clay_skin_head",
+      "shape": "deformed asymmetric parametric ellipsoid with integrated nose sculpt field (92x56: slightly clearer bridge link from between the brows, less bulbous round tip, low wider alae, alar-facial groove, nostril/underside recess, columella/philtrum groove; v5f narrower soft-oval face with shorter lower chin RZ_BOT 0.882, soft jaw, rounded chin, lowered crown, no separate nose parts)",
+      "source_vertices": 5062,
+      "source_triangles": 10120
+    },
+    {
+      "name": "ear_base_r",
+      "material": "clay_skin",
+      "prim": "ear_skin_R",
+      "slot": "clay_skin_ear_r",
+      "shape": "oriented ellipsoid (ear base plate embedded on head side, tilted back/out)",
+      "source_vertices": 200,
+      "source_triangles": 396
+    },
+    {
+      "name": "ear_helix_r",
+      "material": "clay_skin",
+      "prim": "ear_skin_R",
+      "slot": "clay_skin_ear_r",
+      "shape": "swept tube (C-shaped helix rim from front-upper curl over top/back down to lobe, v5a compact 0.94x)",
+      "source_vertices": 394,
+      "source_triangles": 784
+    },
+    {
+      "name": "ear_antihelix_r",
+      "material": "clay_skin",
+      "prim": "ear_skin_R",
+      "slot": "clay_skin_ear_r",
+      "shape": "swept tube (antihelix inner ridge parallel to helix, descending toward concha)",
+      "source_vertices": 202,
+      "source_triangles": 400
+    },
+    {
+      "name": "ear_crus_r",
+      "material": "clay_skin",
+      "prim": "ear_skin_R",
+      "slot": "clay_skin_ear_r",
+      "shape": "swept tube (short crus ridge branching into concha)",
+      "source_vertices": 90,
+      "source_triangles": 176
+    },
+    {
+      "name": "ear_concha_r",
+      "material": "clay_blush",
+      "prim": "ear_concha_R",
+      "slot": "clay_blush_concha_r",
+      "shape": "oriented ellipsoid (recessed concha inner-ear layer, very subtle clay_blush)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "ear_tragus_r",
+      "material": "clay_skin",
+      "prim": "ear_skin_R",
+      "slot": "clay_skin_ear_r",
+      "shape": "oriented ellipsoid (small tragus flap at front-lower ear)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "ear_lobe_r",
+      "material": "clay_skin",
+      "prim": "ear_skin_R",
+      "slot": "clay_skin_ear_r",
+      "shape": "oriented ellipsoid (soft rounded earlobe at bottom of ear)",
+      "source_vertices": 146,
+      "source_triangles": 288
+    },
+    {
+      "name": "ear_base_l",
+      "material": "clay_skin",
+      "prim": "ear_skin_L",
+      "slot": "clay_skin_ear_l",
+      "shape": "oriented ellipsoid (ear base plate embedded on head side, tilted back/out)",
+      "source_vertices": 200,
+      "source_triangles": 396
+    },
+    {
+      "name": "ear_helix_l",
+      "material": "clay_skin",
+      "prim": "ear_skin_L",
+      "slot": "clay_skin_ear_l",
+      "shape": "swept tube (C-shaped helix rim from front-upper curl over top/back down to lobe, v5a compact 0.94x)",
+      "source_vertices": 394,
+      "source_triangles": 784
+    },
+    {
+      "name": "ear_antihelix_l",
+      "material": "clay_skin",
+      "prim": "ear_skin_L",
+      "slot": "clay_skin_ear_l",
+      "shape": "swept tube (antihelix inner ridge parallel to helix, descending toward concha)",
+      "source_vertices": 202,
+      "source_triangles": 400
+    },
+    {
+      "name": "ear_crus_l",
+      "material": "clay_skin",
+      "prim": "ear_skin_L",
+      "slot": "clay_skin_ear_l",
+      "shape": "swept tube (short crus ridge branching into concha)",
+      "source_vertices": 90,
+      "source_triangles": 176
+    },
+    {
+      "name": "ear_concha_l",
+      "material": "clay_blush",
+      "prim": "ear_concha_L",
+      "slot": "clay_blush_concha_l",
+      "shape": "oriented ellipsoid (recessed concha inner-ear layer, very subtle clay_blush)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "ear_tragus_l",
+      "material": "clay_skin",
+      "prim": "ear_skin_L",
+      "slot": "clay_skin_ear_l",
+      "shape": "oriented ellipsoid (small tragus flap at front-lower ear)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "ear_lobe_l",
+      "material": "clay_skin",
+      "prim": "ear_skin_L",
+      "slot": "clay_skin_ear_l",
+      "shape": "oriented ellipsoid (soft rounded earlobe at bottom of ear)",
+      "source_vertices": 146,
+      "source_triangles": 288
+    },
+    {
+      "name": "sclera_r",
+      "material": "clay_sclera",
+      "prim": "eye_sclera",
+      "slot": "clay_sclera",
+      "shape": "ellipsoid (P2 r1: soft almond clay sclera x1.35, face-normal aligned, 3.0 deg outer lift, x radius 0.0446, vertical 0.0209, depth 0.0095)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "iris_rim_r",
+      "material": "clay_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_pupil",
+      "shape": "ellipsoid (P2 r1: dark espresso iris rim x1.35, diameter 0.0473, centred -0.0008 so the bottom meets the sclera edge)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "iris_r",
+      "material": "clay_iris_brown",
+      "prim": "eye_iris",
+      "slot": "clay_iris_brown",
+      "shape": "ellipsoid (P2 r1: deep warm brown iris diameter 0.0405)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "pupil_r",
+      "material": "clay_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_pupil",
+      "shape": "ellipsoid (P2 r1: warm dark pupil 0.0184 x 0.0205)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "eye_hi_r",
+      "material": "clay_sclera",
+      "prim": "eye_sclera",
+      "slot": "clay_sclera",
+      "shape": "ellipsoid (P2 r1: crisp clay_sclera eye highlight 0.0054, upper-left iris spot)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "upper_lid_r",
+      "material": "clay_skin",
+      "prim": "lid",
+      "slot": "clay_lid",
+      "shape": "ellipsoid (P2 r1: flat flush skin upper eyelid hood x1.35, lower edge covers only the iris top ~13%)",
+      "source_vertices": 222,
+      "source_triangles": 440
+    },
+    {
+      "name": "lower_lid_r",
+      "material": "clay_skin",
+      "prim": "lid",
+      "slot": "clay_lid",
+      "shape": "ellipsoid (P2 r1: thin subtle lower lid sliver x1.35 tucked deep behind and just below the sclera bottom)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "upper_lash_r",
+      "material": "clay_brow_mouth",
+      "prim": "brow",
+      "slot": "clay_brow_mouth",
+      "shape": "swept tube (P2 r1: gentle centre-convex smile-arc upper lash line r 0.0018->0.0017, outer lift <=1 deg)",
+      "source_vertices": 202,
+      "source_triangles": 400
+    },
+    {
+      "name": "sclera_l",
+      "material": "clay_sclera",
+      "prim": "eye_sclera",
+      "slot": "clay_sclera",
+      "shape": "ellipsoid (P2 r1: soft almond clay sclera x1.35, face-normal aligned, 3.0 deg outer lift, x radius 0.0446, vertical 0.0209, depth 0.0095)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "iris_rim_l",
+      "material": "clay_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_pupil",
+      "shape": "ellipsoid (P2 r1: dark espresso iris rim x1.35, diameter 0.0473, centred -0.0008 so the bottom meets the sclera edge)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "iris_l",
+      "material": "clay_iris_brown",
+      "prim": "eye_iris",
+      "slot": "clay_iris_brown",
+      "shape": "ellipsoid (P2 r1: deep warm brown iris diameter 0.0405)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "pupil_l",
+      "material": "clay_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_pupil",
+      "shape": "ellipsoid (P2 r1: warm dark pupil 0.0184 x 0.0205)",
+      "source_vertices": 100,
+      "source_triangles": 196
+    },
+    {
+      "name": "eye_hi_l",
+      "material": "clay_sclera",
+      "prim": "eye_sclera",
+      "slot": "clay_sclera",
+      "shape": "ellipsoid (P2 r1: crisp clay_sclera eye highlight 0.0054, upper-left iris spot)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "upper_lid_l",
+      "material": "clay_skin",
+      "prim": "lid",
+      "slot": "clay_lid",
+      "shape": "ellipsoid (P2 r1: flat flush skin upper eyelid hood x1.35, lower edge covers only the iris top ~13%)",
+      "source_vertices": 222,
+      "source_triangles": 440
+    },
+    {
+      "name": "lower_lid_l",
+      "material": "clay_skin",
+      "prim": "lid",
+      "slot": "clay_lid",
+      "shape": "ellipsoid (P2 r1: thin subtle lower lid sliver x1.35 tucked deep behind and just below the sclera bottom)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "upper_lash_l",
+      "material": "clay_brow_mouth",
+      "prim": "brow",
+      "slot": "clay_brow_mouth",
+      "shape": "swept tube (P2 r1: gentle centre-convex smile-arc upper lash line r 0.0018->0.0017, outer lift <=1 deg)",
+      "source_vertices": 202,
+      "source_triangles": 400
+    },
+    {
+      "name": "brow_r",
+      "material": "clay_brow_mouth",
+      "prim": "brow",
+      "slot": "clay_brow_mouth",
+      "shape": "swept tube (thick relaxed natural straight-gentle-arch brow r 0.0121->0.0090, arch 0.0050, x 0.060..0.150, fuller rounded outer taper)",
+      "source_vertices": 252,
+      "source_triangles": 500
+    },
+    {
+      "name": "brow_l",
+      "material": "clay_brow_mouth",
+      "prim": "brow",
+      "slot": "clay_brow_mouth",
+      "shape": "swept tube (thick relaxed natural straight-gentle-arch brow r 0.0121->0.0090, arch 0.0050, x 0.060..0.150, fuller rounded outer taper)",
+      "source_vertices": 252,
+      "source_triangles": 500
+    },
+    {
+      "name": "mouth_line",
+      "material": "clay_brow_mouth",
+      "prim": "brow",
+      "slot": "clay_brow_mouth",
+      "shape": "swept tube (clear soft close-mouth line r 0.0015 with gently lifted corners)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "lip_upper",
+      "material": "clay_lips",
+      "prim": "lips",
+      "slot": "clay_lips",
+      "shape": "swept flattened lock (fuller cupid's-bow upper lip 0.0078x0.0096, half 0.077, outward-flipped normals)",
+      "source_vertices": 446,
+      "source_triangles": 888
+    },
+    {
+      "name": "lip_lower",
+      "material": "clay_lips",
+      "prim": "lips",
+      "slot": "clay_lips",
+      "shape": "swept flattened lock (fuller natural lower lip 0.0104x0.0116, half 0.074, outward-flipped normals)",
+      "source_vertices": 520,
+      "source_triangles": 1036
+    },
+    {
+      "name": "glasses_rim_r",
+      "material": "clay_pupil",
+      "prim": "glasses",
+      "slot": "clay_glasses",
+      "shape": "torus (thin round wire rim ring, major 0.0655, outer diameter 0.1374, tube 0.0032, 56x10 smooth segments, 12 deg face wrap)",
+      "source_vertices": 560,
+      "source_triangles": 1120
+    },
+    {
+      "name": "glasses_hinge_r",
+      "material": "clay_pupil",
+      "prim": "glasses",
+      "slot": "clay_glasses",
+      "shape": "ellipsoid (small restrained hinge bead at outer rim / temple joint)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "glasses_rim_l",
+      "material": "clay_pupil",
+      "prim": "glasses",
+      "slot": "clay_glasses",
+      "shape": "torus (thin round wire rim ring, major 0.0655, outer diameter 0.1374, tube 0.0032, 56x10 smooth segments, 12 deg face wrap)",
+      "source_vertices": 560,
+      "source_triangles": 1120
+    },
+    {
+      "name": "glasses_hinge_l",
+      "material": "clay_pupil",
+      "prim": "glasses",
+      "slot": "clay_glasses",
+      "shape": "ellipsoid (small restrained hinge bead at outer rim / temple joint)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "glasses_bridge",
+      "material": "clay_pupil",
+      "prim": "glasses",
+      "slot": "clay_glasses",
+      "shape": "swept tube (thin raised arched bridge over the nose root, r 0.0030)",
+      "source_vertices": 138,
+      "source_triangles": 272
+    },
+    {
+      "name": "glasses_temple_r",
+      "material": "clay_pupil",
+      "prim": "glasses",
+      "slot": "clay_glasses",
+      "shape": "swept tube (thin gently upward-curving temple arm from outer rim rising over the upper ear top and hooking behind it, r 0.0030)",
+      "source_vertices": 394,
+      "source_triangles": 784
+    },
+    {
+      "name": "glasses_temple_l",
+      "material": "clay_pupil",
+      "prim": "glasses",
+      "slot": "clay_glasses",
+      "shape": "swept tube (thin gently upward-curving temple arm from outer rim rising over the upper ear top and hooking behind it, r 0.0030)",
+      "source_vertices": 394,
+      "source_triangles": 784
+    },
+    {
+      "name": "hair_scalp",
+      "material": "clay_hair_black",
+      "prim": "hair_back_black",
+      "slot": "clay_hair_black_back",
+      "shape": "hidden thin scalp base shell hugging the skull (clearance ~0.004..0.008, low variable hairline across the full forehead with a small part notch near az -101; no helmet silhouette)",
+      "source_vertices": 817,
+      "source_triangles": 1584
+    },
+    {
+      "name": "hair_coil_vol_00",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (right long bang clump C from observer-left off-center part sweeping to right outer brow, rounded downward lobe tip az -27 pol 72)",
+      "source_vertices": 432,
+      "source_triangles": 860
+    },
+    {
+      "name": "hair_coil_vol_01",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (right bang filler between clumps A and B ending short at az -57 pol 63 so a narrow V notch of forehead skin opens between the tips)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_02",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (inner right bang clump A, distinct rounded downward lobe tip az -69 pol 72)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_03",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (right outer bang sweep to right temple, rounded blunt outer end az -15 pol 75 clear above the ear)",
+      "source_vertices": 432,
+      "source_triangles": 860
+    },
+    {
+      "name": "hair_coil_vol_04",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (right mid bang clump B, distinct rounded downward lobe tip az -47 pol 73 above the right eye)",
+      "source_vertices": 432,
+      "source_triangles": 860
+    },
+    {
+      "name": "hair_coil_vol_05",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (right bang filler between clumps B and C ending short at az -55 pol 63 so a narrow V notch of forehead skin separates the tips)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_06",
+      "material": "clay_hair_black",
+      "prim": "hair_back_black",
+      "slot": "clay_hair_black_back",
+      "shape": "clay coil volume clump (layered crown top clump, asymmetric peak on the part side, start tucked low into the crown mass)",
+      "source_vertices": 432,
+      "source_triangles": 860
+    },
+    {
+      "name": "hair_coil_vol_07",
+      "material": "clay_hair_black",
+      "prim": "hair_back_black",
+      "slot": "clay_hair_black_back",
+      "shape": "clay coil volume clump (second crown top clump layered behind vol_06, start tucked low)",
+      "source_vertices": 432,
+      "source_triangles": 860
+    },
+    {
+      "name": "hair_coil_vol_08",
+      "material": "clay_hair_black",
+      "prim": "hair_back_black",
+      "slot": "clay_hair_black_back",
+      "shape": "clay coil volume clump (lower front crown layer overlapping under vol_06, smoothed low start)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_09",
+      "material": "clay_hair_black",
+      "prim": "hair_back_black",
+      "slot": "clay_hair_black_back",
+      "shape": "clay coil volume clump (lower back-right crown layer overlapping vol_07)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_10",
+      "material": "clay_hair_black",
+      "prim": "hair_side_black",
+      "slot": "clay_hair_black_side",
+      "shape": "clay coil volume clump (right side/back layered coil ending above the ear, right ear exposed)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_11",
+      "material": "clay_hair_black",
+      "prim": "hair_back_black",
+      "slot": "clay_hair_black_back",
+      "shape": "clay coil volume clump (center back layered coil tapering to nape)",
+      "source_vertices": 292,
+      "source_triangles": 580
+    },
+    {
+      "name": "hair_coil_vol_12",
+      "material": "clay_hair_black",
+      "prim": "hair_side_black",
+      "slot": "clay_hair_black_side",
+      "shape": "clay coil volume clump (left back/side layered coil ending above the ear, left ear exposed)",
+      "source_vertices": 292,
+      "source_triangles": 580
+    },
+    {
+      "name": "hair_coil_vol_13",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (left short bang 1 from the part toward left temple, rounded tip az -124 pol 71, start tucked low)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_14",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil volume clump (left short bang 2 above left outer brow, rounded tip az -139 pol 69; V notch gap from bang 1, start tucked low)",
+      "source_vertices": 362,
+      "source_triangles": 720
+    },
+    {
+      "name": "hair_coil_vol_15",
+      "material": "clay_hair_black",
+      "prim": "hair_side_black",
+      "slot": "clay_hair_black_side",
+      "shape": "clay coil volume clump (left temple sweep from the part down to the left ear top, rounded tip)",
+      "source_vertices": 432,
+      "source_triangles": 860
+    },
+    {
+      "name": "hair_coil_strand_00",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "clay_hair_highlight narrow surface strand (right clump B top sweep flow highlight, stops above the clump tip)",
+      "source_vertices": 346,
+      "source_triangles": 688
+    },
+    {
+      "name": "hair_coil_strand_01",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "clay_hair_highlight narrow surface strand (right clump C top sweep flow highlight, stops above the clump tip)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "hair_coil_strand_02",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "clay_hair_highlight narrow surface strand (inner right clump A flow highlight, stops above the tip)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_03",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (left short bang sweep, stops above tip 1, tucked low start)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "hair_coil_strand_04",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "clay_hair_highlight narrow surface strand (left short bang lower flow highlight, tucked low start)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_05",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "clay_hair_highlight narrow surface strand (layered crown front flow highlight dispersed into a strand, not a plate)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "hair_coil_strand_06",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (crown right flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_07",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (crown left flow, buried tucked start so no step on the left crown outline)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_08",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (back crown flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_09",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "clay_hair_highlight narrow surface strand (right side tight flow above the ear)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_10",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (right back flow)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_11",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (center back flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_12",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (left back flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_13",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (left side tight flow above the ear)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_14",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (right back upper)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_15",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (left back upper)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_16",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "clay_hair_highlight narrow surface strand (right temple/top flow filler, stops above clump C tip)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_17",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (left bang top filler, low tucked/tapered so no stray knob, step or ledge on the left crown outline)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_18",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (left side back flow)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_19",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "surface coil strand (right side back flow)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_20",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "P2 fine surface strand (right bang flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_21",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "P2 fine surface strand (inner right bang)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_22",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "P2 fine surface strand (left bang flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_23",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "P2 fine surface strand (crown front flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_24",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "P2 fine surface strand (crown right flow)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_strand_25",
+      "material": "clay_hair_highlight",
+      "prim": "hair_fine_highlight",
+      "slot": "clay_hair_highlight_fine",
+      "shape": "P2 fine surface strand (right back flow)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_26",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "P2 fine surface strand (left back flow)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_strand_27",
+      "material": "clay_hair_black",
+      "prim": "hair_fine_black",
+      "slot": "clay_hair_black_fine",
+      "shape": "P2 fine surface strand (right side flow)",
+      "source_vertices": 178,
+      "source_triangles": 352
+    },
+    {
+      "name": "hair_coil_fringe_00",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil fringe clump (right bang clump C overlapping rounded downward lobe tip at az -28 pol 72, width 0.032 thick 0.022)",
+      "source_vertices": 346,
+      "source_triangles": 688
+    },
+    {
+      "name": "hair_coil_fringe_01",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil fringe clump (right bang clump B overlapping rounded downward lobe tip at az -47 pol 73, width 0.032 thick 0.021)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "hair_coil_fringe_02",
+      "material": "clay_hair_highlight",
+      "prim": "hair_front_highlight",
+      "slot": "clay_hair_highlight_front",
+      "shape": "clay_hair_highlight clay coil fringe clump (narrow inner right bang highlight following the lip of clump A, stops above the tip)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_fringe_03",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil fringe clump (center-right short rounded filler ending high at pol 63 leaving the part-side notch)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_fringe_04",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil fringe clump (left short bang 1 rounded clump above left brow, tip az -122 pol 71, low tucked start)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_fringe_05",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil fringe clump (left short bang 2 rounded clump sweeping out, tip az -139 pol 69, narrow V gap to bang 1, low tucked start)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "hair_coil_fringe_06",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil fringe clump (left outer bang clump to left temple, rounded tip, low tucked start)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "hair_coil_fringe_07",
+      "material": "clay_hair_black",
+      "prim": "hair_front_black",
+      "slot": "clay_hair_black_front",
+      "shape": "clay coil fringe clump (right outer bang layer following clump D and above the right temple, rounded tip az -14 pol 73, clear of rim)",
+      "source_vertices": 346,
+      "source_triangles": 688
+    },
+    {
+      "name": "hair_coil_fringe_08",
+      "material": "clay_hair_highlight",
+      "prim": "hair_front_highlight",
+      "slot": "clay_hair_highlight_front",
+      "shape": "clay_hair_highlight narrow clay coil fringe clump (short center-right flow highlight above clump A)",
+      "source_vertices": 234,
+      "source_triangles": 464
+    },
+    {
+      "name": "hair_coil_temple_l",
+      "material": "clay_hair_black",
+      "prim": "hair_side_black",
+      "slot": "clay_hair_black_side",
+      "shape": "clay coil left temple strand from part down to left ear top (tapered, no detached tip)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    }
+  ],
+  "part_count": 170,
+  "prims": [
+    {
+      "name": "head",
+      "index": 0,
+      "material": "clay_skin_head",
+      "triangles": 10120
+    },
+    {
+      "name": "ear_skin_L",
+      "index": 1,
+      "material": "clay_skin_ear_l",
+      "triangles": 2296
+    },
+    {
+      "name": "ear_skin_R",
+      "index": 2,
+      "material": "clay_skin_ear_r",
+      "triangles": 2296
+    },
+    {
+      "name": "ear_concha_L",
+      "index": 3,
+      "material": "clay_blush_concha_l",
+      "triangles": 252
+    },
+    {
+      "name": "ear_concha_R",
+      "index": 4,
+      "material": "clay_blush_concha_r",
+      "triangles": 252
+    },
+    {
+      "name": "neck",
+      "index": 5,
+      "material": "clay_skin_neck",
+      "triangles": 400
+    },
+    {
+      "name": "eye_sclera",
+      "index": 6,
+      "material": "clay_sclera",
+      "triangles": 1392
+    },
+    {
+      "name": "eye_iris",
+      "index": 7,
+      "material": "clay_iris_brown",
+      "triangles": 720
+    },
+    {
+      "name": "eye_pupil",
+      "index": 8,
+      "material": "clay_pupil",
+      "triangles": 1112
+    },
+    {
+      "name": "glasses",
+      "index": 9,
+      "material": "clay_glasses",
+      "triangles": 4416
+    },
+    {
+      "name": "lid",
+      "index": 10,
+      "material": "clay_lid",
+      "triangles": 1600
+    },
+    {
+      "name": "brow",
+      "index": 11,
+      "material": "clay_brow_mouth",
+      "triangles": 2328
+    },
+    {
+      "name": "lips",
+      "index": 12,
+      "material": "clay_lips",
+      "triangles": 1924
+    },
+    {
+      "name": "hair_front_black",
+      "index": 13,
+      "material": "clay_hair_black_front",
+      "triangles": 10212
+    },
+    {
+      "name": "hair_front_highlight",
+      "index": 14,
+      "material": "clay_hair_highlight_front",
+      "triangles": 928
+    },
+    {
+      "name": "hair_side_black",
+      "index": 15,
+      "material": "clay_hair_black_side",
+      "triangles": 2736
+    },
+    {
+      "name": "hair_back_black",
+      "index": 16,
+      "material": "clay_hair_black_back",
+      "triangles": 5324
+    },
+    {
+      "name": "hair_fine_black",
+      "index": 17,
+      "material": "clay_hair_black_fine",
+      "triangles": 6880
+    },
+    {
+      "name": "hair_fine_highlight",
+      "index": 18,
+      "material": "clay_hair_highlight_fine",
+      "triangles": 5440
+    },
+    {
+      "name": "collar",
+      "index": 19,
+      "material": "clay_fur_brown",
+      "triangles": 13008
+    },
+    {
+      "name": "collar_knit",
+      "index": 20,
+      "material": "clay_knit_cream",
+      "triangles": 1280
+    },
+    {
+      "name": "collar_scarf",
+      "index": 21,
+      "material": "clay_scarf_navy",
+      "triangles": 3000
+    },
+    {
+      "name": "outfit_rest",
+      "index": 22,
+      "material": "clay_parka_olive",
+      "triangles": 3268
+    },
+    {
+      "name": "outfit_button",
+      "index": 23,
+      "material": "clay_button",
+      "triangles": 756
+    }
+  ],
+  "prim_count": 24,
+  "vertices": 60578,
+  "triangles": 81940,
+  "primitives": 24,
+  "pbr_prims": 19,
+  "materials": 24,
+  "images": 2,
+  "textures": 2,
+  "nodes": 1,
+  "bbox": {
+    "blender_zup": {
+      "min": [
+        -0.402,
+        -0.28426,
+        0.0
+      ],
+      "max": [
+        0.402,
+        0.2944,
+        1.29369
+      ]
+    },
+    "gltf_yup": {
+      "min": [
+        -0.402,
+        0,
+        -0.2944
+      ],
+      "max": [
+        0.402,
+        1.29369,
+        0.28426
+      ]
+    },
+    "size_blender": [
+      0.804,
+      0.57865,
+      1.29369
+    ],
+    "height_gltf_y": 1.29369
+  },
+  "axes": "Blender Z-up, front -Y; glTF export Y-up, front +Z (camera looks at front from +Z)",
+  "scale": "1 unit = 1 m convention; bust height 1.294 units (1.10..1.36 range); origin near bottom center (z=0 hem)",
+  "glb_md5": "1fb83505373a8a8499657ed246108b93",
+  "glb_bytes": 7768376,
+  "checks_passed": 26,
+  "checks_total": 26,
+  "checks_all_pass": true,
+  "checks": {
+    "extensions_zero": true,
+    "no_root_extensions": true,
+    "no_section_extensions": true,
+    "single_buffer_embedded": true,
+    "images_two_embedded_png_1024": true,
+    "textures_two": true,
+    "no_skins_anims": true,
+    "no_cameras": true,
+    "no_external_uris": true,
+    "triangles_mode": true,
+    "attributes_complete": true,
+    "indices_present": true,
+    "single_mesh_named_clay_jeongho": true,
+    "material_slots_expected": true,
+    "prims_contract_ok": true,
+    "palette_pbr_ok": true,
+    "normal_texture_mapping_ok": true,
+    "normal_map_stats_guide": true,
+    "scalar_triangles": true,
+    "triangle_budget_90k": true,
+    "height_1_10_1_36": true,
+    "bbox_matches_mesh": true,
+    "composition_parts_present": true,
+    "v5_absences_glasses_nose_sculpt_ok": true,
+    "eye_layer_materials_ok": true,
+    "external_file_dependencies_zero": true
+  },
+  "limits": [
+    "static single mesh bust, no skins/animations/morph targets",
+    "P2 24 primitive-slot Principled BSDF materials (pbr_prims=19: clay_normal x9, fiber_normal x10; smooth x5); 2 shared embedded 1024x1024 normal maps (clay_normal/fiber_normal), no baseColor/roughness/occlusion/emissive textures",
+    "TEXCOORD_0 is a deterministic dominant-axis global planar projection, not a per-part UV atlas; normal maps are shared across materials and not localized per part",
+    "normal maps are generated deterministically in-script (numpy integer hash, no np.random) and embedded in the GLB; no external data files",
+    "Bevel/Subdivision modifiers not used; analytic primitives generated with direct segment density",
+    "Head is a single parametric ellipsoid (92x56) with an integrated human nose sculpt field and NO separate nose parts or cheek/nose-tip color patches; ears are 7-layer anatomy per side (v5f keeps 0.94x scale, center +/-0.264/-0.046/0.902, 10.5 deg tilt); glasses are thin round wire 56x10-segment torus rims (major 0.0655, outer diameter 0.1374, tube 0.0032) + raised arched bridge + 2 gently curved temples hooking over the ear top + 2 small hinge beads in existing clay_pupil material; hair is a hidden thin scalp base + 16 volume clay coils + 20 surface coils + 9 fringe coils + 1 left temple coil (separated rounded-tip bang clumps with 4 staggered tip lobes (A/B/C + rounded outer end D) and narrow V skin notches split at the observer-left off-center part, short pol-63 fillers, tucked/tapered coil starts, smoother left crown start, narrower dispersed highlights, layered asymmetric crown clumps, tight sides keeping the ears visible, no helmet shell); collar is an open C band + 2 broad flat lapels + 2 shoulder fleece volumes + 48 small embedded deterministic tufts (no torus/puffs); bust is cut flat at z=0 (no hands/forearms)"
+  ]
+}
