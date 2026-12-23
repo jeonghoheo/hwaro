@@ -1,0 +1,817 @@
+{
+  "asset": "rena_face1.glb",
+  "generator": "stage3/tools/blender/build_clay_p3_rena_face1.py",
+  "p3_round": "face1",
+  "prim_contract": "P3 single mesh + per-part primitive slots + 2 shared normal maps; prims[] records name/index/material/triangles",
+  "build_date": "2026-12-22",
+  "blender_version": "5.3.0",
+  "purpose": "Rena clay P3 FACE R1 candidate (uncolored neutral-gray bust; copy of loop1 with ONE change only: clay_p3_head material normal-map Strength 1.0 -> 0.65 (glTF normalTexture.scale=0.65). Geometry, hair (loop1 state), other slots and textures identical to loop1):",
+  "origin": "procedural analytic geometry + deterministic generated normal maps; only prompt-text photo observations used (no private photo access, no external data)",
+  "neutral_palette": {
+    "p3_skin": {
+      "hex": "#BEBEBE",
+      "roughness": 0.88,
+      "normal": "clay_normal"
+    },
+    "p3_eye_light": {
+      "hex": "#C8C8C8",
+      "roughness": 0.9,
+      "normal": null
+    },
+    "p3_eye_iris": {
+      "hex": "#B8B8B8",
+      "roughness": 0.88,
+      "normal": null
+    },
+    "p3_eye_pupil": {
+      "hex": "#B2B2B2",
+      "roughness": 0.88,
+      "normal": null
+    },
+    "p3_feature": {
+      "hex": "#B4B4B4",
+      "roughness": 0.88,
+      "normal": "clay_normal"
+    },
+    "p3_lips": {
+      "hex": "#B8B8B8",
+      "roughness": 0.86,
+      "normal": null
+    },
+    "p3_hair": {
+      "hex": "#B2B2B2",
+      "roughness": 0.9,
+      "normal": "fiber_normal"
+    },
+    "p3_hair_fine": {
+      "hex": "#B4B4B4",
+      "roughness": 0.9,
+      "normal": "fiber_normal"
+    },
+    "p3_stud": {
+      "hex": "#C8C8C8",
+      "roughness": 0.86,
+      "normal": null
+    },
+    "p3_knit": {
+      "hex": "#B6B6B6",
+      "roughness": 0.92,
+      "normal": "fiber_normal"
+    },
+    "p3_coat": {
+      "hex": "#BEBEBE",
+      "roughness": 0.9,
+      "normal": "fiber_normal"
+    }
+  },
+  "normal_textures": {
+    "size": [
+      1024,
+      1024
+    ],
+    "images": [
+      "clay_normal",
+      "fiber_normal"
+    ],
+    "decoded_rgba_bytes_each": 4194304,
+    "decoded_rgba_bytes_total": 8388608,
+    "stats": {
+      "clay_normal": {
+        "mean_r": 127.51,
+        "mean_g": 127.5,
+        "mean_b": 250.21,
+        "max_tilt_deg": 24.0,
+        "p50_tilt_deg": 14.54,
+        "p90_tilt_deg": 24.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 24.0,
+        "cap_percentile": 90.0
+      },
+      "fiber_normal": {
+        "mean_r": 127.46,
+        "mean_g": 127.52,
+        "mean_b": 243.4,
+        "max_tilt_deg": 38.0,
+        "p50_tilt_deg": 22.61,
+        "p90_tilt_deg": 38.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 38.0,
+        "cap_percentile": 90.0
+      }
+    }
+  },
+  "parts": [
+    {
+      "name": "head",
+      "material": "p3_skin",
+      "prim": "head",
+      "slot": "clay_p3_head",
+      "shape": "P3 parametric head HEAD_RX 0.132/RY 0.156/RZ 0.195, natural proportions, integrated nose sculpt field (continuous bridge->tip->alae->nostril/philtrum; no separate nose parts)",
+      "source_vertices": 5666,
+      "source_triangles": 11328
+    },
+    {
+      "name": "ear_left",
+      "material": "p3_skin",
+      "prim": "ear_left",
+      "slot": "clay_p3_ear_left",
+      "shape": "single curved ear relief plate (embedded on head side, helix rim ridge + concha bowl + lobe, visible from the front, side hair tucked behind)",
+      "source_vertices": 542,
+      "source_triangles": 1080
+    },
+    {
+      "name": "ear_right",
+      "material": "p3_skin",
+      "prim": "ear_right",
+      "slot": "clay_p3_ear_right",
+      "shape": "single curved ear relief plate (embedded on head side, helix rim ridge + concha bowl + lobe, visible from the front, side hair tucked behind)",
+      "source_vertices": 542,
+      "source_triangles": 1080
+    },
+    {
+      "name": "stud_l",
+      "material": "p3_stud",
+      "prim": "earring",
+      "slot": "clay_p3_earring",
+      "shape": "small round stud sphere on the lower-front ear plate (r 0.0036, follows the rotated plate)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "stud_r",
+      "material": "p3_stud",
+      "prim": "earring",
+      "slot": "clay_p3_earring",
+      "shape": "small round stud sphere on the lower-front ear plate (r 0.0036, follows the rotated plate)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "sclera_r",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (embedded round clay sclera, B: eyeW/faceW 0.20..0.21, opening height +20%)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "iris_rim_r",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (soft iris rim ring)",
+      "source_vertices": 146,
+      "source_triangles": 288
+    },
+    {
+      "name": "iris_r",
+      "material": "p3_eye_iris",
+      "prim": "eye_iris",
+      "slot": "clay_p3_eye_iris",
+      "shape": "ellipsoid (neutral gray iris)",
+      "source_vertices": 130,
+      "source_triangles": 256
+    },
+    {
+      "name": "pupil_r",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (pupil)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "eye_hi_r",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (small eye highlight)",
+      "source_vertices": 62,
+      "source_triangles": 120
+    },
+    {
+      "name": "upper_lid_r",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (thin smooth skin upper lid, neutral relaxed cover, raised for the taller opening)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "lower_lid_r",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (thin smooth skin lower lid, lowered for the taller opening)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "sclera_l",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (embedded round clay sclera, B: eyeW/faceW 0.20..0.21, opening height +20%)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "iris_rim_l",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (soft iris rim ring)",
+      "source_vertices": 146,
+      "source_triangles": 288
+    },
+    {
+      "name": "iris_l",
+      "material": "p3_eye_iris",
+      "prim": "eye_iris",
+      "slot": "clay_p3_eye_iris",
+      "shape": "ellipsoid (neutral gray iris)",
+      "source_vertices": 130,
+      "source_triangles": 256
+    },
+    {
+      "name": "pupil_l",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (pupil)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "eye_hi_l",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (small eye highlight)",
+      "source_vertices": 62,
+      "source_triangles": 120
+    },
+    {
+      "name": "upper_lid_l",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (thin smooth skin upper lid, neutral relaxed cover, raised for the taller opening)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "lower_lid_l",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (thin smooth skin lower lid, lowered for the taller opening)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "brow_r",
+      "material": "p3_feature",
+      "prim": "brow",
+      "slot": "clay_p3_brow",
+      "shape": "swept tube (flat gentle-neutral brow, tiny even arch, no inward tilt)",
+      "source_vertices": 330,
+      "source_triangles": 656
+    },
+    {
+      "name": "brow_l",
+      "material": "p3_feature",
+      "prim": "brow",
+      "slot": "clay_p3_brow",
+      "shape": "swept tube (flat gentle-neutral brow, tiny even arch, no inward tilt)",
+      "source_vertices": 330,
+      "source_triangles": 656
+    },
+    {
+      "name": "lip_upper",
+      "material": "p3_lips",
+      "prim": "lips",
+      "slot": "clay_p3_lips",
+      "shape": "swept flattened lock (small gentle upper lip)",
+      "source_vertices": 492,
+      "source_triangles": 980
+    },
+    {
+      "name": "lip_lower",
+      "material": "p3_lips",
+      "prim": "lips",
+      "slot": "clay_p3_lips",
+      "shape": "swept flattened lock (small gentle lower lip)",
+      "source_vertices": 590,
+      "source_triangles": 1176
+    },
+    {
+      "name": "mouth_line",
+      "material": "p3_feature",
+      "prim": "brow",
+      "slot": "clay_p3_brow",
+      "shape": "swept tube (thin soft closed-smile line)",
+      "source_vertices": 200,
+      "source_triangles": 396
+    },
+    {
+      "name": "neck",
+      "material": "p3_skin",
+      "prim": "neck",
+      "slot": "clay_p3_neck",
+      "shape": "lathe (natural-width neck between chin and cowl)",
+      "source_vertices": 122,
+      "source_triangles": 240
+    },
+    {
+      "name": "coat_body",
+      "material": "p3_coat",
+      "prim": "coat",
+      "slot": "clay_p3_coat",
+      "shape": "lathe (neutral gray coat torso, silhouette context)",
+      "source_vertices": 682,
+      "source_triangles": 1360
+    },
+    {
+      "name": "coat_arm_r",
+      "material": "p3_coat",
+      "prim": "coat",
+      "slot": "clay_p3_coat",
+      "shape": "loft (right sleeve)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "coat_arm_l",
+      "material": "p3_coat",
+      "prim": "coat",
+      "slot": "clay_p3_coat",
+      "shape": "loft (left sleeve)",
+      "source_vertices": 314,
+      "source_triangles": 624
+    },
+    {
+      "name": "cowl_inner_roll",
+      "material": "p3_knit",
+      "prim": "collar",
+      "slot": "clay_p3_collar",
+      "shape": "torus (inner cowl roll, B -20% radii)",
+      "source_vertices": 320,
+      "source_triangles": 640
+    },
+    {
+      "name": "scarf_cowl",
+      "material": "p3_knit",
+      "prim": "collar",
+      "slot": "clay_p3_collar",
+      "shape": "torus (cowl roll, B -20% radii)",
+      "source_vertices": 384,
+      "source_triangles": 768
+    },
+    {
+      "name": "scarf_shoulder",
+      "material": "p3_knit",
+      "prim": "collar",
+      "slot": "clay_p3_collar",
+      "shape": "torus (lower cowl fold on shoulders, B -20% radii)",
+      "source_vertices": 320,
+      "source_triangles": 640
+    },
+    {
+      "name": "hair_cap",
+      "material": "p3_hair",
+      "prim": "hair_cap",
+      "slot": "clay_p3_hair_cap",
+      "shape": "scalp-hugging hair cap, side part az -128, smooth curved forehead hairline, flow grooves (surface displacement), side hairline above ears",
+      "source_vertices": 3025,
+      "source_triangles": 5936
+    },
+    {
+      "name": "hair_curtain",
+      "material": "p3_hair",
+      "prim": "hair_cap",
+      "slot": "clay_p3_hair_cap",
+      "shape": "long loose-wave hair curtain behind ears to the chest (two-layer tapered sheet, radial S-wave, flow grooves, wavy soft bottom edge)",
+      "source_vertices": 3530,
+      "source_triangles": 7016
+    },
+    {
+      "name": "hair_fine_00",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_01",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_02",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 98,
+      "source_triangles": 192
+    },
+    {
+      "name": "hair_fine_03",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_04",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_05",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_06",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_07",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_08",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_09",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_10",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 128,
+      "source_triangles": 252
+    },
+    {
+      "name": "hair_fine_11",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_12",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_13",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_14",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_15",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_16",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_17",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_18",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_19",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_20",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 188,
+      "source_triangles": 372
+    },
+    {
+      "name": "hair_fine_21",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 98,
+      "source_triangles": 192
+    },
+    {
+      "name": "hair_fine_22",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 98,
+      "source_triangles": 192
+    },
+    {
+      "name": "hair_fine_23",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 98,
+      "source_triangles": 192
+    },
+    {
+      "name": "hair_fine_24",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 98,
+      "source_triangles": 192
+    },
+    {
+      "name": "hair_fine_25",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 98,
+      "source_triangles": 192
+    },
+    {
+      "name": "hair_fine_26",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "thin clay strand (surface-hugging flyaway/flow detail, no thick lock tubes)",
+      "source_vertices": 98,
+      "source_triangles": 192
+    }
+  ],
+  "part_count": 60,
+  "prims": [
+    {
+      "name": "head",
+      "index": 0,
+      "material": "clay_p3_head",
+      "triangles": 11328
+    },
+    {
+      "name": "ear_left",
+      "index": 1,
+      "material": "clay_p3_ear_left",
+      "triangles": 1080
+    },
+    {
+      "name": "ear_right",
+      "index": 2,
+      "material": "clay_p3_ear_right",
+      "triangles": 1080
+    },
+    {
+      "name": "neck",
+      "index": 3,
+      "material": "clay_p3_neck",
+      "triangles": 240
+    },
+    {
+      "name": "eye_sclera",
+      "index": 4,
+      "material": "clay_p3_eye_sclera",
+      "triangles": 1296
+    },
+    {
+      "name": "eye_iris",
+      "index": 5,
+      "material": "clay_p3_eye_iris",
+      "triangles": 512
+    },
+    {
+      "name": "eye_pupil",
+      "index": 6,
+      "material": "clay_p3_eye_pupil",
+      "triangles": 912
+    },
+    {
+      "name": "lid",
+      "index": 7,
+      "material": "clay_p3_lid",
+      "triangles": 1440
+    },
+    {
+      "name": "brow",
+      "index": 8,
+      "material": "clay_p3_brow",
+      "triangles": 1708
+    },
+    {
+      "name": "lips",
+      "index": 9,
+      "material": "clay_p3_lips",
+      "triangles": 2156
+    },
+    {
+      "name": "hair_cap",
+      "index": 10,
+      "material": "clay_p3_hair_cap",
+      "triangles": 12952
+    },
+    {
+      "name": "hair_fine",
+      "index": 11,
+      "material": "clay_p3_hair_fine",
+      "triangles": 7584
+    },
+    {
+      "name": "earring",
+      "index": 12,
+      "material": "clay_p3_earring",
+      "triangles": 336
+    },
+    {
+      "name": "collar",
+      "index": 13,
+      "material": "clay_p3_collar",
+      "triangles": 2048
+    },
+    {
+      "name": "coat",
+      "index": 14,
+      "material": "clay_p3_coat",
+      "triangles": 2608
+    }
+  ],
+  "prim_count": 15,
+  "vertices": 33496,
+  "triangles": 47280,
+  "primitives": 15,
+  "pbr_prims": 10,
+  "materials": 15,
+  "images": 2,
+  "textures": 2,
+  "nodes": 1,
+  "bbox": {
+    "blender_zup": {
+      "min": [
+        -0.371,
+        -0.20721,
+        0.0
+      ],
+      "max": [
+        0.371,
+        0.3057,
+        1.09512
+      ]
+    },
+    "gltf_yup": {
+      "min": [
+        -0.371,
+        0,
+        -0.3057
+      ],
+      "max": [
+        0.371,
+        1.09512,
+        0.20721
+      ]
+    },
+    "height_gltf_y": 1.09512
+  },
+  "nose_sculpt": {
+    "protrusion_m": 0.02553,
+    "max_step_2mm": 0.00262,
+    "continuous": true
+  },
+  "glb_md5": "f2492c139076a313312bc2110db97f62",
+  "glb_bytes": 6685864,
+  "checks_passed": 25,
+  "checks_total": 25,
+  "checks_all_pass": true,
+  "checks": {
+    "extensions_zero": true,
+    "no_root_extensions": true,
+    "no_section_extensions": true,
+    "single_buffer_embedded": true,
+    "images_two_embedded_png_1024": true,
+    "textures_two": true,
+    "no_skins_anims": true,
+    "no_cameras": true,
+    "no_external_uris": true,
+    "triangles_mode": true,
+    "attributes_complete": true,
+    "indices_present": true,
+    "single_mesh_named_p3": true,
+    "prims_contract_ok": true,
+    "palette_neutral_gray_ok": true,
+    "normal_texture_shared_ok": true,
+    "normal_map_stats_guide": true,
+    "scalar_triangles": true,
+    "triangle_budget": true,
+    "height_range": true,
+    "bbox_matches_mesh": true,
+    "parts_no_separate_nose_no_lock_tubes_ok": true,
+    "nose_sculpt_continuous_ok": true,
+    "hair_cap_sheet_only_ok": true,
+    "external_file_dependencies_zero": true
+  },
+  "limits": [
+    "P3 face R1 candidate — uncolored neutral-gray clay; not a final colored asset",
+    "hair is a scalp cap + long curtain sheet with surface grooves + thin fine strands (no thick lock tubes)",
+    "nose is an integrated sculpt field in head (no separate nose primitive)",
+    "normal maps clay_normal / fiber_normal shared across slots (2 images / 2 textures, no duplication)"
+  ]
+}
