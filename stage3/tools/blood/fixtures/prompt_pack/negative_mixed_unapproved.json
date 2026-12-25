@@ -1,0 +1,32 @@
+{
+  "schema": "hwaro.shot/1",
+  "id": "prompt_pack_mixed_v1",
+  "shots": [
+    {
+      "id": "ppm01_approved",
+      "duration_frames": 48,
+      "action": "rena turns her head toward the window",
+      "camera": "static medium close-up",
+      "start_pose": "pose_stand_front",
+      "end_pose": "pose_stand_window",
+      "difficulty": "easy",
+      "approval": "approved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1"
+      }
+    },
+    {
+      "id": "ppm02_unapproved",
+      "duration_frames": 72,
+      "action": "rena takes one step forward and stops",
+      "camera": "slow dolly-in",
+      "start_pose": "pose_stand_window",
+      "end_pose": "pose_step_window",
+      "difficulty": "hard",
+      "approval": "unapproved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1"
+      }
+    }
+  ]
+}

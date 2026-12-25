@@ -1,0 +1,1057 @@
+namespace hwaro_tools.motion_ref
+
+// Hwaro motion_ref tool: verifies reference-video metadata and extracts sampled frames +
+// a contact sheet with a deterministic md5 report. It never judges visual quality: the report
+// carries "visual_judgement": "none" and only metadata / relative file names / md5 / byte sizes.
+//
+// Pattern source: stage3/tools/blood/shot_spec.blood (std.json.Cursor loading, verify/convert
+// modes, exit codes 0 ok / 1 refused / 2 usage, fixed-order pretty JSON writer, inline tests).
+//
+//   cd stage3/tools/blood && blood run hwaro_tools.motion_ref.main -- <root> <video> <mode> [out_dir] [key=value ...]
+//     root    repo root (hwaro/) holding stage3/ ; pass ../../.. from stage3/tools/blood (default ../../..)
+//     video   reference video path relative to root (default fixtures/motion_ref clip) or absolute
+//     mode    verify (default) | convert
+//     out_dir convert only: directory (relative to root or absolute) receiving
+//               frames/frame_0001.png..., contact_sheet.png, report.json ;
+//               omitted or empty -> usage error (exit 2) because extraction needs a target
+//     key=value optional extraction params (validated in both modes; defaults fps=2 cols=4 rows=4)
+//               fps=N   sampled frames per second for frames + contact sheet (integer 1..=30)
+//               cols=N  contact sheet columns (integer 1..=16)
+//               rows=N  contact sheet rows (integer 1..=16)
+//             duplicate keys, unknown keys, missing = and out-of-range values are refused (exit 1).
+//
+// verify : runs ffprobe -print_format json -show_format -show_streams, parses the JSON with
+//          std.json.Cursor, requires a video stream with positive width/height and a positive
+//          duration, then prints MOTION_REF OK / FAIL.
+// convert: runs the verify checks, then ffmpeg
+//            frames: -vf fps=<fps> -start_number 1 <out_dir>/frames/frame_%04d.png
+//            sheet:  -vf fps=<fps>,scale=320:-2,tile=<cols>x<rows> -frames:v 1 <out_dir>/contact_sheet.png
+//          hashes every PNG (md5 + bytes) and writes <out_dir>/report.json
+//          (schema hwaro.motion_ref.report/1, fixed key order, no timestamps, no out_dir path ->
+//          byte identical across runs on the same ffmpeg build!).
+// Exit codes: 0 ok; 1 refused (missing/unreadable video, ffprobe/ffmpeg failure, malformed JSON,
+// missing video stream, non-positive size/duration, bad/duplicate params, no frames extracted,
+// report write failure); 2 usage (unknown mode, convert without out_dir).
+
+pub const OUT_SCHEMA: str = "hwaro.motion_ref.report/1"
+pub const DEFAULT_ROOT: str = "../../.."
+pub const DEFAULT_VIDEO: str = "stage3/tools/blood/fixtures/motion_ref/ref_clip_lavfi_2s.mp4"
+pub const FPS_DEFAULT: u64 = 2
+pub const COLS_DEFAULT: u64 = 4
+pub const ROWS_DEFAULT: u64 = 4
+pub const FPS_MAX: u64 = 30
+pub const GRID_MAX: u64 = 16
+pub const SHEET_TILE_WIDTH: u64 = 320
+
+pub struct Params {
+    pub fps: u64,
+    pub cols: u64,
+    pub rows: u64,
+}
+
+pub struct Probe {
+    pub streams: u64,
+    pub video_streams: u64,
+    pub audio_streams: u64,
+    pub codec: str,
+    pub width: u64,
+    pub height: u64,
+    pub avg_frame_rate: str,
+    pub nb_frames: u64,
+    pub duration_s: f64,
+    pub issues: Vec<str>,
+}
+
+pub struct RunRes {
+    pub exit_code: u8,
+    pub stdout: str,
+}
+
+pub struct FrameOut {
+    pub file: str,
+    pub md5: str,
+    pub bytes: u64,
+}
+
+pub struct KV {
+    pub k: str,
+    pub v: SJ,
+}
+
+pub enum SJ {
+    Null,
+    Bool(bool),
+    Int(u64),
+    Num(f64),
+    Str(str),
+    Arr(Vec<SJ>),
+    Obj(Vec<KV>),
+}
+
+// ---------------------------------------------------------------- json cursor helpers
+
+priv fn jopt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let r: Option<std.json.Cursor> = c.get_field(key) ?? .None
+    r
+}
+
+priv fn j_str_opt(c: std.json.Cursor) -> Option<str> {
+    let r: Option<str> = try { .Some(c.as_str()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn j_u64_opt(c: std.json.Cursor) -> Option<u64> {
+    let r: Option<u64> = try { .Some(c.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn is_array(c: std.json.Cursor) -> bool {
+    match jkind(c) {
+        .Some(std.json.Kind.Array) => true,
+        _ => false,
+    }
+}
+
+priv fn is_object(c: std.json.Cursor) -> bool {
+    match jkind(c) {
+        .Some(std.json.Kind.Object) => true,
+        _ => false,
+    }
+}
+
+priv fn jkind(c: std.json.Cursor) -> Option<std.json.Kind> {
+    let r: Option<std.json.Kind> = try { .Some(c.kind()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn opt_child_str(c: std.json.Cursor, key: str) -> str {
+    match jopt(c, key) {
+        .Some(vc) => j_str_opt(vc) ?? "",
+        .None => "",
+    }
+}
+
+// ---------------------------------------------------------------- params
+
+/// Parses key=value params (fps=, cols=, rows=). Duplicate / unknown / malformed / out-of-range
+/// entries are collected as issues; valid values still land in the returned Params.
+pub fn parse_params(args: [str]) -> (Params, Vec<str>) {
+    let fps: u64 = FPS_DEFAULT
+    let cols: u64 = COLS_DEFAULT
+    let rows: u64 = ROWS_DEFAULT
+    let seen = Vec.new<str>()
+    let issues = Vec.new<str>()
+    for a in args {
+        let s = a.clone()
+        let eq_pos: Option<u64> = try { .Some(s.find("=")?) } catch { std.NotFound { .. } => .None }
+        match eq_pos {
+            .None => issues.push("bad parameter (expected key=value): ${s}"),
+            .Some(eq) => {
+                let key = s[0 .. eq].clone()
+                let val = s[eq + 1 .. s.len()].clone()
+                let dup = false
+                let di: u64 = 0
+                while di < seen.len() {
+                    if seen[di] == key {
+                        dup = true
+                    }
+                    di += 1
+                }
+                if dup {
+                    issues.push("duplicate parameter: ${s}")
+                } else {
+                    seen.push(key.clone())
+                    if key == "fps" || key == "cols" || key == "rows" {
+                        let limit: u64 = if key == "fps" { FPS_MAX } else { GRID_MAX }
+                        let parsed: Option<u64> = try { .Some(std.num.parse_u64(val.clone())?) } catch {
+                            std.Malformed { .. } => .None,
+                            std.Overflow { .. } => .None,
+                        }
+                        match parsed {
+                            .Some(n) => {
+                                if n < 1 || n > limit {
+                                    issues.push("parameter ${key} must be an integer in 1..=${limit} (got ${val})")
+                                } else if key == "fps" {
+                                    fps = n
+                                } else if key == "cols" {
+                                    cols = n
+                                } else {
+                                    rows = n
+                                }
+                            },
+                            .None => issues.push("parameter ${key} must be an integer in 1..=${limit} (got ${val})"),
+                        }
+                    } else {
+                        issues.push("unknown parameter: ${s} (expected fps=, cols=, rows=)")
+                    }
+                }
+            },
+        }
+    }
+    (Params { fps: fps, cols: cols, rows: rows }, issues)
+}
+
+// ---------------------------------------------------------------- ffprobe json parse
+
+pub fn parse_probe_json(text: str) -> Probe {
+    let streams: u64 = 0
+    let vstreams: u64 = 0
+    let astreams: u64 = 0
+    let codec = ""
+    let width: u64 = 0
+    let height: u64 = 0
+    let afr = ""
+    let nbf: u64 = 0
+    let dur: f64 = 0.0
+    let issues = Vec.new<str>()
+    let bytes = std.bytes.of_str(text.clone())
+    let root = std.json.Cursor.new(bytes.view_of())
+    if !is_object(root) {
+        issues.push("probe json root must be a JSON object")
+        return Probe { streams: 0, video_streams: 0, audio_streams: 0, codec: codec.clone(), width: 0, height: 0, avg_frame_rate: afr.clone(), nb_frames: 0, duration_s: 0.0, issues: issues.clone() }
+    }
+    let got_streams = false
+    match jopt(root, "streams") {
+        .None => issues.push("ffprobe json missing streams"),
+        .Some(sc) => {
+            if !is_array(sc) {
+                issues.push("streams must be an array")
+            } else {
+                got_streams = true
+                let it = sc.clone()
+                let go = true
+                let parse_bad = false
+                while go {
+                    let nx: Option<std.json.Cursor> = try {
+                        it.next_elem()?
+                    } catch {
+                        std.json.Bad { .. } => {
+                            parse_bad = true
+                            .None
+                        },
+                    }
+                    match nx {
+                        .Some(el) => {
+                            streams += 1
+                            let ct = opt_child_str(el, "codec_type")
+                            if ct == "video" {
+                                vstreams += 1
+                                if codec.len() == 0 {
+                                    codec = opt_child_str(el, "codec_name")
+                                    match jopt(el, "width") {
+                                        .Some(c) => width = j_u64_opt(c) ?? 0,
+                                        .None => (),
+                                    }
+                                    match jopt(el, "height") {
+                                        .Some(c) => height = j_u64_opt(c) ?? 0,
+                                        .None => (),
+                                    }
+                                    afr = opt_child_str(el, "avg_frame_rate")
+                                    match jopt(el, "nb_frames") {
+                                        .Some(c) => {
+                                            let nv = j_u64_opt(c) ?? 0
+                                            if nv > 0 {
+                                                nbf = nv
+                                            } else {
+                                                match j_str_opt(c) {
+                                                    .Some(ns) => {
+                                                        let pv: Option<u64> = try { .Some(std.num.parse_u64(ns.clone())?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+                                                        match pv { .Some(v) => nbf = v, .None => () }
+                                                    },
+                                                    .None => (),
+                                                }
+                                            }
+                                        },
+                                        .None => (),
+                                    }
+                                    match jopt(el, "duration") {
+                                        .Some(c) => match j_str_opt(c) {
+                                            .Some(ds) => {
+                                                let pv: Option<f64> = try { .Some(std.num.parse_f64(ds.clone())?) } catch { std.Malformed { .. } => .None }
+                                                match pv { .Some(v) => dur = v, .None => issues.push("video stream duration is not a number: ${ds}") }
+                                            },
+                                            .None => (),
+                                        },
+                                        .None => (),
+                                    }
+                                }
+                            } else if ct == "audio" {
+                                astreams += 1
+                            }
+                        },
+                        .None => go = false,
+                    }
+                }
+                if parse_bad {
+                    issues.push("ffprobe json streams array malformed (partial parse refused after ${streams} streams)")
+                }
+            }
+        },
+    }
+    match jopt(root, "format") {
+        .Some(fc) => match jopt(fc, "duration") {
+            .Some(dc) => match j_str_opt(dc) {
+                .Some(ds) => {
+                    let pv: Option<f64> = try { .Some(std.num.parse_f64(ds.clone())?) } catch { std.Malformed { .. } => .None }
+                    match pv { .Some(v) => dur = v, .None => issues.push("format.duration is not a number: ${ds}") }
+                },
+                .None => (),
+            },
+            .None => (),
+        },
+        .None => (),
+    }
+    if got_streams && streams == 0 {
+        issues.push("no streams in ffprobe output")
+    }
+    if got_streams && vstreams == 0 {
+        issues.push("no video stream")
+    }
+    if vstreams > 0 {
+        if width == 0 || height == 0 {
+            issues.push("video width/height must be positive (got ${width}x${height})")
+        }
+        if afr.len() == 0 {
+            issues.push("video avg_frame_rate missing")
+        }
+    }
+    if dur <= 0.0 {
+        issues.push("duration missing or non-positive")
+    }
+    Probe { streams: streams, video_streams: vstreams, audio_streams: astreams, codec: codec.clone(), width: width, height: height, avg_frame_rate: afr.clone(), nb_frames: nbf, duration_s: dur, issues: issues.clone() }
+}
+
+pub fn first_line(s: str) -> str {
+    let t = s.trim()
+    let out = ""
+    let i: u64 = 0
+    let stop = false
+    while i < t.len() && i < 160 {
+        let ch = t.byte(i)
+        if !stop {
+            if ch == 10 {
+                stop = true
+            } else {
+                std.text.push_byte(mut out, ch)
+            }
+        }
+        i += 1
+    }
+    out
+}
+
+// ---------------------------------------------------------------- process runs
+
+pub fn run_probe(ffprobe: str, path: str) -> Probe needs { std.sys.Process } {
+    let args = Vec.new<str>()
+    args.push("-v")
+    args.push("error")
+    args.push("-print_format")
+    args.push("json")
+    args.push("-show_format")
+    args.push("-show_streams")
+    args.push(path.clone())
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: ffprobe.clone(),
+            args: args,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 60_000_000_000,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .None => {
+            let issues = Vec.new<str>()
+            issues.push("ffprobe spawn failed: ${ffprobe}")
+            Probe { streams: 0, video_streams: 0, audio_streams: 0, codec: "".clone(), width: 0, height: 0, avg_frame_rate: "".clone(), nb_frames: 0, duration_s: 0.0, issues: issues.clone() }
+        },
+        .Some(o) => {
+            let ok = match o.status {
+                std.sys.Exit.Code { code } => code == 0,
+                std.sys.Exit.Signal { number } => { let _n = number; false },
+                std.sys.Exit.Unknown => false,
+            }
+            if !ok {
+                let issues = Vec.new<str>()
+                issues.push("ffprobe failed: ${first_line(o.stderr.clone())}")
+                Probe { streams: 0, video_streams: 0, audio_streams: 0, codec: "".clone(), width: 0, height: 0, avg_frame_rate: "".clone(), nb_frames: 0, duration_s: 0.0, issues: issues.clone() }
+            } else {
+                parse_probe_json(o.stdout.clone())
+            }
+        },
+    }
+}
+
+pub fn run_ffmpeg(args_in: [str]) -> (i64, str) needs { std.sys.Process } {
+    let args = Vec.new<str>()
+    for a in args_in {
+        args.push(a.clone())
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: "ffmpeg",
+            args: args,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 300_000_000_000,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .Some(o) => {
+            let code = match o.status {
+                std.sys.Exit.Code { code } => code.to_i64(),
+                std.sys.Exit.Signal { number } => 0 - number.to_i64(),
+                std.sys.Exit.Unknown => -1,
+            }
+            (code, o.stderr.clone())
+        },
+        .None => (-1, "spawn failed".clone()),
+    }
+}
+
+// ---------------------------------------------------------------- json output writer (shot_spec pattern)
+
+pub fn squote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+pub fn push_num(mut out: str, v: f64) {
+    let t = ""
+    std.text.push_f64(mut t, v, 6)
+    let n = t.len()
+    while n > 1 && t.byte(n - 1) == 48 {
+        n -= 1
+    }
+    if n > 1 && t.byte(n - 1) == 46 {
+        n -= 1
+    }
+    let i: u64 = 0
+    while i < n {
+        std.text.push_byte(mut out, t.byte(i))
+        i += 1
+    }
+}
+
+priv fn push_spaces(mut out: str, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        std.text.push(mut out, " ")
+        i += 1
+    }
+}
+
+pub fn sj_write_pretty(mut out: str, j: SJ, ind: u64) {
+    match j {
+        SJ.Null => std.text.push(mut out, "null"),
+        SJ.Bool(v) => std.text.push(mut out, if v { "true" } else { "false" }),
+        SJ.Int(v) => std.text.push_u64(mut out, v),
+        SJ.Num(v) => push_num(mut out, v),
+        SJ.Str(v) => std.text.push(mut out, squote(v)),
+        SJ.Arr(xs) => {
+            if xs.len() == 0 {
+                std.text.push(mut out, "[]")
+            } else {
+                std.text.push(mut out, "[\n")
+                let i: u64 = 0
+                while i < xs.len() {
+                    push_spaces(mut out, ind + 2)
+                    sj_write_pretty(mut out, xs[i], ind + 2)
+                    if i + 1 < xs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "]")
+            }
+        },
+        SJ.Obj(kvs) => {
+            if kvs.len() == 0 {
+                std.text.push(mut out, "{}")
+            } else {
+                std.text.push(mut out, "{\n")
+                let i: u64 = 0
+                while i < kvs.len() {
+                    push_spaces(mut out, ind + 2)
+                    std.text.push(mut out, squote(kvs[i].k))
+                    std.text.push(mut out, ": ")
+                    sj_write_pretty(mut out, kvs[i].v, ind + 2)
+                    if i + 1 < kvs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "}")
+            }
+        },
+    }
+}
+
+priv fn s_str(s: str) -> SJ { SJ.Str(s.clone()) }
+priv fn s_int(v: u64) -> SJ { SJ.Int(v) }
+priv fn s_num(v: f64) -> SJ { SJ.Num(v) }
+priv fn s_opt_str(s: str) -> SJ { if s.len() == 0 { SJ.Null } else { SJ.Str(s.clone()) } }
+priv fn kv(k: str, v: SJ) -> KV { KV { k: k.clone(), v: v.clone() } }
+
+// ---------------------------------------------------------------- fs helpers
+
+pub fn read_file_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let r: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    r
+}
+
+pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let r: Option<str> = try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    r
+}
+
+pub fn resolve_under(root: str, path: str) -> str {
+    if path.len() > 0 && path.byte(0) == 47 {
+        return path.clone()
+    }
+    if root.len() == 0 {
+        return path.clone()
+    }
+    "${root}/${path}"
+}
+
+pub fn find_repo_root() -> str needs { std.sys.Fs } {
+    let cands = [".", "..", "../..", "../../..", "../../../.."]
+    let i: u64 = 0
+    while i < cands.len() {
+        let base = cands[i].clone()
+        let probe = if base == "." {
+            "stage3/styles/rena_clay_v1.json".clone()
+        } else {
+            "${base}/stage3/styles/rena_clay_v1.json"
+        }
+        let ok = std.sys.Fs.exists(probe) ?? false
+        if ok {
+            return base.clone()
+        }
+        i += 1
+    }
+    ""
+}
+
+// ---------------------------------------------------------------- verify / convert
+
+pub fn with_issues(first: Vec<str>, second: Vec<str>) -> Vec<str> {
+    let all = Vec.new<str>()
+    let i: u64 = 0
+    while i < first.len() {
+        all.push(first[i].clone())
+        i += 1
+    }
+    let j: u64 = 0
+    while j < second.len() {
+        all.push(second[j].clone())
+        j += 1
+    }
+    all
+}
+
+pub fn verify_res(vp: str, vmd5: str, vlen: u64, params: Params, probe: Probe, param_issues: Vec<str>) -> RunRes {
+    let issues = with_issues(param_issues.clone(), probe.issues.clone())
+    let out = ""
+    std.text.push(mut out, "MOTION_REF video=${vp} md5=${vmd5} bytes=${vlen} streams=${probe.streams} video_streams=${probe.video_streams} audio_streams=${probe.audio_streams} codec=${probe.codec} width=${probe.width} height=${probe.height} fps=${probe.avg_frame_rate} frames=${probe.nb_frames} duration_s=")
+    push_num(mut out, probe.duration_s)
+    std.text.push(mut out, " params=fps:${params.fps},cols:${params.cols},rows:${params.rows} issues=${issues.len()}\n")
+    if issues.len() == 0 {
+        std.text.push(mut out, "MOTION_REF OK video=${vp} issues=0\n")
+        return RunRes { exit_code: 0, stdout: out }
+    }
+    let i: u64 = 0
+    while i < issues.len() {
+        std.text.push(mut out, "ISSUE ${issues[i]}\n")
+        i += 1
+    }
+    std.text.push(mut out, "MOTION_REF FAIL video=${vp} issues=${issues.len()}\n")
+    RunRes { exit_code: 1, stdout: out }
+}
+
+pub fn list_png_names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let names = Vec.new<str>()
+    let ents: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => Option.None }
+    match ents {
+        .Some(list) => {
+            let i: u64 = 0
+            while i < list.len() {
+                let nm = list[i].name.clone()
+                if nm.starts_with("frame_") && nm.ends_with(".png") {
+                    names.push(nm)
+                }
+                i += 1
+            }
+        },
+        .None => (),
+    }
+    names.sort()
+    names
+}
+
+pub fn convert_run(root: str, vp: str, full: str, vmd5: str, vlen: u64, params: Params, probe: Probe, param_issues: Vec<str>, out_dir: str) -> RunRes needs { std.sys.Fs, std.sys.Process } {
+    let issues = with_issues(param_issues.clone(), probe.issues.clone())
+    if issues.len() > 0 {
+        let msg = ""
+        std.text.push(mut msg, "MOTION_REF_CONVERT FAIL video=${vp} issues=${issues.len()}\n")
+        let i: u64 = 0
+        while i < issues.len() {
+            std.text.push(mut msg, "ISSUE ${issues[i]}\n")
+            i += 1
+        }
+        return RunRes { exit_code: 1, stdout: msg }
+    }
+    let out_base = resolve_under(root.clone(), out_dir.clone())
+    let frames_dir = "${out_base}/frames"
+    let sheet_path = "${out_base}/contact_sheet.png"
+    let report_path = "${out_base}/report.json"
+    // Never delete existing output recursively: a pre-existing frames dir is refused (exit 1).
+    // Callers must pass a unique temp out_dir per run (e.g. TD=$(mktemp -d "${TMPDIR:-/tmp}/hwaro-motion-ref-XXXXXX")).
+    if std.sys.Fs.exists(frames_dir.clone()) ?? false {
+        return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE frames directory already exists (not deleted recursively; pass a unique temp out_dir, e.g. mktemp -d): ${frames_dir}\n" }
+    }
+    let mk0 = try { std.sys.Fs.make_dir_all(out_base.clone())?; true } catch { std.sys.IoError { .. } => false }
+    if !mk0 {
+        return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE cannot create out_dir (mkdir failed): ${out_base}\n" }
+    }
+    let mk1 = try { std.sys.Fs.make_dir_all(frames_dir.clone())?; true } catch { std.sys.IoError { .. } => false }
+    if !mk1 {
+        return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE cannot create frames dir (mkdir failed): ${frames_dir}\n" }
+    }
+
+    let fargs = Vec.new<str>()
+    fargs.push("-hide_banner")
+    fargs.push("-loglevel")
+    fargs.push("error")
+    fargs.push("-y")
+    fargs.push("-i")
+    fargs.push(full.clone())
+    fargs.push("-vf")
+    fargs.push("fps=${params.fps}")
+    fargs.push("-start_number")
+    fargs.push("1")
+    fargs.push("${frames_dir}/frame_%04d.png")
+    let fr = run_ffmpeg(fargs.view_of())
+    if fr.0 != 0 {
+        return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE ffmpeg frames failed exit=${fr.0}: ${first_line(fr.1.clone())}\n" }
+    }
+    let sargs = Vec.new<str>()
+    sargs.push("-hide_banner")
+    sargs.push("-loglevel")
+    sargs.push("error")
+    sargs.push("-y")
+    sargs.push("-i")
+    sargs.push(full.clone())
+    sargs.push("-vf")
+    sargs.push("fps=${params.fps},scale=${SHEET_TILE_WIDTH}:-2,tile=${params.cols}x${params.rows}")
+    sargs.push("-frames:v")
+    sargs.push("1")
+    sargs.push(sheet_path.clone())
+    let sr = run_ffmpeg(sargs.view_of())
+    if sr.0 != 0 {
+        return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE ffmpeg contact sheet failed exit=${sr.0}: ${first_line(sr.1.clone())}\n" }
+    }
+
+    let names = list_png_names(frames_dir.clone())
+    let frames = Vec.new<FrameOut>()
+    let fi: u64 = 0
+    while fi < names.len() {
+        let nm = names[fi].clone()
+        let fp = "${frames_dir}/${nm}"
+        match read_file_opt(fp.clone()) {
+            .Some(b) => frames.push(FrameOut { file: "frames/${nm}", md5: hwaro_tools.md5.hex(b.view_of()), bytes: b.len() }),
+            .None => (),
+        }
+        fi += 1
+    }
+    if frames.len() == 0 {
+        return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE no frames extracted (fps=${params.fps})\n" }
+    }
+    let sheet_bytes: Vec<u8> = match read_file_opt(sheet_path.clone()) {
+        .Some(b) => b,
+        .None => return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE contact sheet missing: ${sheet_path}\n" },
+    }
+    let sheet_md5 = hwaro_tools.md5.hex(sheet_bytes.view_of())
+    let sheet_len = sheet_bytes.len()
+
+    let frames_arr = Vec.new<SJ>()
+    let ai: u64 = 0
+    while ai < frames.len() {
+        let fo = frames[ai].clone()
+        let o = Vec.new<KV>()
+        o.push(kv("file", s_str(fo.file.clone())))
+        o.push(kv("md5", s_str(fo.md5.clone())))
+        o.push(kv("bytes", s_int(fo.bytes)))
+        frames_arr.push(SJ.Obj(o))
+        ai += 1
+    }
+    let cs = Vec.new<KV>()
+    cs.push(kv("file", s_str("contact_sheet.png")))
+    cs.push(kv("md5", s_str(sheet_md5.clone())))
+    cs.push(kv("bytes", s_int(sheet_len)))
+    cs.push(kv("cols", s_int(params.cols)))
+    cs.push(kv("rows", s_int(params.rows)))
+    let rootj = Vec.new<KV>()
+    rootj.push(kv("schema", s_str(OUT_SCHEMA.clone())))
+    rootj.push(kv("video", s_str(vp.clone())))
+    rootj.push(kv("video_md5", s_str(vmd5.clone())))
+    rootj.push(kv("video_bytes", s_int(vlen)))
+    rootj.push(kv("streams", s_int(probe.streams)))
+    rootj.push(kv("video_streams", s_int(probe.video_streams)))
+    rootj.push(kv("audio_streams", s_int(probe.audio_streams)))
+    rootj.push(kv("video_codec", s_str(probe.codec.clone())))
+    rootj.push(kv("width", s_int(probe.width)))
+    rootj.push(kv("height", s_int(probe.height)))
+    rootj.push(kv("avg_frame_rate", s_str(probe.avg_frame_rate.clone())))
+    rootj.push(kv("nb_frames", s_int(probe.nb_frames)))
+    rootj.push(kv("duration_s", s_num(probe.duration_s)))
+    rootj.push(kv("fps", s_int(params.fps)))
+    rootj.push(kv("cols", s_int(params.cols)))
+    rootj.push(kv("rows", s_int(params.rows)))
+    rootj.push(kv("frames", SJ.Arr(frames_arr.clone())))
+    rootj.push(kv("frame_count", s_int(frames.len())))
+    rootj.push(kv("contact_sheet", SJ.Obj(cs.clone())))
+    rootj.push(kv("visual_judgement", s_str("none".clone())))
+    rootj.push(kv("note", s_str("motion_ref verifies metadata and extracts sampled frames + contact sheet with md5 only; it makes no visual quality judgement.".clone())))
+    let report = ""
+    sj_write_pretty(mut report, SJ.Obj(rootj.clone()), 0)
+    report.push("\n")
+    let report_md5 = hwaro_tools.md5.hex_str(report.clone())
+    let wrote = try { std.sys.Fs.write(report_path.clone(), std.bytes.of_str(report.clone()))?; true } catch { std.sys.IoError { .. } => false }
+    if !wrote {
+        return RunRes { exit_code: 1, stdout: "MOTION_REF_CONVERT FAIL video=${vp} issues=1\nISSUE cannot write report ${report_path}\n" }
+    }
+    let msg = "MOTION_REF_CONVERT OK video=${vp} frames=${frames.len()} sheet_md5=${sheet_md5} report=${report_path} md5=${report_md5}\n"
+    RunRes { exit_code: 0, stdout: msg }
+}
+
+pub fn usage_text(mode: str) -> str {
+    "usage: blood run hwaro_tools.motion_ref.main -- <root> <video> <verify|convert> [out_dir] [fps=N cols=N rows=N]\nMOTION_USAGE FAIL unknown mode ${mode}\n"
+}
+
+pub fn run_cli(root: str, video_path: str, mode: str, out_dir: str, opts: [str]) -> RunRes needs { std.sys.Fs, std.sys.Process } {
+    let vp = if video_path.len() == 0 { DEFAULT_VIDEO.clone() } else { video_path.clone() }
+    let full = resolve_under(root.clone(), vp.clone())
+    let vbytes_all: Vec<u8> = match read_file_opt(full.clone()) {
+        .Some(b) => b,
+        .None => return RunRes { exit_code: 1, stdout: "MOTION_REF FAIL cannot read video ${full}\n" },
+    }
+    if mode != "verify" && mode != "convert" {
+        return RunRes { exit_code: 2, stdout: usage_text(mode.clone()) }
+    }
+    let vmd5 = hwaro_tools.md5.hex(vbytes_all.view_of())
+    let vlen = vbytes_all.len()
+    let pp = parse_params(opts)
+    let params = pp.0
+    let param_issues = pp.1
+    let probe = run_probe("ffprobe".clone(), full.clone())
+    if mode == "convert" {
+        if out_dir.len() == 0 {
+            return RunRes { exit_code: 2, stdout: "usage: blood run hwaro_tools.motion_ref.main -- <root> <video> <verify|convert> [out_dir] [fps=N cols=N rows=N]\nMOTION_USAGE FAIL convert requires out_dir\n" }
+        }
+        return convert_run(root.clone(), vp.clone(), full.clone(), vmd5.clone(), vlen, params.clone(), probe.clone(), param_issues.clone(), out_dir.clone())
+    }
+    verify_res(vp.clone(), vmd5.clone(), vlen, params.clone(), probe.clone(), param_issues.clone())
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? DEFAULT_ROOT
+    let video = argv.get_cloned(1) ?? DEFAULT_VIDEO
+    let mode = argv.get_cloned(2) ?? "verify"
+    // Mode-specific argv layout (so verify fps=0 is an option, never swallowed as out_dir):
+    //   verify  : <root> <video> verify  [key=value ...]           -> opts start at index 3
+    //   convert : <root> <video> convert <out_dir> [key=value ...] -> out_dir at index 3, opts at 4
+    let out_dir = ""
+    let opt_start: u64 = 3
+    if mode == "convert" {
+        out_dir = argv.get_cloned(3) ?? ""
+        opt_start = 4
+    }
+    let opts = Vec.new<str>()
+    let i: u64 = opt_start
+    while i < argv.len() {
+        opts.push(argv.get_cloned(i) ?? "")
+        i += 1
+    }
+    let r = run_cli(root.clone(), video.clone(), mode.clone(), out_dir.clone(), opts.view_of())
+    std.sys.Stdio.write_out(r.stdout.clone()) ?? ()
+    r.exit_code
+}
+
+// ---------------------------------------------------------------- test helpers
+
+pub fn blood_program(home: str, home_bin_exists: bool) -> str {
+    if home.len() > 0 && home_bin_exists {
+        return "${home}/.blood/bin/blood"
+    }
+    "blood"
+}
+
+pub fn resolve_blood_program() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let p = "${home}/.blood/bin/blood"
+    let exists = std.sys.Fs.exists(p) ?? false
+    blood_program(home, exists)
+}
+
+pub fn spawn_blood(prog: str, args: [str]) -> (i64, str) needs { std.sys.Process } {
+    let argv = Vec.new<str>()
+    for a in args {
+        argv.push(a.clone())
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: prog.clone(),
+            args: argv,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 180_000_000_000,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .Some(o) => {
+            let code = match o.status {
+                std.sys.Exit.Code { code } => code.to_i64(),
+                std.sys.Exit.Signal { number } => 0 - number.to_i64(),
+                std.sys.Exit.Unknown => -1,
+            }
+            let text = ""
+            text.push(o.stdout.clone())
+            text.push(o.stderr.clone())
+            (code, text)
+        },
+        .None => (-1, "spawn failed".clone()),
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "parse_params defaults, overrides, duplicates and bad values" {
+    let none = Vec.new<str>()
+    let p0 = parse_params(none.view_of())
+    assert p0.0.fps == 2
+    assert p0.0.cols == 4
+    assert p0.0.rows == 4
+    assert p0.1.len() == 0
+    let p1 = parse_params(["fps=3", "cols=2", "rows=8"])
+    assert p1.0.fps == 3
+    assert p1.0.cols == 2
+    assert p1.0.rows == 8
+    assert p1.1.len() == 0
+    let p2 = parse_params(["fps=2", "fps=3"])
+    assert p2.1.len() == 1
+    assert p2.1[0].contains("duplicate parameter: fps=3")
+    let p3 = parse_params(["fps=0"])
+    assert p3.1[0].contains("parameter fps must be an integer in 1..=30 (got 0)")
+    let p4 = parse_params(["cols=17"])
+    assert p4.1[0].contains("parameter cols must be an integer in 1..=16 (got 17)")
+    let p5 = parse_params(["rows=abc"])
+    assert p5.1[0].contains("parameter rows must be an integer in 1..=16 (got abc)")
+    let p6 = parse_params(["bogus=1"])
+    assert p6.1[0].contains("unknown parameter: bogus=1 (expected fps=, cols=, rows=)")
+    let p7 = parse_params(["fps"])
+    assert p7.1[0].contains("bad parameter (expected key=value): fps")
+}
+
+test "fixture lavfi clip verifies: two streams and positive duration" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let none = Vec.new<str>()
+        let r = run_cli(root.clone(), DEFAULT_VIDEO, "verify", "", none.view_of())
+        assert r.exit_code == 0
+        assert r.stdout.contains("MOTION_REF video=stage3/tools/blood/fixtures/motion_ref/ref_clip_lavfi_2s.mp4")
+        assert r.stdout.contains("streams=2 video_streams=1 audio_streams=1 codec=h264 width=160 height=120 fps=12/1 frames=24")
+        assert r.stdout.contains("duration_s=2 params=fps:2,cols:4,rows:4 issues=0")
+        assert r.stdout.contains("MOTION_REF OK video=stage3/tools/blood/fixtures/motion_ref/ref_clip_lavfi_2s.mp4 issues=0")
+    }
+}
+
+test "negative input, bad params and bogus mode use exit 1 and exit 2" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let none = Vec.new<str>()
+        let rneg = run_cli(root.clone(), "stage3/tools/blood/fixtures/motion_ref/negative_not_video.txt", "verify", "", none.view_of())
+        assert rneg.exit_code == 1
+        assert rneg.stdout.contains("MOTION_REF FAIL video=stage3/tools/blood/fixtures/motion_ref/negative_not_video.txt")
+        assert rneg.stdout.contains("ISSUE ffprobe failed:")
+        let rmiss = run_cli(root.clone(), "stage3/tools/blood/fixtures/motion_ref/no_such_clip.mp4", "verify", "", none.view_of())
+        assert rmiss.exit_code == 1
+        assert rmiss.stdout.contains("MOTION_REF FAIL cannot read video")
+        let rmode = run_cli(root.clone(), DEFAULT_VIDEO, "bogus", "", none.view_of())
+        assert rmode.exit_code == 2
+        assert rmode.stdout.contains("usage: blood run hwaro_tools.motion_ref.main -- <root> <video> <verify|convert> [out_dir] [fps=N cols=N rows=N]")
+        assert rmode.stdout.contains("MOTION_USAGE FAIL unknown mode bogus")
+        let rnoout = run_cli(root.clone(), DEFAULT_VIDEO, "convert", "", none.view_of())
+        assert rnoout.exit_code == 2
+        assert rnoout.stdout.contains("MOTION_USAGE FAIL convert requires out_dir")
+        let rbad = run_cli(root.clone(), DEFAULT_VIDEO, "verify", "", ["fps=0"])
+        assert rbad.exit_code == 1
+        assert rbad.stdout.contains("ISSUE parameter fps must be an integer in 1..=30 (got 0)")
+        assert rbad.stdout.contains("MOTION_REF FAIL")
+        let rdup = run_cli(root.clone(), DEFAULT_VIDEO, "convert", "/tmp/never-used-hwaro-mr-dup", ["cols=2", "cols=3"])
+        assert rdup.exit_code == 1
+        assert rdup.stdout.contains("ISSUE duplicate parameter: cols=3")
+        assert rdup.stdout.contains("MOTION_REF_CONVERT FAIL")
+    }
+}
+
+test "lavfi clip in TempDir: verify ok and convert twice yields identical md5" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let td = std.r#test.TempDir.with_prefix("hwaro-motion-ref")?
+        let clip = std.path.join(td.path(), "clip.mp4")
+        let gen = run_ffmpeg(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=12:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "12", clip.clone()])
+        assert gen.0 == 0
+        let none = Vec.new<str>()
+        let rv = run_cli(root.clone(), clip.clone(), "verify", "", none.view_of())
+        assert rv.exit_code == 0
+        assert rv.stdout.contains("streams=1 video_streams=1 audio_streams=0 codec=h264 width=128 height=96 fps=12/1 frames=24")
+        assert rv.stdout.contains("MOTION_REF OK")
+        let opts = Vec.new<str>()
+        opts.push("fps=2")
+        opts.push("cols=2")
+        opts.push("rows=2")
+        let out_a = std.path.join(td.path(), "out_a")
+        let out_b = std.path.join(td.path(), "out_b")
+        let c1 = run_cli(root.clone(), clip.clone(), "convert", out_a.clone(), opts.view_of())
+        let c2 = run_cli(root.clone(), clip.clone(), "convert", out_b.clone(), opts.view_of())
+        assert c1.exit_code == 0
+        assert c2.exit_code == 0
+        assert c1.stdout.contains("MOTION_REF_CONVERT OK")
+        assert c1.stdout.contains("frames=4")
+        let ra = read_text_opt("${out_a}/report.json") ?? ""
+        let rb = read_text_opt("${out_b}/report.json") ?? ""
+        assert ra.len() > 100
+        assert ra == rb
+        assert hwaro_tools.md5.hex_str(ra.clone()) == hwaro_tools.md5.hex_str(rb.clone())
+        assert ra.contains("\"schema\": \"hwaro.motion_ref.report/1\"")
+        assert ra.contains("\"frame_count\": 4")
+        assert ra.contains("\"visual_judgement\": \"none\"")
+        assert ra.contains("\"file\": \"frames/frame_0001.png\"")
+        assert ra.contains("\"file\": \"frames/frame_0004.png\"")
+        assert !ra.contains("frame_0005.png")
+        assert ra.contains("\"cols\": 2")
+        assert ra.contains("\"duration_s\": 2")
+        let sa: Vec<u8> = read_file_opt("${out_a}/contact_sheet.png") ?? Vec.new<u8>()
+        let sb: Vec<u8> = read_file_opt("${out_b}/contact_sheet.png") ?? Vec.new<u8>()
+        assert sa.len() > 100
+        assert hwaro_tools.md5.hex(sa.view_of()) == hwaro_tools.md5.hex(sb.view_of())
+        let fa: Vec<u8> = read_file_opt("${out_a}/frames/frame_0001.png") ?? Vec.new<u8>()
+        let fb: Vec<u8> = read_file_opt("${out_b}/frames/frame_0001.png") ?? Vec.new<u8>()
+        assert fa.len() > 100
+        assert hwaro_tools.md5.hex(fa.view_of()) == hwaro_tools.md5.hex(fb.view_of())
+        td.close_quiet()
+    }
+}
+
+test "symbol entry main: blood run verify and convert twice" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let prog = resolve_blood_program()
+        let r1 = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "verify"])
+        assert r1.0 == 0
+        assert r1.1.contains("MOTION_REF OK video=stage3/tools/blood/fixtures/motion_ref/ref_clip_lavfi_2s.mp4 issues=0")
+        let td = std.r#test.TempDir.with_prefix("hwaro-motion-ref-sym")?
+        let oa = std.path.join(td.path(), "oa")
+        let ob = std.path.join(td.path(), "ob")
+        let r2 = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "convert", oa.clone(), "fps=2", "cols=4", "rows=4"])
+        let r3 = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "convert", ob.clone(), "fps=2", "cols=4", "rows=4"])
+        assert r2.0 == 0
+        assert r3.0 == 0
+        assert r2.1.contains("MOTION_REF_CONVERT OK")
+        let ra: Vec<u8> = read_file_opt("${oa}/report.json") ?? Vec.new<u8>()
+        let rb: Vec<u8> = read_file_opt("${ob}/report.json") ?? Vec.new<u8>()
+        assert ra.len() > 100
+        assert hwaro_tools.md5.hex(ra.view_of()) == hwaro_tools.md5.hex(rb.view_of())
+        let sa: Vec<u8> = read_file_opt("${oa}/contact_sheet.png") ?? Vec.new<u8>()
+        let sb: Vec<u8> = read_file_opt("${ob}/contact_sheet.png") ?? Vec.new<u8>()
+        assert sa.len() > 100
+        assert hwaro_tools.md5.hex(sa.view_of()) == hwaro_tools.md5.hex(sb.view_of())
+        let r4 = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "bogus"])
+        assert r4.0 == 2
+        assert r4.1.contains("MOTION_USAGE FAIL unknown mode bogus")
+        td.close_quiet()
+    }
+}
+
+test "corrupted ffprobe json is propagated as issues and verify_res exits 1" {
+    let p0 = parse_probe_json("not json at all")
+    assert p0.issues.len() > 0
+    assert p0.issues[0].contains("probe json root must be a JSON object")
+    let p3 = parse_probe_json("{}")
+    assert p3.issues.len() > 0
+    assert p3.issues[0].contains("ffprobe json missing streams")
+    // partial parse: first video stream is complete, second element is truncated mid-object
+    let partial = "{\"streams\": [{\"codec_type\": \"video\", \"codec_name\": \"h264\", \"width\": 160, \"height\": 120, \"avg_frame_rate\": \"12/1\", \"nb_frames\": \"24\", \"duration\": \"2.0\"}, {\"codec_type\": "
+    let p1 = parse_probe_json(partial.clone())
+    assert p1.issues.len() > 0
+    assert p1.issues[0].contains("streams array malformed")
+    let none = Vec.new<str>()
+    let pp = parse_params(none.view_of())
+    let rv = verify_res("x.mp4".clone(), "d41d8cd98f00b204e9800998ecf8427e".clone(), 0, pp.0.clone(), p1.clone(), none.clone())
+    assert rv.exit_code == 1
+    assert rv.stdout.contains("ISSUE ffprobe json streams array malformed")
+    assert rv.stdout.contains("MOTION_REF FAIL")
+    // non-numeric duration fields become issues too
+    let baddur = "{\"streams\": [{\"codec_type\": \"video\", \"codec_name\": \"h264\", \"width\": 160, \"height\": 120, \"avg_frame_rate\": \"12/1\", \"duration\": \"n/a\"}], \"format\": {\"duration\": \"x\"}}"
+    let p2 = parse_probe_json(baddur.clone())
+    assert p2.issues.len() > 0
+    assert p2.issues[0].contains("duration is not a number")
+}
+
+test "symbol entry main: negative CLI cases are refused with exit 1" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let prog = resolve_blood_program()
+        // fix blocker 3: verify options start at argv index 3, so fps=0 is validated (was swallowed as out_dir)
+        let bad = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "verify", "fps=0"])
+        assert bad.0 == 1
+        assert bad.1.contains("ISSUE parameter fps must be an integer in 1..=30 (got 0)")
+        assert bad.1.contains("MOTION_REF FAIL")
+        let bad2 = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "verify", "cols=99"])
+        assert bad2.0 == 1
+        assert bad2.1.contains("ISSUE parameter cols must be an integer in 1..=16 (got 99)")
+        // fix blocker 1: a pre-existing frames dir is refused, never deleted recursively, existing file stays
+        let td = std.r#test.TempDir.with_prefix("hwaro-motion-ref-neg")?
+        let out = std.path.join(td.path(), "existing_out")
+        let c1 = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "convert", out.clone()])
+        assert c1.0 == 0
+        let f1: Vec<u8> = read_file_opt("${out}/frames/frame_0001.png") ?? Vec.new<u8>()
+        assert f1.len() > 100
+        let md1 = hwaro_tools.md5.hex(f1.view_of())
+        let c2 = spawn_blood(prog.clone(), ["run", "hwaro_tools.motion_ref.main", "--", root.clone(), DEFAULT_VIDEO, "convert", out.clone()])
+        assert c2.0 == 1
+        assert c2.1.contains("ISSUE frames directory already exists")
+        assert c2.1.contains("MOTION_REF_CONVERT FAIL")
+        let f2: Vec<u8> = read_file_opt("${out}/frames/frame_0001.png") ?? Vec.new<u8>()
+        assert f2.len() > 100
+        assert hwaro_tools.md5.hex(f2.view_of()) == md1
+        let sheet: Vec<u8> = read_file_opt("${out}/contact_sheet.png") ?? Vec.new<u8>()
+        assert sheet.len() > 100
+        td.close_quiet()
+    }
+}
+

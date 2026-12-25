@@ -1,0 +1,10 @@
+{
+  "schema": "hwaro.shot/1",
+  "id": "prompt_pack_missing_v1",
+  "shots": [
+    {
+      "id": "ppm01_broken",
+      "action": "walk"
+    }
+  ]
+}

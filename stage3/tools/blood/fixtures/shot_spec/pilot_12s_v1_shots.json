@@ -1,0 +1,51 @@
+{
+  "schema": "hwaro.shot/1",
+  "id": "pilot_12s_v1_shots",
+  "shots": [
+    {
+      "id": "pilot12_cut01_letter_look",
+      "duration_frames": 96,
+      "action": "rena lowers her gaze to the letter then lifts her eyes to the camera",
+      "camera": "static faceFront close-up, fov 26, pos [0.0, 0.86, 1.13], look [0.0, 0.86, 0.0]",
+      "start_pose": "M01",
+      "end_pose": "M24",
+      "difficulty": "easy",
+      "approval": "approved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1",
+        "glb_path": "stage3/assets/teaser/clay_matrioshka.glb",
+        "glb_md5": "325549f2a6281c01dffb3c909fc5d8b7"
+      }
+    },
+    {
+      "id": "pilot12_cut02_step_to_door",
+      "duration_frames": 96,
+      "action": "rena takes one step forward toward the door and stops",
+      "camera": "slow dolly-in to medium shot, faceFront axis, fov 26, pos [0.0, 0.86, 1.60], look [0.0, 0.86, 0.0]",
+      "start_pose": "M24",
+      "end_pose": "M03",
+      "difficulty": "hard",
+      "approval": "approved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1",
+        "glb_path": "stage3/assets/teaser/clay_matrioshka.glb",
+        "glb_md5": "325549f2a6281c01dffb3c909fc5d8b7"
+      }
+    },
+    {
+      "id": "pilot12_cut03_wait_nod",
+      "duration_frames": 96,
+      "action": "rena waits in place and nods once",
+      "camera": "static close-up with slow tilt-up, faceFront axis, fov 26, pos [0.0, 0.80, 1.13], look [0.0, 0.90, 0.0]",
+      "start_pose": "M03",
+      "end_pose": "M12",
+      "difficulty": "easy",
+      "approval": "approved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1",
+        "glb_path": "stage3/assets/teaser/clay_matrioshka.glb",
+        "glb_md5": "325549f2a6281c01dffb3c909fc5d8b7"
+      }
+    }
+  ]
+}

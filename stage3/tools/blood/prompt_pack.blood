@@ -1,0 +1,775 @@
+namespace hwaro_tools.prompt_pack
+
+// Hwaro prompt_pack tool: converts a hwaro.shot/1 shot spec into a deterministic 8-block prompt
+// pack for approved shots only, following docs/design/shot-spec-template-2026-12-25.md:
+//   1 스타일 / 2 일관성 / 3 타임라인 / 4 전환 / 5 소리 / 6 화질 / 7 금지 / 8 최종
+// Blocks with no hwaro.shot/1 field (전환·소리·화질 서술부) are fixed document-level text: the
+// schema is NOT extended. Parsing and validation reuse hwaro_tools.shot_spec (load_spec +
+// verify_glb_locks) so verify/convert refuse the same specs with the same exit semantics.
+//
+//   cd stage3/tools/blood && blood run hwaro_tools.prompt_pack.main -- <root> <spec> <verify|convert> [out]
+//     root  repo root (hwaro/) holding stage3/ ; pass ../../.. from stage3/tools/blood (default ../../..)
+//     spec  hwaro.shot/1 spec path relative to root (default stage3/tools/blood/fixtures/prompt_pack/approved_pack_v1.json) or absolute
+//     mode  verify (default) | convert   (approval=approved is a spec/pipeline marker only; block 8 says human visual approval is pending)
+//     out   convert only: output path relative to root (or absolute); omitted -> JSON on stdout
+//
+// verify  : validates the spec exactly like shot_spec verify (required fields, single-string
+//           action/camera, positive integer duration_frames, enums, lock_ref, GLB md5 against
+//           the real file, rejected color1 round references, duplicate ids). Unapproved shots
+//           are counted and allowed (PROMPT_PACK OK). Unconfirmed camera placeholders (empty or
+//           whitespace-only, or trimmed+lowercased text containing tbd, draft, todo, undecided, 미확정)
+//           are refused in both verify and convert regardless of approval.
+// convert : consumes approved shots only. Invalid spec -> exit 1; any unapproved shot -> exit 1
+//           (whole conversion refused). Output schema hwaro.prompt_pack/1, fixed key order:
+//           schema / source_schema / spec_id / shot_count / block_titles / shots[
+//             id / difficulty / duration_frames / start_pose / end_pose / lock_ref /
+//             blocks[8 x {n,title,text}] / prompt (8 numbered lines "N. 제목: 텍스트") ].
+// Exit codes: 0 ok; 1 refused; 2 usage (unknown mode).
+
+pub const OUT_SCHEMA: str = "hwaro.prompt_pack/1"
+pub const SOURCE_SCHEMA: str = "hwaro.shot/1"
+pub const DEFAULT_ROOT: str = "../../.."
+pub const DEFAULT_SPEC: str = "stage3/tools/blood/fixtures/prompt_pack/approved_pack_v1.json"
+pub const FPS_ASSUMED: f64 = 24.0
+// md5 of the converted approved_pack_v1.json (8-block pack, fixed key order, UTF-8).
+pub const FIXED_MD5_APPROVED_V1: str = "b796d14630a3a4436a9dafd6d368d020"
+pub const BLOCK_COUNT: u64 = 8
+
+pub enum PackError { Msg(str) }
+
+pub struct RunRes {
+    pub exit_code: u8,
+    pub stdout: str,
+}
+
+pub struct KV {
+    pub k: str,
+    pub v: SJ,
+}
+
+pub enum SJ {
+    Null,
+    Bool(bool),
+    Int(u64),
+    Num(f64),
+    Str(str),
+    Arr(Vec<SJ>),
+    Obj(Vec<KV>),
+}
+
+// ---------------------------------------------------------------- json output writer (shot_spec pattern)
+
+pub fn squote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+pub fn push_num(mut out: str, v: f64) {
+    let t = ""
+    std.text.push_f64(mut t, v, 6)
+    let n = t.len()
+    while n > 1 && t.byte(n - 1) == 48 {
+        n -= 1
+    }
+    if n > 1 && t.byte(n - 1) == 46 {
+        n -= 1
+    }
+    let i: u64 = 0
+    while i < n {
+        std.text.push_byte(mut out, t.byte(i))
+        i += 1
+    }
+}
+
+priv fn push_spaces(mut out: str, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        std.text.push(mut out, " ")
+        i += 1
+    }
+}
+
+pub fn sj_write_pretty(mut out: str, j: SJ, ind: u64) {
+    match j {
+        SJ.Null => std.text.push(mut out, "null"),
+        SJ.Bool(v) => std.text.push(mut out, if v { "true" } else { "false" }),
+        SJ.Int(v) => std.text.push_u64(mut out, v),
+        SJ.Num(v) => push_num(mut out, v),
+        SJ.Str(v) => std.text.push(mut out, squote(v)),
+        SJ.Arr(xs) => {
+            if xs.len() == 0 {
+                std.text.push(mut out, "[]")
+            } else {
+                std.text.push(mut out, "[\n")
+                let i: u64 = 0
+                while i < xs.len() {
+                    push_spaces(mut out, ind + 2)
+                    sj_write_pretty(mut out, xs[i], ind + 2)
+                    if i + 1 < xs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "]")
+            }
+        },
+        SJ.Obj(kvs) => {
+            if kvs.len() == 0 {
+                std.text.push(mut out, "{}")
+            } else {
+                std.text.push(mut out, "{\n")
+                let i: u64 = 0
+                while i < kvs.len() {
+                    push_spaces(mut out, ind + 2)
+                    std.text.push(mut out, squote(kvs[i].k))
+                    std.text.push(mut out, ": ")
+                    sj_write_pretty(mut out, kvs[i].v, ind + 2)
+                    if i + 1 < kvs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "}")
+            }
+        },
+    }
+}
+
+priv fn s_str(s: str) -> SJ { SJ.Str(s.clone()) }
+priv fn s_int(v: u64) -> SJ { SJ.Int(v) }
+priv fn s_opt_str(s: str) -> SJ { if s.len() == 0 { SJ.Null } else { SJ.Str(s.clone()) } }
+priv fn kv(k: str, v: SJ) -> KV { KV { k: k.clone(), v: v.clone() } }
+
+// ---------------------------------------------------------------- 8-block template
+
+pub fn block_title(n: u64) -> str {
+    match n {
+        1 => "스타일".clone(),
+        2 => "일관성".clone(),
+        3 => "타임라인".clone(),
+        4 => "전환".clone(),
+        5 => "소리".clone(),
+        6 => "화질".clone(),
+        7 => "금지".clone(),
+        _ => "최종".clone(),
+    }
+}
+
+/// duration_frames -> seconds at the template default 24fps, fixed 3 decimals trimmed.
+pub fn fmt_secs(frames: u64) -> str {
+    let t = ""
+    std.text.push_f64(mut t, frames.to_f64() / FPS_ASSUMED, 3)
+    let n = t.len()
+    while n > 1 && t.byte(n - 1) == 48 {
+        n -= 1
+    }
+    if n > 1 && t.byte(n - 1) == 46 {
+        n -= 1
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < n {
+        std.text.push_byte(mut out, t.byte(i))
+        i += 1
+    }
+    out
+}
+
+/// Deterministic text for block n (1..=8) of one approved shot. Blocks 4/5/6 are fixed
+/// document-level text because hwaro.shot/1 has no field for them (schema extension forbidden).
+pub fn block_text(n: u64, sh: hwaro_tools.shot_spec.Shot) -> str {
+    let style = if sh.lock_style_spec.len() > 0 { sh.lock_style_spec.clone() } else { "(none)".clone() }
+    let glb_path = if sh.lock_glb_path.len() > 0 { sh.lock_glb_path.clone() } else { "(none)".clone() }
+    let glb_md5 = if sh.lock_glb_md5.len() > 0 { sh.lock_glb_md5.clone() } else { "(none)".clone() }
+    match n {
+        1 => "lock_ref.style_spec=${style}; 질감·재질·조명 톤·렌즈 감각은 스타일 잠금 파일이 정본이며 샷마다 새 스타일을 발명하지 않는다.".clone(),
+        2 => "glb_path=${glb_path} glb_md5=${glb_md5}; start_pose=${sh.start_pose}; end_pose=${sh.end_pose}; 캐릭터·의상·소품 잠금(마스터·불변·허용변형 3단)을 지키고 pose 인계는 end_pose→다음 샷 start_pose poseBlend만 쓴다.".clone(),
+        3 => "duration_frames=${sh.duration_frames} (24fps 기준 ${fmt_secs(sh.duration_frames)}s); action=${sh.action}; camera=${sh.camera}.".clone(),
+        4 => "hwaro.shot/1 전용 필드 없음(문서 서술): 앞샷→이 샷→다음 샷 컷 전환 의도와 리듬은 샷 문서에서 정한다; pose 인계는 ${sh.start_pose}→${sh.end_pose} poseBlend로 표현한다.".clone(),
+        5 => "무대사·립싱크 금지 기본(예외는 사람 승인 후 문서에 명시); 효과음·앰비언스는 샷 밖 후처리 트랙으로 분리한다. hwaro.shot/1에 소리 필드 없음.".clone(),
+        6 => "해상도·프레임레이트·노이즈 허용치·텍스처 선명도 기준은 프로젝트 상수와 스타일 스펙을 따르고 샷별 임의 보정은 금지; 후처리는 clip-pipeline-2026-12-25.md의 FFmpeg 허용 목록만 쓴다.".clone(),
+        7 => "외형 변경 금지, 카메라 추가 동작 금지, 텍스트/워터마크 금지, 반려 컷(color1)·반려 MD5(81d3f2aa50d38221cb43da3edd73f5ab, a8789e9c4c693700a2cd78dfad83e60d) 재사용 금지; difficulty=${sh.difficulty} 샷 기준으로 검수한다.".clone(),
+        _ => "approval=approved(스펙 승인 — 파이프라인 입력용 표기이며 사람 시각 승인과 별개); 합격 판정: 사람 시각 승인 대기(승인 전 완료 표기 금지).".clone(),
+    }
+}
+
+// ---------------------------------------------------------------- camera confirmation guard
+
+/// ASCII lowercase copy: A-Z -> a-z, every other byte (UTF-8 Korean etc.) kept as-is.
+pub fn lower_ascii(s: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 {
+            buf.push_byte(b + 32)
+        } else {
+            buf.push_byte(b)
+        }
+        i += 1
+    }
+    buf.to_str() ?? ""
+}
+
+/// Refuses camera placeholders regardless of approval. The camera string is trimmed and ASCII
+/// lowercased first, so whitespace-only values and mixed-case tokens (Todo, tBd, DRAFT, ...) are
+/// refused too; the normalized text must not contain tbd / draft / todo / undecided / 미확정.
+/// approval=approved only marks a fixture/spec approval for the tool pipeline, never a finalized camera.
+pub fn camera_unconfirmed(cam: str) -> bool {
+    let norm = lower_ascii(cam.trim())
+    if norm.len() == 0 {
+        return true
+    }
+    if norm.contains("tbd") || norm.contains("draft") || norm.contains("todo") || norm.contains("undecided") || norm.contains("미확정") {
+        return true
+    }
+    false
+}
+
+pub fn camera_issues(spec: hwaro_tools.shot_spec.Spec) -> Vec<str> {
+    let issues = Vec.new<str>()
+    let i: u64 = 0
+    while i < spec.shots.len() {
+        let cam = spec.shots[i].camera.clone()
+        if camera_unconfirmed(cam.clone()) {
+            issues.push("shots[${i}].camera: unconfirmed camera placeholder refused (shot ${spec.shots[i].id}): ${cam}")
+        }
+        i += 1
+    }
+    issues
+}
+
+pub fn append_issues(spec: hwaro_tools.shot_spec.Spec, extra: Vec<str>) -> hwaro_tools.shot_spec.Spec {
+    let all = Vec.new<str>()
+    let i: u64 = 0
+    while i < spec.issues.len() {
+        all.push(spec.issues[i].clone())
+        i += 1
+    }
+    let j: u64 = 0
+    while j < extra.len() {
+        all.push(extra[j].clone())
+        j += 1
+    }
+    hwaro_tools.shot_spec.Spec {
+        id: spec.id.clone(),
+        schema: spec.schema.clone(),
+        declared_shots: spec.declared_shots,
+        shots: spec.shots.clone(),
+        issues: all,
+    }
+}
+
+// ---------------------------------------------------------------- conversion
+
+/// Converts an already-validated spec into the deterministic 8-block pack (approved shots only).
+pub fn convert_pack(spec: hwaro_tools.shot_spec.Spec) -> str fails { PackError } {
+    if spec.issues.len() > 0 {
+        fail .Msg("invalid spec: ${spec.issues[0]}")
+    }
+    if spec.shots.len() == 0 {
+        fail .Msg("no shots to convert")
+    }
+    let i: u64 = 0
+    while i < spec.shots.len() {
+        if spec.shots[i].approval != "approved" {
+            fail .Msg("refusing unapproved shot as confirmed input: ${spec.shots[i].id}")
+        }
+        i += 1
+    }
+    let titles_arr = Vec.new<SJ>()
+    let ti: u64 = 0
+    while ti < BLOCK_COUNT {
+        titles_arr.push(s_str(block_title(ti + 1)))
+        ti += 1
+    }
+    let shots_arr = Vec.new<SJ>()
+    let si: u64 = 0
+    while si < spec.shots.len() {
+        let sh = spec.shots[si].clone()
+        let blocks_arr = Vec.new<SJ>()
+        let prompt = ""
+        let bi: u64 = 0
+        while bi < BLOCK_COUNT {
+            let title = block_title(bi + 1)
+            let txt = block_text(bi + 1, sh.clone())
+            let bo = Vec.new<KV>()
+            bo.push(kv("n", s_int(bi + 1)))
+            bo.push(kv("title", s_str(title.clone())))
+            bo.push(kv("text", s_str(txt.clone())))
+            blocks_arr.push(SJ.Obj(bo))
+            prompt.push("${bi + 1}. ${title}: ${txt}\n")
+            bi += 1
+        }
+        let lock = Vec.new<KV>()
+        lock.push(kv("style_spec", s_opt_str(sh.lock_style_spec.clone())))
+        lock.push(kv("glb_path", s_opt_str(sh.lock_glb_path.clone())))
+        lock.push(kv("glb_md5", s_opt_str(sh.lock_glb_md5.clone())))
+        let o = Vec.new<KV>()
+        o.push(kv("id", s_str(sh.id.clone())))
+        o.push(kv("difficulty", s_str(sh.difficulty.clone())))
+        o.push(kv("duration_frames", s_int(sh.duration_frames)))
+        o.push(kv("start_pose", s_str(sh.start_pose.clone())))
+        o.push(kv("end_pose", s_str(sh.end_pose.clone())))
+        o.push(kv("lock_ref", SJ.Obj(lock)))
+        o.push(kv("blocks", SJ.Arr(blocks_arr)))
+        o.push(kv("prompt", s_str(prompt.clone())))
+        shots_arr.push(SJ.Obj(o))
+        si += 1
+    }
+    let rootj = Vec.new<KV>()
+    rootj.push(kv("schema", s_str(OUT_SCHEMA.clone())))
+    rootj.push(kv("source_schema", s_str(SOURCE_SCHEMA.clone())))
+    rootj.push(kv("spec_id", s_str(spec.id.clone())))
+    rootj.push(kv("shot_count", s_int(spec.shots.len())))
+    rootj.push(kv("block_titles", SJ.Arr(titles_arr.clone())))
+    rootj.push(kv("shots", SJ.Arr(shots_arr.clone())))
+    let out = ""
+    sj_write_pretty(mut out, SJ.Obj(rootj.clone()), 0)
+    out.push("\n")
+    out
+}
+
+// ---------------------------------------------------------------- cli
+
+pub fn verify_res(spec: hwaro_tools.shot_spec.Spec, glb_ok: u64) -> RunRes {
+    let n = spec.issues.len()
+    let out = ""
+    std.text.push(mut out, "PROMPT_PACK id=${spec.id} schema=${spec.schema} shots=${spec.shots.len()} declared=${spec.declared_shots} approved=${hwaro_tools.shot_spec.count_approved(spec.clone())} unapproved=${hwaro_tools.shot_spec.count_unapproved(spec.clone())} glb_locks=${hwaro_tools.shot_spec.count_glb_locks(spec.clone())} glb_md5_ok=${glb_ok} issues=${n}\n")
+    if n == 0 {
+        std.text.push(mut out, "PROMPT_PACK OK id=${spec.id} issues=0\n")
+        return RunRes { exit_code: 0, stdout: out }
+    }
+    let i: u64 = 0
+    while i < spec.issues.len() {
+        std.text.push(mut out, "ISSUE ${spec.issues[i]}\n")
+        i += 1
+    }
+    std.text.push(mut out, "PROMPT_PACK FAIL id=${spec.id} issues=${n}\n")
+    RunRes { exit_code: 1, stdout: out }
+}
+
+pub fn run_cli(root: str, spec_path: str, mode: str, out_path: str) -> RunRes needs { std.sys.Fs } {
+    let full = hwaro_tools.shot_spec.resolve_under(root.clone(), spec_path.clone())
+    let text = match hwaro_tools.shot_spec.read_text_opt(full.clone()) {
+        .Some(t) => t,
+        .None => return RunRes { exit_code: 1, stdout: "PROMPT_PACK FAIL cannot read spec ${full}\n" },
+    }
+    let loaded = hwaro_tools.shot_spec.load_spec(text.clone())
+    let checked = hwaro_tools.shot_spec.verify_glb_locks(loaded.clone(), root.clone())
+    let base = checked.0
+    let glb_ok = checked.1
+    // unconfirmed camera placeholders are refused in both verify and convert, approval or not
+    let spec = append_issues(base.clone(), camera_issues(base.clone()))
+    if mode == "verify" {
+        return verify_res(spec.clone(), glb_ok)
+    }
+    if mode == "convert" {
+        let conv_text = ""
+        let conv_err = ""
+        let ok = try {
+            conv_text = convert_pack(spec.clone())?
+            true
+        } catch {
+            PackError.Msg(m) => {
+                conv_err = m
+                false
+            },
+        }
+        if !ok {
+            let msg = "PROMPT_PACK_CONVERT FAIL id=${spec.id} issues=${spec.issues.len()} reason=${conv_err}\n"
+            return RunRes { exit_code: 1, stdout: msg }
+        }
+        if out_path.len() > 0 {
+            let ofull = hwaro_tools.shot_spec.resolve_under(root.clone(), out_path.clone())
+            let wrote = try { std.sys.Fs.write(ofull.clone(), std.bytes.of_str(conv_text.clone()))?; true } catch { std.sys.IoError { .. } => false }
+            if wrote {
+                let msg = "PROMPT_PACK_CONVERT OK id=${spec.id} shots=${spec.shots.len()} bytes=${conv_text.len()} out=${ofull} md5=${hwaro_tools.md5.hex_str(conv_text.clone())}\n"
+                return RunRes { exit_code: 0, stdout: msg }
+            }
+            let msg = "PROMPT_PACK_CONVERT FAIL id=${spec.id} cannot write ${ofull}\n"
+            return RunRes { exit_code: 1, stdout: msg }
+        }
+        return RunRes { exit_code: 0, stdout: conv_text }
+    }
+    let msg = "usage: blood run hwaro_tools.prompt_pack.main -- <root> <spec> <verify|convert> [out]\nPROMPT_PACK_USAGE FAIL unknown mode ${mode}\n"
+    RunRes { exit_code: 2, stdout: msg }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? DEFAULT_ROOT
+    let spec = argv.get_cloned(1) ?? DEFAULT_SPEC
+    let mode = argv.get_cloned(2) ?? "verify"
+    let out = argv.get_cloned(3) ?? ""
+    let r = run_cli(root.clone(), spec.clone(), mode.clone(), out.clone())
+    std.sys.Stdio.write_out(r.stdout.clone()) ?? ()
+    r.exit_code
+}
+
+// ---------------------------------------------------------------- test helpers
+
+pub fn find_repo_root() -> str needs { std.sys.Fs } {
+    let cands = [".", "..", "../..", "../../..", "../../../.."]
+    let i: u64 = 0
+    while i < cands.len() {
+        let base = cands[i].clone()
+        let probe = if base == "." {
+            "stage3/styles/rena_clay_v1.json".clone()
+        } else {
+            "${base}/stage3/styles/rena_clay_v1.json"
+        }
+        let ok = std.sys.Fs.exists(probe) ?? false
+        if ok {
+            return base.clone()
+        }
+        i += 1
+    }
+    ""
+}
+
+pub fn read_file_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let r: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    r
+}
+
+pub fn contains_issue(spec: hwaro_tools.shot_spec.Spec, needle: str) -> bool {
+    let i: u64 = 0
+    while i < spec.issues.len() {
+        if spec.issues[i].contains(needle.clone()) {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn convert_err(spec: hwaro_tools.shot_spec.Spec) -> str {
+    let err = ""
+    let ok = try {
+        let t = convert_pack(spec)?
+        let _n = t.len()
+        true
+    } catch {
+        PackError.Msg(m) => {
+            err = m
+            false
+        },
+    }
+    if ok {
+        ""
+    } else {
+        err
+    }
+}
+
+pub fn convert_ok(spec: hwaro_tools.shot_spec.Spec) -> str {
+    let out = ""
+    let ok = try {
+        out = convert_pack(spec)?
+        true
+    } catch {
+        PackError.Msg(m) => {
+            let _e = m
+            false
+        },
+    }
+    if ok {
+        out
+    } else {
+        ""
+    }
+}
+
+pub fn order_before(s: str, a: str, b: str) -> bool {
+    let ia = s.find(a.clone()) ?? 999999999
+    let ib = s.find(b.clone()) ?? 999999999
+    ia < ib && ia != 999999999
+}
+
+pub fn blood_program(home: str, home_bin_exists: bool) -> str {
+    if home.len() > 0 && home_bin_exists {
+        return "${home}/.blood/bin/blood"
+    }
+    "blood"
+}
+
+pub fn resolve_blood_program() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let p = "${home}/.blood/bin/blood"
+    let exists = std.sys.Fs.exists(p) ?? false
+    blood_program(home, exists)
+}
+
+pub fn spawn_blood(prog: str, args: [str]) -> (i64, str) needs { std.sys.Process } {
+    let argv = Vec.new<str>()
+    for a in args {
+        argv.push(a.clone())
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: prog.clone(),
+            args: argv,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 180_000_000_000,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .Some(o) => {
+            let code = match o.status {
+                std.sys.Exit.Code { code } => code.to_i64(),
+                std.sys.Exit.Signal { number } => 0 - number.to_i64(),
+                std.sys.Exit.Unknown => -1,
+            }
+            let text = ""
+            text.push(o.stdout.clone())
+            text.push(o.stderr.clone())
+            (code, text)
+        },
+        .None => (-1, "spawn failed".clone()),
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "fixture approved prompt pack verifies: two approved shots, one glb lock ok" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let r = run_cli(root.clone(), DEFAULT_SPEC, "verify", "")
+        assert r.exit_code == 0
+        assert r.stdout.contains("PROMPT_PACK id=prompt_pack_approved_v1 schema=hwaro.shot/1 shots=2 declared=2 approved=2 unapproved=0 glb_locks=1 glb_md5_ok=1 issues=0")
+        assert r.stdout.contains("PROMPT_PACK OK id=prompt_pack_approved_v1 issues=0")
+    }
+}
+
+test "fixture convert is deterministic, fixed md5, eight blocks in template order" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let r1 = run_cli(root.clone(), DEFAULT_SPEC, "convert", "")
+        let r2 = run_cli(root.clone(), DEFAULT_SPEC, "convert", "")
+        assert r1.exit_code == 0
+        assert r2.exit_code == 0
+        assert r1.stdout.len() > 500
+        assert r1.stdout == r2.stdout
+        assert hwaro_tools.md5.hex_str(r1.stdout.clone()) == FIXED_MD5_APPROVED_V1
+        let out = r1.stdout.clone()
+        assert out.contains("\"schema\": \"hwaro.prompt_pack/1\"")
+        assert out.contains("\"source_schema\": \"hwaro.shot/1\"")
+        assert out.contains("\"spec_id\": \"prompt_pack_approved_v1\"")
+        assert out.contains("\"shot_count\": 2")
+        assert order_before(out.clone(), "\"schema\":", "\"source_schema\":")
+        assert order_before(out.clone(), "\"source_schema\":", "\"spec_id\":")
+        assert order_before(out.clone(), "\"spec_id\":", "\"shot_count\":")
+        assert order_before(out.clone(), "\"shot_count\":", "\"block_titles\": [")
+        assert order_before(out.clone(), "\"block_titles\": [", "\"shots\": [")
+        assert order_before(out.clone(), "\"pp01_stand_head_turn\"", "\"pp02_step_forward\"")
+        assert order_before(out.clone(), "1. 스타일:", "2. 일관성:")
+        assert order_before(out.clone(), "2. 일관성:", "3. 타임라인:")
+        assert order_before(out.clone(), "3. 타임라인:", "4. 전환:")
+        assert order_before(out.clone(), "4. 전환:", "5. 소리:")
+        assert order_before(out.clone(), "5. 소리:", "6. 화질:")
+        assert order_before(out.clone(), "6. 화질:", "7. 금지:")
+        assert order_before(out.clone(), "7. 금지:", "8. 최종:")
+        assert out.contains("1. 스타일: lock_ref.style_spec=rena_clay_v1;")
+        assert out.contains("start_pose=pose_stand_front; end_pose=pose_stand_window;")
+        assert out.contains("duration_frames=48 (24fps 기준 2s); action=rena turns her head toward the window; camera=static medium close-up.")
+        assert out.contains("duration_frames=72 (24fps 기준 3s);")
+        assert out.contains("glb_path=stage3/assets/teaser/clay_matrioshka.glb glb_md5=325549f2a6281c01dffb3c909fc5d8b7;")
+        assert out.contains("glb_path=(none) glb_md5=(none);")
+        assert out.contains("difficulty=hard 샷 기준으로 검수한다.")
+        assert out.contains("8. 최종: approval=approved(스펙 승인 — 파이프라인 입력용 표기이며 사람 시각 승인과 별개); 합격 판정: 사람 시각 승인 대기(승인 전 완료 표기 금지).")
+        assert !out.contains("\"approval\"")
+        assert !out.contains("unapproved shot")
+        let td = std.r#test.TempDir.with_prefix("hwaro-prompt-pack")?
+        let fa = std.path.join(td.path(), "pack_a.json")
+        let fb = std.path.join(td.path(), "pack_b.json")
+        let w1 = run_cli(root.clone(), DEFAULT_SPEC, "convert", fa.clone())
+        let w2 = run_cli(root.clone(), DEFAULT_SPEC, "convert", fb.clone())
+        assert w1.exit_code == 0
+        assert w2.exit_code == 0
+        assert w1.stdout.contains("PROMPT_PACK_CONVERT OK id=prompt_pack_approved_v1 shots=2")
+        assert w1.stdout.contains("md5=${FIXED_MD5_APPROVED_V1}")
+        let a: Vec<u8> = read_file_opt(fa.clone()) ?? Vec.new<u8>()
+        let b: Vec<u8> = read_file_opt(fb.clone()) ?? Vec.new<u8>()
+        assert a.len() > 500
+        assert a.len() == b.len()
+        assert hwaro_tools.md5.hex(a.view_of()) == FIXED_MD5_APPROVED_V1
+        assert hwaro_tools.md5.hex(b.view_of()) == FIXED_MD5_APPROVED_V1
+        td.close_quiet()
+    }
+}
+
+test "unapproved and missing-field fixtures are refused: verify ok/1, convert 1" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let u = "stage3/tools/blood/fixtures/prompt_pack/negative_unapproved_only.json"
+        let vu = run_cli(root.clone(), u, "verify", "")
+        assert vu.exit_code == 0
+        assert vu.stdout.contains("PROMPT_PACK id=prompt_pack_unapproved_v1 schema=hwaro.shot/1 shots=2 declared=2 approved=0 unapproved=2 glb_locks=0 glb_md5_ok=0 issues=0")
+        assert vu.stdout.contains("PROMPT_PACK OK id=prompt_pack_unapproved_v1 issues=0")
+        let cu = run_cli(root.clone(), u, "convert", "")
+        assert cu.exit_code == 1
+        assert cu.stdout.contains("PROMPT_PACK_CONVERT FAIL id=prompt_pack_unapproved_v1 issues=0 reason=refusing unapproved shot as confirmed input: ppu01_stand_head_turn")
+        let m = "stage3/tools/blood/fixtures/prompt_pack/negative_mixed_unapproved.json"
+        let vm = run_cli(root.clone(), m, "verify", "")
+        assert vm.exit_code == 0
+        assert vm.stdout.contains("shots=2 declared=2 approved=1 unapproved=1")
+        let cm = run_cli(root.clone(), m, "convert", "")
+        assert cm.exit_code == 1
+        assert cm.stdout.contains("PROMPT_PACK_CONVERT FAIL id=prompt_pack_mixed_v1 issues=0 reason=refusing unapproved shot as confirmed input: ppm02_unapproved")
+        let x = "stage3/tools/blood/fixtures/prompt_pack/negative_missing_fields.json"
+        let vx = run_cli(root.clone(), x, "verify", "")
+        assert vx.exit_code == 1
+        assert vx.stdout.contains("ISSUE shots[0].duration_frames: missing field")
+        assert vx.stdout.contains("PROMPT_PACK FAIL id=prompt_pack_missing_v1 issues=7")
+        let cx = run_cli(root.clone(), x, "convert", "")
+        assert cx.exit_code == 1
+        assert cx.stdout.contains("PROMPT_PACK_CONVERT FAIL id=prompt_pack_missing_v1 issues=7 reason=invalid spec: shots[0].duration_frames: missing field")
+    }
+}
+
+test "unknown mode returns exit 2 with usage and a missing spec returns exit 1" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let r = run_cli(root.clone(), DEFAULT_SPEC, "bogus", "")
+        assert r.exit_code == 2
+        assert r.stdout.contains("usage: blood run hwaro_tools.prompt_pack.main -- <root> <spec> <verify|convert> [out]")
+        assert r.stdout.contains("PROMPT_PACK_USAGE FAIL unknown mode bogus")
+        let r2 = run_cli(root.clone(), "stage3/tools/blood/fixtures/prompt_pack/no_such_spec.json", "verify", "")
+        assert r2.exit_code == 1
+        assert r2.stdout.contains("PROMPT_PACK FAIL cannot read spec")
+    }
+}
+
+test "inline approved spec converts with eight ordered blocks and kept fields" {
+    let text = "{\"schema\": \"hwaro.shot/1\", \"id\": \"mini_pp\", \"shots\": [{\"id\": \"s1\", \"duration_frames\": 36, \"action\": \"walk\", \"camera\": \"static\", \"start_pose\": \"pose_a\", \"end_pose\": \"pose_b\", \"difficulty\": \"easy\", \"approval\": \"approved\", \"lock_ref\": {\"style_spec\": \"rena_clay_v1\"}}]}"
+    let s = hwaro_tools.shot_spec.load_spec(text.clone())
+    assert s.issues.len() == 0
+    assert convert_err(s.clone()).len() == 0
+    let out = convert_ok(s.clone())
+    assert out.contains("\"spec_id\": \"mini_pp\"")
+    assert out.contains("\"shot_count\": 1")
+    assert out.contains("duration_frames=36 (24fps 기준 1.5s); action=walk; camera=static.")
+    assert out.contains("\"title\": \"스타일\"")
+    assert out.contains("\"title\": \"일관성\"")
+    assert out.contains("\"title\": \"타임라인\"")
+    assert out.contains("\"title\": \"전환\"")
+    assert out.contains("\"title\": \"소리\"")
+    assert out.contains("\"title\": \"화질\"")
+    assert out.contains("\"title\": \"금지\"")
+    assert out.contains("\"title\": \"최종\"")
+    let unappr = std.text.replace(text.clone(), "\"approval\": \"approved\"", "\"approval\": \"unapproved\"")
+    assert unappr != text
+    let su = hwaro_tools.shot_spec.load_spec(unappr)
+    assert su.issues.len() == 0
+    assert convert_err(su).contains("refusing unapproved shot as confirmed input: s1")
+}
+
+test "symbol entry main: blood run verify and convert twice md5 equals fixed" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let prog = resolve_blood_program()
+        let r1 = spawn_blood(prog.clone(), ["run", "hwaro_tools.prompt_pack.main", "--", root.clone(), DEFAULT_SPEC, "verify"])
+        assert r1.0 == 0
+        assert r1.1.contains("PROMPT_PACK OK id=prompt_pack_approved_v1 issues=0")
+        let td = std.r#test.TempDir.with_prefix("hwaro-prompt-pack-sym")?
+        let fa = std.path.join(td.path(), "pack_a.json")
+        let fb = std.path.join(td.path(), "pack_b.json")
+        let r2 = spawn_blood(prog.clone(), ["run", "hwaro_tools.prompt_pack.main", "--", root.clone(), DEFAULT_SPEC, "convert", fa.clone()])
+        let r3 = spawn_blood(prog.clone(), ["run", "hwaro_tools.prompt_pack.main", "--", root.clone(), DEFAULT_SPEC, "convert", fb.clone()])
+        assert r2.0 == 0
+        assert r3.0 == 0
+        assert r2.1.contains("PROMPT_PACK_CONVERT OK id=prompt_pack_approved_v1 shots=2")
+        let a: Vec<u8> = read_file_opt(fa.clone()) ?? Vec.new<u8>()
+        let b: Vec<u8> = read_file_opt(fb.clone()) ?? Vec.new<u8>()
+        assert a.len() > 500
+        assert hwaro_tools.md5.hex(a.view_of()) == FIXED_MD5_APPROVED_V1
+        assert hwaro_tools.md5.hex(b.view_of()) == FIXED_MD5_APPROVED_V1
+        let r4 = spawn_blood(prog.clone(), ["run", "hwaro_tools.prompt_pack.main", "--", root.clone(), DEFAULT_SPEC, "bogus"])
+        assert r4.0 == 2
+        assert r4.1.contains("PROMPT_PACK_USAGE FAIL unknown mode bogus")
+        td.close_quiet()
+    }
+}
+
+test "unconfirmed camera placeholder is refused regardless of approval" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert camera_unconfirmed("".clone())
+        assert camera_unconfirmed("draft angle TBD".clone())
+        assert camera_unconfirmed("slow dolly-in (미확정)".clone())
+        assert camera_unconfirmed("TODO camera".clone())
+        assert !camera_unconfirmed("static faceFront close-up, fov 26".clone())
+        let cam_fx = "stage3/tools/blood/fixtures/prompt_pack/negative_unconfirmed_camera.json"
+        let v = run_cli(root.clone(), cam_fx, "verify", "")
+        assert v.exit_code == 1
+        assert v.stdout.contains("ISSUE shots[0].camera: unconfirmed camera placeholder refused (shot ppcam01_draft_angle): draft angle TBD")
+        assert v.stdout.contains("PROMPT_PACK FAIL id=prompt_pack_unconfirmed_camera_v1 issues=1")
+        let c = run_cli(root.clone(), cam_fx, "convert", "")
+        assert c.exit_code == 1
+        assert c.stdout.contains("PROMPT_PACK_CONVERT FAIL id=prompt_pack_unconfirmed_camera_v1 issues=1 reason=invalid spec: shots[0].camera: unconfirmed camera placeholder refused (shot ppcam01_draft_angle): draft angle TBD")
+        // the base shot_spec tool still accepts the spec structurally: the guard lives in prompt_pack
+        let s = hwaro_tools.shot_spec.load_spec(hwaro_tools.shot_spec.read_text_opt("${root}/${cam_fx}") ?? "")
+        assert s.issues.len() == 0
+    }
+}
+
+test "camera guard trims and lowercases: whitespace-only, Todo and tBd are refused" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert camera_unconfirmed("".clone())
+        assert camera_unconfirmed("   ".clone())
+        assert camera_unconfirmed("\t \n".clone())
+        assert camera_unconfirmed("Todo".clone())
+        assert camera_unconfirmed("tBd".clone())
+        assert camera_unconfirmed("DrAfT shot".clone())
+        assert camera_unconfirmed("  TbD  ".clone())
+        assert camera_unconfirmed("Undecided angle".clone())
+        assert camera_unconfirmed("UNDECIDED".clone())
+        assert camera_unconfirmed("미확정 앵글".clone())
+        assert lower_ascii("ToDo TBD".clone()) == "todo tbd"
+        // normal cameras must not be false-positives (existing fixture values included)
+        assert !camera_unconfirmed("static medium close-up".clone())
+        assert !camera_unconfirmed("slow dolly-in from medium shot to medium close-up".clone())
+        assert !camera_unconfirmed("static faceFront close-up, fov 26, pos [0.0, 0.86, 1.13], look [0.0, 0.86, 0.0]".clone())
+        let vp = run_cli(root.clone(), DEFAULT_SPEC, "verify", "")
+        assert vp.exit_code == 0
+        let pilot = hwaro_tools.shot_spec.load_spec(hwaro_tools.shot_spec.read_text_opt("${root}/stage3/tools/blood/fixtures/shot_spec/pilot_12s_v1_shots.json") ?? "")
+        assert pilot.issues.len() == 0
+        let pi: u64 = 0
+        while pi < pilot.shots.len() {
+            assert !camera_unconfirmed(pilot.shots[pi].camera.clone())
+            pi += 1
+        }
+        let td = std.r#test.TempDir.with_prefix("hwaro-prompt-pack-cam")?
+        let cams = ["   ", "Todo", "tBd"]
+        let ci: u64 = 0
+        while ci < cams.len() {
+            let raw = "{\"schema\": \"hwaro.shot/1\", \"id\": \"cam_variant\", \"shots\": [{\"id\": \"s1\", \"duration_frames\": 48, \"action\": \"walk\", \"camera\": \"${cams[ci].clone()}\", \"start_pose\": \"M01\", \"end_pose\": \"M24\", \"difficulty\": \"easy\", \"approval\": \"approved\", \"lock_ref\": {\"style_spec\": \"rena_clay_v1\"}}]}"
+            let f = std.path.join(td.path(), "cam_${ci}.json")
+            let _w = std.sys.Fs.write(f.clone(), std.bytes.of_str(raw.clone())) ?? ()
+            let rv = run_cli(root.clone(), f.clone(), "verify", "")
+            assert rv.exit_code == 1
+            assert rv.stdout.contains("ISSUE shots[0].camera: unconfirmed camera placeholder refused (shot s1): ${cams[ci].clone()}")
+            assert rv.stdout.contains("PROMPT_PACK FAIL id=cam_variant issues=1")
+            let rc = run_cli(root.clone(), f.clone(), "convert", "")
+            assert rc.exit_code == 1
+            assert rc.stdout.contains("PROMPT_PACK_CONVERT FAIL id=cam_variant issues=1 reason=invalid spec: shots[0].camera: unconfirmed camera placeholder refused")
+            ci += 1
+        }
+        td.close_quiet()
+    }
+}
+
+
