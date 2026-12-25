@@ -1,7 +1,14 @@
+// modules (auto-discovered <file>.blood -> hwaro_tools.<namespace>; v0.0.22 Package has no modules field).
+// shot_spec -> hwaro_tools.shot_spec (hwaro.shot/1 shot spec verify/convert; entry hwaro_tools.shot_spec.main).
+// Its file name matches the *_spec.blood test-file convention, so it is registered here in the package
+// batch (include "*") to make it a build entry: blood run hwaro_tools.shot_spec.main.
 Package {
     name: "hwaro_tools"
     version: "0.1.0"
     entry: "hwaro_tools.spike.gpu_probe.main"
+    batches: [
+        Batch { name: "tools", marks: [], include: ["*"] }
+    ]
     ffi: .Some { value: Ffi {
         symbols: ["metal_probe_clear_8x8", "blood_zlib_compress2"]
         macos: Link {

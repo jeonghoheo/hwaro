@@ -1,0 +1,1240 @@
+namespace hwaro_tools.shot_spec
+
+// Hwaro shot-spec tool (Kling lesson: one shot, one action, one camera).
+// Loads a shot spec JSON (schema hwaro.shot/1) with std.json.Cursor, validates it and converts
+// approved shots into a deterministic scene input (fixed key order, schema hwaro.shot.inputs/1).
+// Pattern source: stage3/tools/blood/style.blood (same cursor helpers, Val/SJ enums, verify/convert
+// modes, exit codes 0 ok / 1 refused / 2 usage, approval-leaf concept).
+//
+//   cd stage3/tools/blood && blood run hwaro_tools.shot_spec.main -- <root> <spec> <mode> [out]
+//     root  repo root (hwaro/) holding stage3/ ; pass ../../.. from stage3/tools/blood
+//     spec  shot spec path relative to root (default stage3/tools/blood/fixtures/shot_spec/rena_clay_shots_v1.json) or absolute
+//     mode  verify (default) | convert
+//     out   convert only: output path relative to root (or absolute); omitted -> JSON on stdout
+//
+// Validation refuses: missing required fields, action/camera that are arrays or anything but one
+// non-empty string, duration_frames <= 0 or non-integer, missing/incomplete lock_ref, GLB lock md5
+// mismatch or unreadable file, rejected-round (color1) references, duplicate shot ids.
+// Conversion consumes approved shots only: any unapproved shot refuses the whole conversion.
+// Exit codes: 0 ok; 1 refused; 2 usage.
+
+pub const SCHEMA: str = "hwaro.shot/1"
+pub const OUT_SCHEMA: str = "hwaro.shot.inputs/1"
+pub const DEFAULT_ROOT: str = "../../.."
+pub const DEFAULT_SPEC: str = "stage3/tools/blood/fixtures/shot_spec/rena_clay_shots_v1.json"
+// Rejected pilot cut1 (color1) artifacts: docs/design/pilot-12s-v1-design-spec.md §8 "기준 아님".
+pub const REJECTED_TOKEN: str = "color1"
+pub const REJECTED_MD5_PNG: str = "81d3f2aa50d38221cb43da3edd73f5ab"
+pub const REJECTED_MD5_GLB: str = "a8789e9c4c693700a2cd78dfad83e60d"
+
+pub enum ShotError { Msg(str) }
+
+pub enum Val { Null, Bool(bool), U64(u64), F64(f64), Str(str), F64s(Vec<f64>) }
+
+pub struct Shot {
+    pub id: str,
+    pub duration_frames: u64,
+    pub action: str,
+    pub camera: str,
+    pub start_pose: str,
+    pub end_pose: str,
+    pub difficulty: str,
+    pub approval: str,
+    pub lock_style_spec: str,
+    pub lock_glb_path: str,
+    pub lock_glb_md5: str,
+}
+
+pub struct Spec {
+    pub id: str,
+    pub schema: str,
+    pub declared_shots: u64,
+    pub shots: Vec<Shot>,
+    pub issues: Vec<str>,
+}
+
+pub struct RunRes {
+    pub exit_code: u8,
+    pub stdout: str,
+}
+
+pub struct KV {
+    pub k: str,
+    pub v: SJ,
+}
+
+pub enum SJ {
+    Null,
+    Bool(bool),
+    Int(u64),
+    Num(f64),
+    Str(str),
+    Arr(Vec<SJ>),
+    Obj(Vec<KV>),
+}
+
+// ---------------------------------------------------------------- json cursor helpers
+
+priv fn jopt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let r: Option<std.json.Cursor> = c.get_field(key) ?? .None
+    r
+}
+
+priv fn jkind(c: std.json.Cursor) -> Option<std.json.Kind> {
+    let r: Option<std.json.Kind> = try { .Some(c.kind()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn j_str_opt(c: std.json.Cursor) -> Option<str> {
+    let r: Option<str> = try { .Some(c.as_str()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn j_u64_opt(c: std.json.Cursor) -> Option<u64> {
+    let r: Option<u64> = try { .Some(c.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn raw_str_opt(c: std.json.Cursor) -> Option<str> {
+    let raw_opt: Option<str> = try {
+        let b = c.raw()?
+        .Some(std.bytes.to_str(b)?)
+    } catch {
+        std.json.Bad { .. } | std.Malformed { .. } => .None,
+    }
+    raw_opt
+}
+
+priv fn opt_child_str(c: std.json.Cursor, key: str) -> str {
+    match jopt(c, key) {
+        .Some(vc) => j_str_opt(vc) ?? "",
+        .None => "",
+    }
+}
+
+priv fn is_array(c: std.json.Cursor) -> bool {
+    match jkind(c) {
+        .Some(std.json.Kind.Array) => true,
+        _ => false,
+    }
+}
+
+priv fn is_object(c: std.json.Cursor) -> bool {
+    match jkind(c) {
+        .Some(std.json.Kind.Object) => true,
+        _ => false,
+    }
+}
+
+// ---------------------------------------------------------------- validation helpers
+
+priv fn rejected_hit(s: str) -> bool {
+    if s.len() == 0 {
+        return false
+    }
+    if s.contains(REJECTED_TOKEN) {
+        return true
+    }
+    if s.contains(REJECTED_MD5_PNG) {
+        return true
+    }
+    if s.contains(REJECTED_MD5_GLB) {
+        return true
+    }
+    false
+}
+
+priv fn is_md5_hex(s: str) -> bool {
+    if s.len() != 32 {
+        return false
+    }
+    let i: u64 = 0
+    while i < 32 {
+        let b = s.byte(i)
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+        if !ok {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+/// Required single non-empty string field. Arrays (even one element) are refused explicitly.
+priv fn req_str_field(el: std.json.Cursor, key: str, base: str, mut issues: Vec<str>) -> str {
+    let path = "${base}.${key}"
+    let out = ""
+    match jopt(el, key) {
+        .None => issues.push("${path}: missing field"),
+        .Some(c) => {
+            if is_array(c) {
+                issues.push("${path}: must be exactly one string, not an array")
+            } else {
+                match jkind(c) {
+                    .Some(std.json.Kind.Str) => match j_str_opt(c) {
+                        .Some(v) => {
+                            if v.len() == 0 {
+                                issues.push("${path}: must be a non-empty string")
+                            } else {
+                                out = v
+                            }
+                        },
+                        .None => issues.push("${path}: must be a non-empty string"),
+                    },
+                    _ => issues.push("${path}: must be a non-empty string"),
+                }
+            }
+        },
+    }
+    out
+}
+
+/// Required positive integer field. Fractional/exponent raw numbers, 0, negative, strings and
+/// arrays are refused.
+priv fn req_duration(el: std.json.Cursor, base: str, mut issues: Vec<str>) -> u64 {
+    let path = "${base}.duration_frames"
+    let out: u64 = 0
+    match jopt(el, "duration_frames") {
+        .None => issues.push("${path}: missing field"),
+        .Some(c) => match jkind(c) {
+            .Some(std.json.Kind.Number) => {
+                let raw = raw_str_opt(c) ?? "?"
+                if raw.contains(".") || raw.contains("e") || raw.contains("E") {
+                    issues.push("${path}: must be a positive integer (got ${raw})")
+                } else {
+                    match j_u64_opt(c) {
+                        .Some(n) => {
+                            if n == 0 {
+                                issues.push("${path}: must be a positive integer (got 0)")
+                            } else {
+                                out = n
+                            }
+                        },
+                        .None => issues.push("${path}: must be a positive integer (got ${raw})"),
+                    }
+                }
+            },
+            _ => issues.push("${path}: must be a positive integer"),
+        },
+    }
+    out
+}
+
+/// Required enum string field (a|b).
+priv fn req_enum(el: std.json.Cursor, key: str, a: str, b: str, base: str, mut issues: Vec<str>) -> str {
+    let path = "${base}.${key}"
+    let out = ""
+    match jopt(el, key) {
+        .None => issues.push("${path}: missing field"),
+        .Some(c) => match j_str_opt(c) {
+            .Some(v) => {
+                if v == a || v == b {
+                    out = v
+                } else {
+                    issues.push("${path}: must be ${a}|${b} (got ${v})")
+                }
+            },
+            .None => issues.push("${path}: must be ${a}|${b}"),
+        },
+    }
+    out
+}
+
+/// Optional string inside lock_ref (absent or null -> empty).
+priv fn opt_lock_str(lr: std.json.Cursor, key: str, base: str, mut issues: Vec<str>) -> str {
+    let path = "${base}.lock_ref.${key}"
+    let out = ""
+    match jopt(lr, key) {
+        .None => (),
+        .Some(c) => match jkind(c) {
+            .Some(std.json.Kind.Null) => (),
+            .Some(std.json.Kind.Str) => match j_str_opt(c) {
+                .Some(v) => out = v,
+                .None => issues.push("${path}: must be a string"),
+            },
+            _ => issues.push("${path}: must be a string"),
+        },
+    }
+    out
+}
+
+/// lock_ref: object with style_spec (non-empty) and/or glb_path+glb_md5 (32 lowercase hex).
+priv fn parse_lock_ref(el: std.json.Cursor, base: str, mut issues: Vec<str>) -> (str, str, str) {
+    let sp = ""
+    let gp = ""
+    let gm = ""
+    match jopt(el, "lock_ref") {
+        .None => issues.push("${base}.lock_ref: missing field"),
+        .Some(lr) => {
+            if !is_object(lr) {
+                issues.push("${base}.lock_ref: must be an object")
+            } else {
+                sp = opt_lock_str(lr, "style_spec", base.clone(), mut issues)
+                gp = opt_lock_str(lr, "glb_path", base.clone(), mut issues)
+                gm = opt_lock_str(lr, "glb_md5", base.clone(), mut issues)
+                if gp.len() > 0 && gm.len() == 0 {
+                    issues.push("${base}.lock_ref.glb_md5 required with glb_path")
+                }
+                if gm.len() > 0 && gp.len() == 0 {
+                    issues.push("${base}.lock_ref.glb_path required with glb_md5")
+                }
+                if gm.len() > 0 && !is_md5_hex(gm.clone()) {
+                    issues.push("${base}.lock_ref.glb_md5 must be 32 lowercase hex chars: ${gm}")
+                }
+                if sp.len() == 0 && gp.len() == 0 && gm.len() == 0 {
+                    issues.push("${base}.lock_ref: requires style_spec or glb_path+glb_md5")
+                }
+                if rejected_hit(sp.clone()) {
+                    issues.push("rejected round reference in ${base}.lock_ref.style_spec: ${sp}")
+                }
+                if rejected_hit(gp.clone()) {
+                    issues.push("rejected round reference in ${base}.lock_ref.glb_path: ${gp}")
+                }
+                if rejected_hit(gm.clone()) {
+                    issues.push("rejected round reference in ${base}.lock_ref.glb_md5: ${gm}")
+                }
+            }
+        },
+    }
+    (sp, gp, gm)
+}
+
+priv fn parse_shot(el: std.json.Cursor, idx: u64, mut seen: Vec<str>, mut issues: Vec<str>) -> Option<Shot> {
+    let before = issues.len()
+    let base = "shots[${idx}]"
+    if !is_object(el) {
+        issues.push("${base}: must be a JSON object")
+        return .None
+    }
+    let sid = req_str_field(el, "id", base.clone(), mut issues)
+    let dur = req_duration(el, base.clone(), mut issues)
+    let action = req_str_field(el, "action", base.clone(), mut issues)
+    let cam = req_str_field(el, "camera", base.clone(), mut issues)
+    let spose = req_str_field(el, "start_pose", base.clone(), mut issues)
+    let epose = req_str_field(el, "end_pose", base.clone(), mut issues)
+    let diff = req_enum(el, "difficulty", "easy", "hard", base.clone(), mut issues)
+    let appr = req_enum(el, "approval", "approved", "unapproved", base.clone(), mut issues)
+    let lk = parse_lock_ref(el, base.clone(), mut issues)
+    let lsp = lk.0
+    let lgp = lk.1
+    let lgm = lk.2
+
+    if sid.len() > 0 {
+        let dup = false
+        let si: u64 = 0
+        while si < seen.len() {
+            if seen[si] == sid {
+                dup = true
+            }
+            si += 1
+        }
+        if dup {
+            issues.push("${base}: duplicate shot id: ${sid}")
+        } else {
+            seen.push(sid.clone())
+        }
+        if rejected_hit(sid.clone()) {
+            issues.push("rejected round reference in ${base}.id: ${sid}")
+        }
+    }
+    if rejected_hit(action.clone()) {
+        issues.push("rejected round reference in ${base}.action: ${action}")
+    }
+    if rejected_hit(cam.clone()) {
+        issues.push("rejected round reference in ${base}.camera: ${cam}")
+    }
+    if rejected_hit(spose.clone()) {
+        issues.push("rejected round reference in ${base}.start_pose: ${spose}")
+    }
+    if rejected_hit(epose.clone()) {
+        issues.push("rejected round reference in ${base}.end_pose: ${epose}")
+    }
+
+    if issues.len() != before {
+        return .None
+    }
+    .Some(Shot {
+        id: sid,
+        duration_frames: dur,
+        action: action,
+        camera: cam,
+        start_pose: spose,
+        end_pose: epose,
+        difficulty: diff,
+        approval: appr,
+        lock_style_spec: lsp,
+        lock_glb_path: lgp,
+        lock_glb_md5: lgm,
+    })
+}
+
+pub fn load_spec(text: str) -> Spec {
+    let shots = Vec.new<Shot>()
+    let issues = Vec.new<str>()
+    let seen = Vec.new<str>()
+    let spec_id = ""
+    let spec_schema = ""
+    let declared: u64 = 0
+
+    let bytes = std.bytes.of_str(text.clone())
+    let root = std.json.Cursor.new(bytes.view_of())
+    if !is_object(root) {
+        issues.push("spec root must be a JSON object")
+        return Spec {
+            id: "".clone(),
+            schema: "".clone(),
+            declared_shots: 0,
+            shots: shots.clone(),
+            issues: issues.clone(),
+        }
+    }
+    spec_schema = opt_child_str(root, "schema")
+    if spec_schema.len() == 0 {
+        issues.push("missing field: schema")
+    } else if spec_schema != SCHEMA {
+        issues.push("schema must be ${SCHEMA} (got ${spec_schema})")
+    }
+    spec_id = opt_child_str(root, "id")
+    if spec_id.len() == 0 {
+        issues.push("missing field: id")
+    }
+    if rejected_hit(spec_id.clone()) {
+        issues.push("rejected round reference in spec.id: ${spec_id}")
+    }
+
+    match jopt(root, "shots") {
+        .None => issues.push("missing field: shots"),
+        .Some(sc) => {
+            if !is_array(sc) {
+                issues.push("shots must be an array")
+            } else {
+                let it = sc.clone()
+                let go = true
+                let idx: u64 = 0
+                while go {
+                    let nx: Option<std.json.Cursor> = try { it.next_elem()? } catch { std.json.Bad { .. } => .None }
+                    match nx {
+                        .Some(el) => {
+                            declared += 1
+                            match parse_shot(el, idx, mut seen, mut issues) {
+                                .Some(s) => shots.push(s),
+                                .None => (),
+                            }
+                            idx += 1
+                        },
+                        .None => go = false,
+                    }
+                }
+                if declared == 0 {
+                    issues.push("shots must be a non-empty array")
+                }
+            }
+        },
+    }
+    Spec {
+        id: spec_id.clone(),
+        schema: spec_schema.clone(),
+        declared_shots: declared,
+        shots: shots.clone(),
+        issues: issues.clone(),
+    }
+}
+
+pub fn count_approved(spec: Spec) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < spec.shots.len() {
+        if spec.shots[i].approval == "approved" {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
+
+pub fn count_unapproved(spec: Spec) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < spec.shots.len() {
+        if spec.shots[i].approval == "unapproved" {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
+
+pub fn count_glb_locks(spec: Spec) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < spec.shots.len() {
+        if spec.shots[i].lock_glb_path.len() > 0 && spec.shots[i].lock_glb_md5.len() > 0 {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
+
+// ---------------------------------------------------------------- conversion
+
+priv fn s_str(s: str) -> SJ { SJ.Str(s.clone()) }
+
+priv fn s_int(v: u64) -> SJ { SJ.Int(v) }
+
+priv fn s_opt_str(s: str) -> SJ {
+    if s.len() == 0 {
+        SJ.Null
+    } else {
+        SJ.Str(s.clone())
+    }
+}
+
+priv fn kv(k: str, v: SJ) -> KV {
+    KV { k: k.clone(), v: v.clone() }
+}
+
+/// Converts the spec into deterministic scene input (fixed key order).
+/// Refuses invalid specs and any unapproved shot consumed as conversion input.
+pub fn convert(spec: Spec) -> str fails { ShotError } {
+    if spec.issues.len() > 0 {
+        fail .Msg("invalid spec: ${spec.issues[0]}")
+    }
+    if spec.shots.len() == 0 {
+        fail .Msg("no shots to convert")
+    }
+    let i: u64 = 0
+    while i < spec.shots.len() {
+        if spec.shots[i].approval != "approved" {
+            fail .Msg("refusing unapproved shot as confirmed input: ${spec.shots[i].id}")
+        }
+        i += 1
+    }
+
+    let arr = Vec.new<SJ>()
+    let k: u64 = 0
+    while k < spec.shots.len() {
+        let sh = spec.shots[k].clone()
+        let lock = Vec.new<KV>()
+        lock.push(kv("style_spec", s_opt_str(sh.lock_style_spec.clone())))
+        lock.push(kv("glb_path", s_opt_str(sh.lock_glb_path.clone())))
+        lock.push(kv("glb_md5", s_opt_str(sh.lock_glb_md5.clone())))
+        let o = Vec.new<KV>()
+        o.push(kv("id", s_str(sh.id.clone())))
+        o.push(kv("duration_frames", s_int(sh.duration_frames)))
+        o.push(kv("action", s_str(sh.action.clone())))
+        o.push(kv("camera", s_str(sh.camera.clone())))
+        o.push(kv("start_pose", s_str(sh.start_pose.clone())))
+        o.push(kv("end_pose", s_str(sh.end_pose.clone())))
+        o.push(kv("difficulty", s_str(sh.difficulty.clone())))
+        o.push(kv("lock_ref", SJ.Obj(lock)))
+        arr.push(SJ.Obj(o))
+        k += 1
+    }
+
+    let root = Vec.new<KV>()
+    root.push(kv("schema", s_str(OUT_SCHEMA)))
+    root.push(kv("spec_id", s_str(spec.id.clone())))
+    root.push(kv("shot_count", s_int(spec.shots.len())))
+    root.push(kv("shots", SJ.Arr(arr)))
+
+    let out = ""
+    sj_write_pretty(mut out, SJ.Obj(root), 0)
+    out.push("\n")
+    out
+}
+
+// ---------------------------------------------------------------- json output writer
+
+pub fn squote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+/// Fixed 6-decimal f64 printed like a compact JSON number (trailing zeros and dot trimmed, -0 -> 0).
+pub fn push_num(mut out: str, v: f64) {
+    let t = ""
+    std.text.push_f64(mut t, v, 6)
+    let n = t.len()
+    while n > 1 && t.byte(n - 1) == '0' {
+        n -= 1
+    }
+    if n > 1 && t.byte(n - 1) == '.' {
+        n -= 1
+    }
+    if n == 2 && t.byte(0) == '-' && t.byte(1) == '0' {
+        std.text.push_byte(mut out, '0')
+    } else {
+        let i: u64 = 0
+        while i < n {
+            std.text.push_byte(mut out, t.byte(i))
+            i += 1
+        }
+    }
+}
+
+priv fn push_spaces(mut out: str, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        std.text.push(mut out, " ")
+        i += 1
+    }
+}
+
+pub fn sj_write_pretty(mut out: str, j: SJ, ind: u64) {
+    match j {
+        SJ.Null => std.text.push(mut out, "null"),
+        SJ.Bool(v) => std.text.push(mut out, if v { "true" } else { "false" }),
+        SJ.Int(v) => std.text.push_u64(mut out, v),
+        SJ.Num(v) => push_num(mut out, v),
+        SJ.Str(v) => std.text.push(mut out, squote(v)),
+        SJ.Arr(xs) => {
+            if xs.len() == 0 {
+                std.text.push(mut out, "[]")
+            } else {
+                std.text.push(mut out, "[\n")
+                let i: u64 = 0
+                while i < xs.len() {
+                    push_spaces(mut out, ind + 2)
+                    sj_write_pretty(mut out, xs[i], ind + 2)
+                    if i + 1 < xs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "]")
+            }
+        },
+        SJ.Obj(kvs) => {
+            if kvs.len() == 0 {
+                std.text.push(mut out, "{}")
+            } else {
+                std.text.push(mut out, "{\n")
+                let i: u64 = 0
+                while i < kvs.len() {
+                    push_spaces(mut out, ind + 2)
+                    std.text.push(mut out, squote(kvs[i].k))
+                    std.text.push(mut out, ": ")
+                    sj_write_pretty(mut out, kvs[i].v, ind + 2)
+                    if i + 1 < kvs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "}")
+            }
+        },
+    }
+}
+
+// ---------------------------------------------------------------- cli
+
+pub fn read_file_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let r: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    r
+}
+
+pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let r: Option<str> = try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    r
+}
+
+pub fn resolve_under(root: str, path: str) -> str {
+    if path.len() > 0 && path.byte(0) == '/' {
+        return path.clone()
+    }
+    if root.len() == 0 {
+        return path.clone()
+    }
+    "${root}/${path}"
+}
+
+/// Verifies declared GLB lock md5 values against the actual files under root.
+/// Returns the checked spec (issues appended on unreadable/mismatch) and the ok count.
+pub fn verify_glb_locks(spec: Spec, root: str) -> (Spec, u64) needs { std.sys.Fs } {
+    let issues = Vec.new<str>()
+    let j: u64 = 0
+    while j < spec.issues.len() {
+        issues.push(spec.issues[j].clone())
+        j += 1
+    }
+    let ok: u64 = 0
+    let i: u64 = 0
+    while i < spec.shots.len() {
+        let sh = spec.shots[i].clone()
+        if sh.lock_glb_path.len() > 0 && sh.lock_glb_md5.len() > 0 {
+            let full = resolve_under(root.clone(), sh.lock_glb_path.clone())
+            match read_file_opt(full.clone()) {
+                .Some(bytes) => {
+                    let actual = hwaro_tools.md5.hex(bytes.view_of())
+                    if actual == sh.lock_glb_md5 {
+                        ok += 1
+                    } else {
+                        issues.push("shots[${i}].lock_ref glb md5 mismatch: declared=${sh.lock_glb_md5} actual=${actual}")
+                    }
+                },
+                .None => issues.push("shots[${i}].lock_ref glb unreadable: ${sh.lock_glb_path}"),
+            }
+        }
+        i += 1
+    }
+    let checked = Spec {
+        id: spec.id.clone(),
+        schema: spec.schema.clone(),
+        declared_shots: spec.declared_shots,
+        shots: spec.shots.clone(),
+        issues: issues.clone(),
+    }
+    (checked, ok)
+}
+
+pub fn verify_res(spec: Spec, glb_ok: u64) -> RunRes {
+    let out = ""
+    std.text.push(mut out, "SHOT_SPEC id=${spec.id} schema=${spec.schema} shots=${spec.shots.len()} declared=${spec.declared_shots} approved=${count_approved(spec)} unapproved=${count_unapproved(spec)} glb_locks=${count_glb_locks(spec)} glb_md5_ok=${glb_ok} issues=${spec.issues.len()}\n")
+    if spec.issues.len() == 0 {
+        std.text.push(mut out, "SHOT_SPEC OK id=${spec.id} issues=0\n")
+        return RunRes { exit_code: 0, stdout: out }
+    }
+    let i: u64 = 0
+    while i < spec.issues.len() {
+        std.text.push(mut out, "ISSUE ${spec.issues[i]}\n")
+        i += 1
+    }
+    std.text.push(mut out, "SHOT_SPEC FAIL id=${spec.id} issues=${spec.issues.len()}\n")
+    RunRes { exit_code: 1, stdout: out }
+}
+
+pub fn run_cli(root: str, spec_path: str, mode: str, out_path: str) -> RunRes needs { std.sys.Fs } {
+    let spec_full = resolve_under(root.clone(), spec_path.clone())
+    let text = match read_text_opt(spec_full.clone()) {
+        .Some(t) => t,
+        .None => return RunRes { exit_code: 1, stdout: "SHOT_SPEC FAIL cannot read spec ${spec_full}\n" },
+    }
+    let loaded = load_spec(text.clone())
+    let checked = verify_glb_locks(loaded, root.clone())
+    let spec = checked.0
+    let glb_ok = checked.1
+
+    if mode == "verify" {
+        return verify_res(spec, glb_ok)
+    }
+    if mode == "convert" {
+        let conv_text = ""
+        let conv_err = ""
+        let ok = try {
+            conv_text = convert(spec)?
+            true
+        } catch {
+            ShotError.Msg(m) => {
+                conv_err = m
+                false
+            },
+        }
+        if !ok {
+            let msg = "SHOT_CONVERT FAIL id=${spec.id} issues=${spec.issues.len()} reason=${conv_err}\n"
+            return RunRes { exit_code: 1, stdout: msg }
+        }
+        if out_path.len() > 0 {
+            let full = resolve_under(root.clone(), out_path.clone())
+            let wrote = try { std.sys.Fs.write(full.clone(), std.bytes.of_str(conv_text.clone()))?; true } catch { std.sys.IoError { .. } => false }
+            if wrote {
+                let msg = "SHOT_CONVERT OK id=${spec.id} bytes=${conv_text.len()} out=${full} md5=${hwaro_tools.md5.hex_str(conv_text.clone())}\n"
+                return RunRes { exit_code: 0, stdout: msg }
+            }
+            let msg = "SHOT_CONVERT FAIL id=${spec.id} cannot write ${full}\n"
+            return RunRes { exit_code: 1, stdout: msg }
+        }
+        return RunRes { exit_code: 0, stdout: conv_text }
+    }
+    let msg = "usage: blood run hwaro_tools.shot_spec.main -- <root> <spec> <verify|convert> [out]\nSHOT_USAGE FAIL unknown mode ${mode}\n"
+    RunRes { exit_code: 2, stdout: msg }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? DEFAULT_ROOT
+    let spec = argv.get_cloned(1) ?? DEFAULT_SPEC
+    let mode = argv.get_cloned(2) ?? "verify"
+    let out = argv.get_cloned(3) ?? ""
+    let r = run_cli(root.clone(), spec.clone(), mode.clone(), out.clone())
+    std.sys.Stdio.write_out(r.stdout.clone()) ?? ()
+    r.exit_code
+}
+
+// ---------------------------------------------------------------- test helpers
+
+pub fn find_repo_root() -> str needs { std.sys.Fs } {
+    let cands = [".", "..", "../..", "../../..", "../../../.."]
+    let i: u64 = 0
+    while i < cands.len() {
+        let base = cands[i].clone()
+        let probe = if base == "." {
+            "stage3/styles/rena_clay_v1.json".clone()
+        } else {
+            "${base}/stage3/styles/rena_clay_v1.json"
+        }
+        let ok = std.sys.Fs.exists(probe) ?? false
+        if ok {
+            return base.clone()
+        }
+        i += 1
+    }
+    ""
+}
+
+pub fn contains_issue(spec: Spec, needle: str) -> bool {
+    let i: u64 = 0
+    while i < spec.issues.len() {
+        if spec.issues[i].contains(needle.clone()) {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn convert_err(spec: Spec) -> str {
+    let err = ""
+    let ok = try {
+        let t = convert(spec)?
+        let _n = t.len()
+        true
+    } catch {
+        ShotError.Msg(m) => {
+            err = m
+            false
+        },
+    }
+    if ok {
+        ""
+    } else {
+        err
+    }
+}
+
+pub fn convert_ok(spec: Spec) -> str {
+    let out = ""
+    let ok = try {
+        out = convert(spec)?
+        true
+    } catch {
+        ShotError.Msg(m) => {
+            let _e = m
+            false
+        },
+    }
+    if ok {
+        out
+    } else {
+        ""
+    }
+}
+
+pub fn order_before(s: str, a: str, b: str) -> bool {
+    let ia = s.find(a.clone()) ?? 999999999
+    let ib = s.find(b.clone()) ?? 999999999
+    ia < ib && ia != 999999999
+}
+
+/// Builds one shot object JSON; action/camera/dur/lock are raw JSON fragments so tests can
+/// inject arrays, floats, zero and malformed values.
+pub fn mk_shot(id: str, dur: str, action: str, camera: str, diff: str, appr: str, lock: str) -> str {
+    "{\"id\": \"${id}\", \"duration_frames\": ${dur}, \"action\": ${action}, \"camera\": ${camera}, \"start_pose\": \"pose_a\", \"end_pose\": \"pose_b\", \"difficulty\": \"${diff}\", \"approval\": \"${appr}\", \"lock_ref\": ${lock}}"
+}
+
+pub fn mk_spec(shots_json: str) -> str {
+    "{\"schema\": \"hwaro.shot/1\", \"id\": \"mini\", \"shots\": [${shots_json}]}"
+}
+
+pub fn blood_program(home: str, home_bin_exists: bool) -> str {
+    if home.len() > 0 && home_bin_exists {
+        return "${home}/.blood/bin/blood"
+    }
+    "blood"
+}
+
+pub fn resolve_blood_program() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let p = "${home}/.blood/bin/blood"
+    let exists = std.sys.Fs.exists(p) ?? false
+    blood_program(home, exists)
+}
+
+pub fn spawn_blood(prog: str, args: [str]) -> (i64, str) needs { std.sys.Process } {
+    let argv = Vec.new<str>()
+    for a in args {
+        argv.push(a.clone())
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: prog.clone(),
+            args: argv,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 180_000_000_000,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .Some(o) => {
+            let code = match o.status {
+                std.sys.Exit.Code { code } => code.to_i64(),
+                std.sys.Exit.Signal { number } => 0 - number.to_i64(),
+                std.sys.Exit.Unknown => -1,
+            }
+            let text = ""
+            text.push(o.stdout.clone())
+            text.push(o.stderr.clone())
+            (code, text)
+        },
+        .None => (-1, "spawn failed".clone()),
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "push_num prints compact json numbers" {
+    let s = ""
+    push_num(mut s, 0.05)
+    s.push(",")
+    push_num(mut s, 16.0)
+    s.push(",")
+    push_num(mut s, 1.0)
+    s.push(",")
+    push_num(mut s, -0.0)
+    s.push(",")
+    push_num(mut s, -0.45)
+    s.push(",")
+    push_num(mut s, 0.074)
+    assert s == "0.05,16,1,0,-0.45,0.074"
+}
+
+test "fixture shot spec validates: verify ok with glb locks verified" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let r = run_cli(root.clone(), DEFAULT_SPEC, "verify", "")
+        assert r.exit_code == 0
+        assert r.stdout.contains("SHOT_SPEC id=rena_clay_shots_v1 schema=hwaro.shot/1 shots=3 declared=3 approved=3 unapproved=0 glb_locks=2 glb_md5_ok=2 issues=0")
+        assert r.stdout.contains("SHOT_SPEC OK id=rena_clay_shots_v1 issues=0")
+    }
+}
+
+test "missing required fields and invalid duration or enums are refused" {
+    let s0 = load_spec("not json")
+    assert contains_issue(s0, "spec root must be a JSON object")
+    let minimal = "{\"schema\": \"hwaro.shot/1\", \"id\": \"x\"}"
+    let s = load_spec(minimal)
+    assert contains_issue(s, "missing field: shots")
+    assert convert_err(s).contains("invalid spec: missing field: shots")
+    let wrong_schema = std.text.replace(minimal.clone(), "hwaro.shot/1", "hwaro.shot/2")
+    assert wrong_schema != minimal
+    let sw = load_spec(wrong_schema)
+    assert contains_issue(sw, "schema must be hwaro.shot/1 (got hwaro.shot/2)")
+    let se = load_spec("{\"schema\": \"hwaro.shot/1\", \"id\": \"x\", \"shots\": []}")
+    assert contains_issue(se, "shots must be a non-empty array")
+    let sn = load_spec("{\"schema\": \"hwaro.shot/1\", \"id\": \"x\", \"shots\": {}}")
+    assert contains_issue(sn, "shots must be an array")
+    let bare = load_spec("{\"schema\": \"hwaro.shot/1\", \"id\": \"x\", \"shots\": [{\"id\": \"s1\"}]}")
+    assert contains_issue(bare, "shots[0].duration_frames: missing field")
+    assert contains_issue(bare, "shots[0].action: missing field")
+    assert contains_issue(bare, "shots[0].camera: missing field")
+    assert contains_issue(bare, "shots[0].start_pose: missing field")
+    assert contains_issue(bare, "shots[0].end_pose: missing field")
+    assert contains_issue(bare, "shots[0].difficulty: missing field")
+    assert contains_issue(bare, "shots[0].approval: missing field")
+    assert contains_issue(bare, "shots[0].lock_ref: missing field")
+    assert convert_err(bare).len() > 0
+    let lock = "{\"style_spec\": \"rena_clay_v1\"}"
+    let d0 = load_spec(mk_spec(mk_shot("s1", "0", "\"walk\"", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(d0, "shots[0].duration_frames: must be a positive integer (got 0)")
+    let dn = load_spec(mk_spec(mk_shot("s1", "-5", "\"walk\"", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(dn, "shots[0].duration_frames: must be a positive integer (got -5)")
+    let df = load_spec(mk_spec(mk_shot("s1", "12.5", "\"walk\"", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(df, "shots[0].duration_frames: must be a positive integer (got 12.5)")
+    let ds = load_spec(mk_spec(mk_shot("s1", "\"48\"", "\"walk\"", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(ds, "shots[0].duration_frames: must be a positive integer")
+    let da = load_spec(mk_spec(mk_shot("s1", "[48]", "\"walk\"", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(da, "shots[0].duration_frames: must be a positive integer")
+    let bd = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "medium", "approved", lock)))
+    assert contains_issue(bd, "shots[0].difficulty: must be easy|hard (got medium)")
+    let ba = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "maybe", lock)))
+    assert contains_issue(ba, "shots[0].approval: must be approved|unapproved (got maybe)")
+    let good = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", lock)))
+    assert good.issues.len() == 0
+    assert good.shots.len() == 1
+    assert good.shots[0].duration_frames == 48
+    assert convert_err(good).len() == 0
+}
+
+test "action or camera arrays (plural entries) are refused" {
+    let lock = "{\"style_spec\": \"rena_clay_v1\"}"
+    let a2 = load_spec(mk_spec(mk_shot("s1", "48", "[\"walk\", \"turn\"]", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(a2, "shots[0].action: must be exactly one string, not an array")
+    assert convert_err(a2).contains("invalid spec: shots[0].action: must be exactly one string, not an array")
+    let a1 = load_spec(mk_spec(mk_shot("s1", "48", "[\"walk\"]", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(a1, "shots[0].action: must be exactly one string, not an array")
+    let c2 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "[\"dolly\", \"pan\"]", "easy", "approved", lock)))
+    assert contains_issue(c2, "shots[0].camera: must be exactly one string, not an array")
+    assert convert_err(c2).contains("invalid spec: shots[0].camera: must be exactly one string, not an array")
+    let c1 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "[\"dolly\"]", "easy", "approved", lock)))
+    assert contains_issue(c1, "shots[0].camera: must be exactly one string, not an array")
+    let a0 = load_spec(mk_spec(mk_shot("s1", "48", "\"\"", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(a0, "shots[0].action: must be a non-empty string")
+    let aobj = load_spec(mk_spec(mk_shot("s1", "48", "{\"name\": \"walk\"}", "\"static\"", "easy", "approved", lock)))
+    assert contains_issue(aobj, "shots[0].action: must be a non-empty string")
+}
+
+test "unapproved shot passes verify but is refused as conversion input" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let lock = "{\"style_spec\": \"rena_clay_v1\"}"
+        let one = mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", lock)
+        let two = mk_shot("s2", "72", "\"turn\"", "\"pan\"", "hard", "unapproved", lock)
+        let both = mk_spec("${one}, ${two}")
+        let s = load_spec(both.clone())
+        assert s.issues.len() == 0
+        assert s.shots.len() == 2
+        assert count_approved(s) == 1
+        assert count_unapproved(s) == 1
+        assert convert_err(s).contains("refusing unapproved shot as confirmed input: s2")
+        let td = std.r#test.TempDir.with_prefix("hwaro-shot-unappr")?
+        let f = std.path.join(td.path(), "unapproved.json")
+        let _w = std.sys.Fs.write(f.clone(), std.bytes.of_str(both.clone())) ?? ()
+        let rv = run_cli(root.clone(), f.clone(), "verify", "")
+        assert rv.exit_code == 0
+        assert rv.stdout.contains("shots=2 declared=2 approved=1 unapproved=1")
+        assert rv.stdout.contains("SHOT_SPEC OK id=mini issues=0")
+        let rc = run_cli(root.clone(), f.clone(), "convert", "")
+        assert rc.exit_code == 1
+        assert rc.stdout.contains("SHOT_CONVERT FAIL id=mini issues=0 reason=refusing unapproved shot as confirmed input: s2")
+        td.close_quiet()
+    }
+}
+
+test "lock_ref missing, incomplete or bad md5 is refused" {
+    let s0 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{}")))
+    assert contains_issue(s0, "shots[0].lock_ref: requires style_spec or glb_path+glb_md5")
+    let s1 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"stage3/assets/BoxTextured.glb\"}")))
+    assert contains_issue(s1, "shots[0].lock_ref.glb_md5 required with glb_path")
+    let s2 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_md5\": \"81b635f879b8095e5eba7d255cabb3ab\"}")))
+    assert contains_issue(s2, "shots[0].lock_ref.glb_path required with glb_md5")
+    let s3 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"a.glb\", \"glb_md5\": \"XYZ\"}")))
+    assert contains_issue(s3, "shots[0].lock_ref.glb_md5 must be 32 lowercase hex chars: XYZ")
+    let s4 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "\"rena_clay_v1\"")))
+    assert contains_issue(s4, "shots[0].lock_ref: must be an object")
+    let ok1 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"style_spec\": \"rena_clay_v1\"}")))
+    assert ok1.issues.len() == 0
+    let ok2 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"stage3/assets/BoxTextured.glb\", \"glb_md5\": \"81b635f879b8095e5eba7d255cabb3ab\"}")))
+    assert ok2.issues.len() == 0
+    assert convert_err(s0).contains("invalid spec:")
+}
+
+test "glb lock md5 is checked against the actual file on verify" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let td = std.r#test.TempDir.with_prefix("hwaro-shot-glb")?
+        let bad = mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"stage3/assets/BoxTextured.glb\", \"glb_md5\": \"00000000000000000000000000000000\"}"))
+        let fa = std.path.join(td.path(), "mismatch.json")
+        let _w1 = std.sys.Fs.write(fa.clone(), std.bytes.of_str(bad.clone())) ?? ()
+        let ra = run_cli(root.clone(), fa.clone(), "verify", "")
+        assert ra.exit_code == 1
+        assert ra.stdout.contains("shots[0].lock_ref glb md5 mismatch: declared=00000000000000000000000000000000 actual=81b635f879b8095e5eba7d255cabb3ab")
+        let rc = run_cli(root.clone(), fa.clone(), "convert", "")
+        assert rc.exit_code == 1
+        assert rc.stdout.contains("SHOT_CONVERT FAIL id=mini issues=1 reason=invalid spec: shots[0].lock_ref glb md5 mismatch")
+        let missing = mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"stage3/assets/nope_missing.glb\", \"glb_md5\": \"81b635f879b8095e5eba7d255cabb3ab\"}"))
+        let fb = std.path.join(td.path(), "missing.json")
+        let _w2 = std.sys.Fs.write(fb.clone(), std.bytes.of_str(missing.clone())) ?? ()
+        let rb = run_cli(root.clone(), fb.clone(), "verify", "")
+        assert rb.exit_code == 1
+        assert rb.stdout.contains("shots[0].lock_ref glb unreadable: stage3/assets/nope_missing.glb")
+        let good = mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"stage3/assets/BoxTextured.glb\", \"glb_md5\": \"81b635f879b8095e5eba7d255cabb3ab\"}"))
+        let fc = std.path.join(td.path(), "good.json")
+        let _w3 = std.sys.Fs.write(fc.clone(), std.bytes.of_str(good.clone())) ?? ()
+        let rg = run_cli(root.clone(), fc.clone(), "verify", "")
+        assert rg.exit_code == 0
+        assert rg.stdout.contains("glb_locks=1 glb_md5_ok=1")
+        assert rg.stdout.contains("SHOT_SPEC OK id=mini issues=0")
+        td.close_quiet()
+    }
+}
+
+test "rejected round (color1) reference is refused" {
+    let good_lock = "{\"style_spec\": \"rena_clay_v1\"}"
+    let s1 = load_spec(mk_spec(mk_shot("s_color1", "48", "\"walk\"", "\"static\"", "easy", "approved", good_lock)))
+    assert contains_issue(s1, "rejected round reference in shots[0].id: s_color1")
+    assert convert_err(s1).contains("invalid spec:")
+    let s2 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk toward color1 frame\"", "\"static\"", "easy", "approved", good_lock)))
+    assert contains_issue(s2, "rejected round reference in shots[0].action: walk toward color1 frame")
+    let s3 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"color1 cam\"", "easy", "approved", good_lock)))
+    assert contains_issue(s3, "rejected round reference in shots[0].camera: color1 cam")
+    let s4 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"style_spec\": \"rena_color1\"}")))
+    assert contains_issue(s4, "rejected round reference in shots[0].lock_ref.style_spec: rena_color1")
+    let s5 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"stage3/artifacts/clay_p3/rena_color1/a.glb\", \"glb_md5\": \"81b635f879b8095e5eba7d255cabb3ab\"}")))
+    assert contains_issue(s5, "rejected round reference in shots[0].lock_ref.glb_path:")
+    let s6 = load_spec(mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", "{\"glb_path\": \"a.glb\", \"glb_md5\": \"a8789e9c4c693700a2cd78dfad83e60d\"}")))
+    assert contains_issue(s6, "rejected round reference in shots[0].lock_ref.glb_md5: a8789e9c4c693700a2cd78dfad83e60d")
+    let base = mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", good_lock))
+    let sid = std.text.replace(base.clone(), "\"id\": \"mini\"", "\"id\": \"mini_color1\"")
+    assert sid != base
+    let s7 = load_spec(sid)
+    assert contains_issue(s7, "rejected round reference in spec.id: mini_color1")
+    let spose = std.text.replace(base.clone(), "\"start_pose\": \"pose_a\"", "\"start_pose\": \"pose_color1\"")
+    assert spose != base
+    let s8 = load_spec(spose)
+    assert contains_issue(s8, "rejected round reference in shots[0].start_pose: pose_color1")
+}
+
+test "duplicate shot id is refused" {
+    let lock = "{\"style_spec\": \"rena_clay_v1\"}"
+    let one = mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "approved", lock)
+    let two = mk_shot("s1", "72", "\"turn\"", "\"pan\"", "hard", "approved", lock)
+    let s = load_spec(mk_spec("${one}, ${two}"))
+    assert contains_issue(s, "shots[1]: duplicate shot id: s1")
+    assert s.shots.len() == 1
+    assert convert_err(s).contains("invalid spec: shots[1]: duplicate shot id: s1")
+}
+
+test "convert output is deterministic and keeps fixed key order" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let r1 = run_cli(root.clone(), DEFAULT_SPEC, "convert", "")
+        let r2 = run_cli(root.clone(), DEFAULT_SPEC, "convert", "")
+        assert r1.exit_code == 0
+        assert r2.exit_code == 0
+        assert r1.stdout.len() > 100
+        assert r1.stdout == r2.stdout
+        let out = r1.stdout.clone()
+        assert out.contains("\"schema\": \"hwaro.shot.inputs/1\"")
+        assert out.contains("\"spec_id\": \"rena_clay_shots_v1\"")
+        assert out.contains("\"shot_count\": 3")
+        assert order_before(out.clone(), "\"schema\":", "\"spec_id\":")
+        assert order_before(out.clone(), "\"spec_id\":", "\"shot_count\":")
+        assert order_before(out.clone(), "\"shot_count\":", "\"shots\": [")
+        assert order_before(out.clone(), "\"id\": \"s01_stand_head_turn\"", "\"duration_frames\":")
+        assert order_before(out.clone(), "\"duration_frames\":", "\"action\":")
+        assert order_before(out.clone(), "\"action\":", "\"camera\":")
+        assert order_before(out.clone(), "\"camera\":", "\"start_pose\":")
+        assert order_before(out.clone(), "\"start_pose\":", "\"end_pose\":")
+        assert order_before(out.clone(), "\"end_pose\":", "\"difficulty\":")
+        assert order_before(out.clone(), "\"difficulty\":", "\"lock_ref\":")
+        assert order_before(out.clone(), "\"style_spec\":", "\"glb_path\":")
+        assert order_before(out.clone(), "\"glb_path\":", "\"glb_md5\":")
+        assert order_before(out.clone(), "\"s01_stand_head_turn\"", "\"s02_step_forward\"")
+        assert order_before(out.clone(), "\"s02_step_forward\"", "\"s03_chin_lift\"")
+        assert out.contains("\"duration_frames\": 48")
+        assert out.contains("\"duration_frames\": 72")
+        assert out.contains("\"duration_frames\": 36")
+        assert out.contains("\"glb_md5\": \"325549f2a6281c01dffb3c909fc5d8b7\"")
+        assert out.contains("\"glb_path\": null")
+        assert out.contains("\"style_spec\": null")
+        assert out.contains("\"difficulty\": \"hard\"")
+        assert !out.contains("\"approval\"")
+        let td = std.r#test.TempDir.with_prefix("hwaro-shot-conv")?
+        let fa = std.path.join(td.path(), "convert_a.json")
+        let fb = std.path.join(td.path(), "convert_b.json")
+        let w1 = run_cli(root.clone(), DEFAULT_SPEC, "convert", fa.clone())
+        let w2 = run_cli(root.clone(), DEFAULT_SPEC, "convert", fb.clone())
+        assert w1.exit_code == 0
+        assert w2.exit_code == 0
+        assert w1.stdout.contains("SHOT_CONVERT OK id=rena_clay_shots_v1")
+        let a: Vec<u8> = read_file_opt(fa.clone()) ?? Vec.new<u8>()
+        let b: Vec<u8> = read_file_opt(fb.clone()) ?? Vec.new<u8>()
+        assert a.len() > 100
+        assert a.len() == b.len()
+        assert hwaro_tools.md5.hex(a.view_of()) == hwaro_tools.md5.hex(b.view_of())
+        td.close_quiet()
+    }
+}
+
+test "cli refuses multi-action, missing-field and unapproved specs with exit 1" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let td = std.r#test.TempDir.with_prefix("hwaro-shot-neg")?
+        let lock = "{\"style_spec\": \"rena_clay_v1\"}"
+        let multi = mk_spec(mk_shot("s1", "48", "[\"walk\", \"turn\"]", "\"static\"", "easy", "approved", lock))
+        let missing = "{\"schema\": \"hwaro.shot/1\", \"id\": \"mini\", \"shots\": [{\"id\": \"s1\", \"action\": \"walk\"}]}"
+        let unappr = mk_spec(mk_shot("s1", "48", "\"walk\"", "\"static\"", "easy", "unapproved", lock))
+        let fm = std.path.join(td.path(), "multi.json")
+        let fx = std.path.join(td.path(), "missing.json")
+        let fu = std.path.join(td.path(), "unapproved.json")
+        let _w1 = std.sys.Fs.write(fm.clone(), std.bytes.of_str(multi.clone())) ?? ()
+        let _w2 = std.sys.Fs.write(fx.clone(), std.bytes.of_str(missing.clone())) ?? ()
+        let _w3 = std.sys.Fs.write(fu.clone(), std.bytes.of_str(unappr.clone())) ?? ()
+        // multi-action: verify 1, convert 1
+        let rm = run_cli(root.clone(), fm.clone(), "verify", "")
+        assert rm.exit_code == 1
+        assert rm.stdout.contains("ISSUE shots[0].action: must be exactly one string, not an array")
+        assert rm.stdout.contains("SHOT_SPEC FAIL id=mini issues=1")
+        let rmc = run_cli(root.clone(), fm.clone(), "convert", "")
+        assert rmc.exit_code == 1
+        assert rmc.stdout.contains("SHOT_CONVERT FAIL id=mini issues=1 reason=invalid spec: shots[0].action: must be exactly one string, not an array")
+        // missing fields: verify 1, convert 1
+        let rx = run_cli(root.clone(), fx.clone(), "verify", "")
+        assert rx.exit_code == 1
+        assert rx.stdout.contains("ISSUE shots[0].duration_frames: missing field")
+        assert rx.stdout.contains("ISSUE shots[0].camera: missing field")
+        assert rx.stdout.contains("SHOT_SPEC FAIL id=mini issues=7")
+        let rxc = run_cli(root.clone(), fx.clone(), "convert", "")
+        assert rxc.exit_code == 1
+        assert rxc.stdout.contains("SHOT_CONVERT FAIL id=mini issues=7 reason=invalid spec: shots[0].duration_frames: missing field")
+        // unapproved: verify 0 (counted), convert 1
+        let ru = run_cli(root.clone(), fu.clone(), "verify", "")
+        assert ru.exit_code == 0
+        assert ru.stdout.contains("approved=0 unapproved=1")
+        assert ru.stdout.contains("SHOT_SPEC OK id=mini issues=0")
+        let ruc = run_cli(root.clone(), fu.clone(), "convert", "")
+        assert ruc.exit_code == 1
+        assert ruc.stdout.contains("SHOT_CONVERT FAIL id=mini issues=0 reason=refusing unapproved shot as confirmed input: s1")
+        td.close_quiet()
+    }
+}
+
+test "unknown mode returns exit 2 with usage" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let r = run_cli(root.clone(), DEFAULT_SPEC, "bogus", "")
+        assert r.exit_code == 2
+        assert r.stdout.contains("usage: blood run hwaro_tools.shot_spec.main -- <root> <spec> <verify|convert> [out]")
+        assert r.stdout.contains("SHOT_USAGE FAIL unknown mode bogus")
+        let r2 = run_cli(root.clone(), "stage3/tools/blood/fixtures/shot_spec/no_such_spec.json", "verify", "")
+        assert r2.exit_code == 1
+        assert r2.stdout.contains("SHOT_SPEC FAIL cannot read spec")
+    }
+}
+
+test "symbol entry main: blood run hwaro_tools.shot_spec.main verify and convert twice" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let prog = resolve_blood_program()
+        let r1 = spawn_blood(prog.clone(), ["run", "hwaro_tools.shot_spec.main", "--", root.clone(), DEFAULT_SPEC, "verify"])
+        assert r1.0 == 0
+        assert r1.1.contains("SHOT_SPEC OK id=rena_clay_shots_v1 issues=0")
+        let td = std.r#test.TempDir.with_prefix("hwaro-shot-sym")?
+        let fa = std.path.join(td.path(), "run_a.json")
+        let fb = std.path.join(td.path(), "run_b.json")
+        let r2 = spawn_blood(prog.clone(), ["run", "hwaro_tools.shot_spec.main", "--", root.clone(), DEFAULT_SPEC, "convert", fa.clone()])
+        let r3 = spawn_blood(prog.clone(), ["run", "hwaro_tools.shot_spec.main", "--", root.clone(), DEFAULT_SPEC, "convert", fb.clone()])
+        assert r2.0 == 0
+        assert r3.0 == 0
+        assert r2.1.contains("SHOT_CONVERT OK id=rena_clay_shots_v1")
+        let a: Vec<u8> = read_file_opt(fa.clone()) ?? Vec.new<u8>()
+        let b: Vec<u8> = read_file_opt(fb.clone()) ?? Vec.new<u8>()
+        assert a.len() > 100
+        assert a.len() == b.len()
+        assert hwaro_tools.md5.hex(a.view_of()) == hwaro_tools.md5.hex(b.view_of())
+        td.close_quiet()
+    }
+}

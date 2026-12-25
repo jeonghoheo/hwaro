@@ -1,0 +1,48 @@
+{
+  "schema": "hwaro.shot/1",
+  "id": "rena_clay_shots_v1",
+  "shots": [
+    {
+      "id": "s01_stand_head_turn",
+      "duration_frames": 48,
+      "action": "rena turns her head toward the window",
+      "camera": "static medium close-up",
+      "start_pose": "pose_stand_front",
+      "end_pose": "pose_stand_window",
+      "difficulty": "easy",
+      "approval": "approved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1"
+      }
+    },
+    {
+      "id": "s02_step_forward",
+      "duration_frames": 72,
+      "action": "rena takes one step forward and stops",
+      "camera": "slow dolly-in from medium shot to medium close-up",
+      "start_pose": "pose_stand_window",
+      "end_pose": "pose_step_window",
+      "difficulty": "easy",
+      "approval": "approved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1",
+        "glb_path": "stage3/assets/teaser/clay_matrioshka.glb",
+        "glb_md5": "325549f2a6281c01dffb3c909fc5d8b7"
+      }
+    },
+    {
+      "id": "s03_chin_lift",
+      "duration_frames": 36,
+      "action": "rena lifts her chin and holds",
+      "camera": "slow tilt-up",
+      "start_pose": "pose_step_window",
+      "end_pose": "pose_look_up",
+      "difficulty": "hard",
+      "approval": "approved",
+      "lock_ref": {
+        "glb_path": "stage3/assets/teaser/clay_matrioshka.glb",
+        "glb_md5": "325549f2a6281c01dffb3c909fc5d8b7"
+      }
+    }
+  ]
+}
