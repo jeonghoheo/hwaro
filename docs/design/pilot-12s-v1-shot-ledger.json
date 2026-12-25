@@ -1,0 +1,320 @@
+{
+  "schema": "hwaro-pilot-12s-v1-shot-ledger",
+  "version": 1,
+  "date": "2026-12-24",
+  "title": "hwaro teaser clay P3 rena color1 — 12s pilot v1 shot ledger (S0~S2)",
+  "status": "사용자 시각 승인 대기",
+  "assumption": "채택안 A: stage3/assets/teaser/clay_p3/rena_color1/rena_color1.glb의 color1 front(stage3/artifacts/clay_p3/rena_color1/front_1080p.png)를 기준 이미지이자 컷1 프리뷰로 겸용한다. 이 게이트에서 color1 자체·컷1 구도·대사(3컷 초안)를 함께 사용자 승인받는다. 반려 시 face3 복귀는 후속 판단이다.",
+  "conventions": {
+    "fps": 24,
+    "cut_seconds": 4,
+    "cut_frames": 96,
+    "cuts_total": 3,
+    "total_seconds": 12,
+    "total_frames": 288,
+    "frame_range": "[start_frame, end_frame) — end_frame exclusive, 0-based",
+    "resolution": "1920x1080",
+    "audio": "none (subtitle only)",
+    "blood_use": false,
+    "dialogue_note": "대사 초안은 가정(확정 아님), 음성 없음·자막만. 화자 배정: cut01 레나(명시), cut02 레나(가정), cut03 정호(가정)."
+  },
+  "references": {
+    "chosen": "A",
+    "reference_image": {
+      "id": "color1_front",
+      "view": "front",
+      "shot": "faceFront",
+      "path": "stage3/artifacts/clay_p3/rena_color1/front_1080p.png",
+      "md5": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "width": 1920,
+      "height": 1080,
+      "camera": {
+        "fov": 26,
+        "pos": [
+          0,
+          0.86,
+          1.13
+        ],
+        "look": [
+          0,
+          0.86,
+          0
+        ]
+      },
+      "note": "기준 이미지 + 컷1 프리뷰 겸용 (채택안 A)"
+    },
+    "views_3": [
+      {
+        "view": "front",
+        "shot": "faceFront",
+        "path": "stage3/artifacts/clay_p3/rena_color1/front_1080p.png",
+        "md5": "81d3f2aa50d38221cb43da3edd73f5ab",
+        "width": 1920,
+        "height": 1080,
+        "camera": {
+          "fov": 26,
+          "pos": [
+            0,
+            0.86,
+            1.13
+          ],
+          "look": [
+            0,
+            0.86,
+            0
+          ]
+        }
+      },
+      {
+        "view": "view34",
+        "shot": "face34",
+        "path": "stage3/artifacts/clay_p3/rena_color1/view34_1080p.png",
+        "md5": "0f59f9bd534b77742277ee79377c4fac",
+        "width": 1920,
+        "height": 1080,
+        "camera": {
+          "fov": 26,
+          "pos": [
+            0.599,
+            0.86,
+            0.958
+          ],
+          "look": [
+            0,
+            0.86,
+            0
+          ]
+        }
+      },
+      {
+        "view": "back",
+        "shot": "faceFrontLower",
+        "path": "stage3/artifacts/clay_p3/rena_color1/back_1080p.png",
+        "md5": "2f660eaf0502ff11f71603c4e6568535",
+        "width": 1920,
+        "height": 1080,
+        "camera": {
+          "fov": 26,
+          "pos": [
+            0,
+            0.78,
+            0.95
+          ],
+          "look": [
+            0,
+            0.78,
+            0
+          ]
+        },
+        "note": "smoke 파일명 매핑: back_1080p.png <- SHOTS[3] faceFrontLower"
+      }
+    ],
+    "extra_views": [
+      {
+        "view": "side",
+        "shot": "faceSide",
+        "path": "stage3/artifacts/clay_p3/rena_color1/side_1080p.png",
+        "md5": "fcd68b471245fa91a9cf60d65e2cd6dc",
+        "width": 1920,
+        "height": 1080,
+        "camera": {
+          "fov": 26,
+          "pos": [
+            1.13,
+            0.86,
+            0
+          ],
+          "look": [
+            0,
+            0.86,
+            0
+          ]
+        }
+      }
+    ],
+    "policy": "S3(승인 후)에서도 기준 3뷰 md5와 카메라 상수(fov 26, EYE 0.86, D 1.13, LOOK [0,0.86,0])·color1 팔레트를 유지한다. 기준 변경은 사용자 재승인 후에만."
+  },
+  "assets": [
+    {
+      "id": "rena_color1_glb",
+      "path": "stage3/assets/teaser/clay_p3/rena_color1/rena_color1.glb",
+      "md5": "a8789e9c4c693700a2cd78dfad83e60d",
+      "bytes": 6685112,
+      "note": "color1 GLB (planner 근거 md5와 일치)"
+    },
+    {
+      "id": "teaser_clay_p3_rena_color1_scene",
+      "path": "stage3/scenes/teaser_clay_p3_rena_color1.js",
+      "md5": "0417c058a92ff1eddee2555d07df2f74",
+      "note": "수정 없음 — S2는 이 씬 내용을 그대로 사용"
+    },
+    {
+      "id": "rena_color1_build_meta",
+      "path": "stage3/assets/teaser/clay_p3/rena_color1/build_meta.json",
+      "md5": "fd04c0a08c9f1a0754cbf6d2fa610dcc"
+    }
+  ],
+  "cuts": [
+    {
+      "id": "cut01",
+      "start_frame": 0,
+      "end_frame": 96,
+      "start_s": 0,
+      "end_s": 4,
+      "speaker": "레나",
+      "dialogue": "편지엔… 오늘 밤이라고 썼는데.",
+      "subtitle_s": "0-4s",
+      "subtitle": "편지엔… 오늘 밤이라고 썼는데.",
+      "camera": "faceFront — fov 26, pos [0.0, 0.86, 1.13], look [0.0, 0.86, 0.0] (stage3/scenes/teaser_clay_p3_rena_color1.js SHOTS[0], 정지 1프레임)",
+      "ref": "front",
+      "ref_png": "stage3/artifacts/clay_p3/rena_color1/front_1080p.png",
+      "ref_md5": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "preview_png": "stage3/artifacts/pilot_12s_v1/cut01_preview_1080p.png",
+      "preview_md5": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "status": "preview_rendered_awaiting_user_visual_approval"
+    },
+    {
+      "id": "cut02",
+      "start_frame": 96,
+      "end_frame": 192,
+      "start_s": 4,
+      "end_s": 8,
+      "speaker": "레나 (가정)",
+      "dialogue": "문 좀 열어 줘. 나, 다 왔어.",
+      "subtitle_s": "4-8s",
+      "subtitle": "문 좀 열어 줘. 나, 다 왔어.",
+      "camera": "TBD — S3 미승인·미확정",
+      "ref": "front",
+      "ref_png": "stage3/artifacts/clay_p3/rena_color1/front_1080p.png",
+      "ref_md5": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "preview_png": null,
+      "preview_md5": null,
+      "status": "planned_not_rendered"
+    },
+    {
+      "id": "cut03",
+      "start_frame": 192,
+      "end_frame": 288,
+      "start_s": 8,
+      "end_s": 12,
+      "speaker": "정호 (가정)",
+      "dialogue": "…응. 나도 기다렸어.",
+      "subtitle_s": "8-12s",
+      "subtitle": "…응. 나도 기다렸어.",
+      "camera": "TBD — S3 미승인·미확정",
+      "ref": "front",
+      "ref_png": "stage3/artifacts/clay_p3/rena_color1/front_1080p.png",
+      "ref_md5": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "preview_png": null,
+      "preview_md5": null,
+      "status": "planned_not_rendered"
+    }
+  ],
+  "gates": {
+    "S0_reference": {
+      "status": "pass",
+      "glb_md5_expected": "a8789e9c4c693700a2cd78dfad83e60d",
+      "glb_md5_actual": "a8789e9c4c693700a2cd78dfad83e60d",
+      "initial_state": "stage3/artifacts/clay_p3/ 부재(front PNG 없음) → smoke_teaser_clay_p3_rena_color1.sh 재생성 실행",
+      "smoke_cmd": "cd stage3 && bash smoke_teaser_clay_p3_rena_color1.sh",
+      "smoke_result": "CLAY P3 RENA COLOR1 SMOKE OK (exit 0)",
+      "front_md5_expected": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "front_md5_actual": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "view34_md5_actual": "0f59f9bd534b77742277ee79377c4fac",
+      "side_md5_actual": "fcd68b471245fa91a9cf60d65e2cd6dc",
+      "back_md5_actual": "2f660eaf0502ff11f71603c4e6568535"
+    },
+    "S1_docs": {
+      "status": "pass",
+      "files": [
+        "docs/design/pilot-12s-v1-script.md",
+        "docs/design/pilot-12s-v1-storyboard.md",
+        "docs/design/pilot-12s-v1-shot-ledger.json",
+        "docs/design/pilot-12s-v1-dialogue.srt",
+        "docs/review/pilot-12s-v1-2026-12-24.md"
+      ],
+      "checks": {
+        "json_parse": "OK",
+        "timecode_total_s": 12,
+        "reference_3view_md5_recorded": [
+          "81d3f2aa50d38221cb43da3edd73f5ab",
+          "0f59f9bd534b77742277ee79377c4fac",
+          "2f660eaf0502ff11f71603c4e6568535"
+        ]
+      }
+    },
+    "S2_cut01_preview": {
+      "status": "pass",
+      "tool_chain": "hwaro_render → hwaro_wait → hwaro_result(attach=full)",
+      "job": "j6",
+      "session": "s6",
+      "script": "stage3/scenes/teaser_clay_p3_rena_color1.js (내용 그대로, 수정 없음)",
+      "seed": 20261222,
+      "width": 1920,
+      "height": 1080,
+      "frames": 1,
+      "fps": 24,
+      "daemon_root": "/Users/heojeongho/Desktop/My/hwaro/stage3",
+      "output_frame": "stage3/artifacts/j6/frame_0000.png",
+      "preview_png": "stage3/artifacts/pilot_12s_v1/cut01_preview_1080p.png",
+      "preview_md5": "81d3f2aa50d38221cb43da3edd73f5ab",
+      "width_px": 1920,
+      "height_px": 1080,
+      "matches_front_md5": true,
+      "render_kind": "headless MCP 1프레임 렌더 (정지, 자막·음성 미번인)",
+      "visual_review": "첫 컷 프리뷰 PNG 직접 열람: 정면 faceFront 클로즈업, 어두운 남색 배경 중앙에 얼굴, 클레이 그레인·오렌지 머리·크림 피부·올리브 홍채·분홍 입술, 결손 텍스처·검은 패치 없음. 주의: 이마 헤어라인 캡 경계가 다소 각짐."
+    },
+    "S3_cuts02_03_full_render": {
+      "status": "blocked_pending_user_approval",
+      "note": "사용자 시각 승인 전 금지 — pilot_12s_v1_scene.js 작성·컷2/3 렌더·전량 캡처 미실행"
+    }
+  },
+  "approvals": {
+    "user_visual_approval": "pending — 사용자 시각 승인 대기",
+    "gate_scope": "color1 자체 + 컷1 구도 + 대사(컷1~3 초안)를 이 게이트에서 함께 승인 요청",
+    "items": {
+      "color1_asset": "pending",
+      "cut01_composition": "pending",
+      "dialogue_draft_all_cuts": "pending",
+      "cut01_preview": "pending"
+    },
+    "on_rejection": "반려 시 face3 복귀 여부는 후속 판단 (이 게이트에서 결정하지 않음)"
+  },
+  "evidence": [
+    {
+      "step": "S0",
+      "cmd": "md5 -q stage3/assets/teaser/clay_p3/rena_color1/rena_color1.glb",
+      "output": "a8789e9c4c693700a2cd78dfad83e60d"
+    },
+    {
+      "step": "S0",
+      "cmd": "cd stage3 && bash smoke_teaser_clay_p3_rena_color1.sh",
+      "output": "CLAY P3 RENA COLOR1 SMOKE OK (exit 0)"
+    },
+    {
+      "step": "S0",
+      "cmd": "md5 -q stage3/artifacts/clay_p3/rena_color1/front_1080p.png",
+      "output": "81d3f2aa50d38221cb43da3edd73f5ab"
+    },
+    {
+      "step": "S1",
+      "cmd": "python3 JSON parse + SRT timecode 합계 검사",
+      "output": "JSON_PARSE_OK; timecode_total_s=12.0"
+    },
+    {
+      "step": "S2",
+      "cmd": "hwaro_render(script=scenes/teaser_clay_p3_rena_color1.js, seed=20261222, width=1920, height=1080, frames=1, fps=24) → hwaro_wait(attach=full) → hwaro_result(attach=full)",
+      "output": "job=j6 session=s6 status=done png_count=1 artifacts_dir=/Users/heojeongho/Desktop/My/hwaro/stage3/artifacts/j6"
+    },
+    {
+      "step": "S2",
+      "cmd": "md5 -q stage3/artifacts/pilot_12s_v1/cut01_preview_1080p.png",
+      "output": "81d3f2aa50d38221cb43da3edd73f5ab"
+    },
+    {
+      "step": "S2",
+      "cmd": "sips -g pixelWidth -g pixelHeight stage3/artifacts/pilot_12s_v1/cut01_preview_1080p.png",
+      "output": "pixelWidth: 1920 / pixelHeight: 1080"
+    }
+  ]
+}
