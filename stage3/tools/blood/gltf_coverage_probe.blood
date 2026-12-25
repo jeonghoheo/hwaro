@@ -1,0 +1,2343 @@
+namespace hwaro_tools.gltf_coverage_probe
+
+// Blood port of stage3/tools/gltf_coverage_probe.py (902 lines, Python stdlib only).
+// Downloads (or reuses cached) Khronos glTF-Sample-Assets GLBs into run/gltf_probe/samples/,
+// parses each GLB JSON chunk, starts a standalone hwarod on its own root/socket under
+// run/gltf_probe/, submits one minimal one-frame scene per model, and writes
+// run/gltf_probe/coverage.json, probe.log and daemon.log.
+//
+//   blood run hwaro_tools.gltf_coverage_probe.main -- [--download] [--no-build]
+//     run from stage3 (the script root is the current directory; the Python original resolved
+//     STAGE3 from __file__).
+//
+// Substitutions vs the Python original (std has no HTTP/TLS client; pkg/http needs approval and
+// a fetch): the two HTTP GETs go through /usr/bin/curl (std.sys.Process). The daemon is started
+// detached through /bin/sh because std.sys.Process has no background-spawn API. JSON helpers
+// reproduce json.dumps output for the summary/rows.
+
+pub const REPO_URL: str = "https://github.com/KhronosGroup/glTF-Sample-Assets"
+pub const RAW_BASE: str = "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models"
+pub const MAIN_API: str = "https://api.github.com/repos/KhronosGroup/glTF-Sample-Assets/commits/main"
+
+pub const W: u64 = 160
+pub const H: u64 = 120
+pub const FRAMES: u64 = 1
+pub const SEED: u64 = 20261214
+
+pub const PROBE_DIR: str = "run/gltf_probe"
+pub const SAMPLES_DIR: str = "run/gltf_probe/samples"
+pub const DAEMON_ROOT: str = "run/gltf_probe/daemon"
+pub const SOCK_PATH: str = "run/gltf_probe/daemon/hwaro.sock"
+pub const DAEMON_LOG: str = "run/gltf_probe/daemon.log"
+pub const PROBE_LOG: str = "run/gltf_probe/probe.log"
+pub const COVERAGE_JSON: str = "run/gltf_probe/coverage.json"
+pub const HWAROD: str = "target/release/hwarod"
+
+// ---------------------------------------------------------------- small helpers
+
+pub fn sample_names() -> Vec<str> {
+    let v = Vec.new<str>()
+    v.push("Duck")
+    v.push("Avocado")
+    v.push("BoomBox")
+    v.push("DamagedHelmet")
+    v.push("WaterBottle")
+    v.push("Lantern")
+    v.push("CesiumMilkTruck")
+    v.push("Fox")
+    v.push("AnimatedMorphCube")
+    v.push("AlphaBlendModeTest")
+    v
+}
+
+pub fn log_line(mut log: str, line: str) {
+    log.push(line)
+    log.push("\n")
+}
+
+pub fn py_bool(b: bool) -> str {
+    if b { "True" } else { "False" }
+}
+
+pub fn opt_py(o: Option<str>) -> str {
+    match o {
+        .Some(v) => v.clone(),
+        .None => "None",
+    }
+}
+
+pub fn opt_u64_py(o: Option<u64>) -> str {
+    match o {
+        .Some(v) => "${v}",
+        .None => "None",
+    }
+}
+
+/// Python repr(float) for finite values: shortest round-trip, e+NN / e-NN exponent form.
+pub fn py_repr_f64(x: f64) -> str {
+    let t = ""
+    std.text.push_f64_shortest(mut t, x)
+    let n = t.len()
+    let epos = find_byte(t, 'e')
+    match epos {
+        .None => t,
+        .Some(ep) => {
+            let out = ""
+            let i: u64 = 0
+            while i < ep {
+                std.text.push_byte(mut out, t.byte(i))
+                i += 1
+            }
+            out.push("e")
+            let j = ep + 1
+            let neg = j < n && t.byte(j) == '-'
+            if neg {
+                out.push("-")
+                j += 1
+            } else if j < n && t.byte(j) == '+' {
+                j += 1
+            } else {
+                out.push("+")
+            }
+            let digits = n - j
+            if digits < 2 {
+                out.push("0")
+            }
+            while j < n {
+                std.text.push_byte(mut out, t.byte(j))
+                j += 1
+            }
+            out
+        },
+    }
+}
+
+fn find_byte(s: str, ch: u8) -> Option<u64> {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        if s.byte(i) == ch { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = ""
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            std.text.push_byte(mut out, b - 'A' + 'a')
+        } else {
+            std.text.push_byte(mut out, b)
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn hex_u32(x: u32) -> str {
+    let digits = "0123456789abcdef"
+    let out = "0x"
+    let shift: i32 = 28
+    while shift >= 0 {
+        let nib = ((x >> shift.to_u32()) & 15).to_u64()
+        std.text.push_byte(mut out, digits.byte(nib))
+        shift -= 4
+    }
+    out
+}
+
+// ---------------------------------------------------------------- counters (dict with insertion order)
+
+pub struct KV { pub key: str, pub count: u64 }
+
+pub struct Cnt { pub order: Vec<str>, pub counts: Map<str, u64> }
+
+pub fn Cnt.new() -> Cnt {
+    Cnt { order: Vec.new<str>(), counts: Map.new<str, u64>() }
+}
+
+pub fn Cnt.add(mut c: Cnt, key: str) {
+    match c.counts.lookup(key) {
+        .Some(old) => c.counts.insert(key.clone(), old + 1),
+        .None => {
+            c.order.push(key.clone())
+            c.counts.insert(key.clone(), 1)
+        },
+    }
+}
+
+pub fn Cnt.add_n(mut c: Cnt, key: str, n: u64) {
+    match c.counts.lookup(key) {
+        .Some(old) => c.counts.insert(key.clone(), old + n),
+        .None => {
+            c.order.push(key.clone())
+            c.counts.insert(key.clone(), n)
+        },
+    }
+}
+
+pub fn Cnt.get(c: Cnt, key: str) -> u64 {
+    c.counts.lookup(key) ?? 0
+}
+
+/// pairs sorted by key (Python dict(sorted(d.items()))).
+pub fn Cnt.sorted(c: Cnt) -> Vec<KV> {
+    let keys = Vec.new<str>()
+    let i: u64 = 0
+    while i < c.order.len() {
+        keys.push(c.order[i].clone())
+        i += 1
+    }
+    keys.sort()
+    let out = Vec.new<KV>()
+    let j: u64 = 0
+    while j < keys.len() {
+        let k = keys[j].clone()
+        out.push(KV { key: k.clone(), count: c.counts.lookup(k) ?? 0 })
+        j += 1
+    }
+    out
+}
+
+/// Python dict repr of the sorted counter: {'image/jpeg': 3, 'image/png': 7} or {}.
+pub fn fmt_cnt_sorted(c: Cnt) -> str {
+    let pairs = c.sorted()
+    fmt_pairs(pairs)
+}
+
+/// Python dict repr in insertion order.
+pub fn fmt_cnt_order(c: Cnt) -> str {
+    let pairs = Vec.new<KV>()
+    let i: u64 = 0
+    while i < c.order.len() {
+        let k = c.order[i].clone()
+        pairs.push(KV { key: k.clone(), count: c.counts.lookup(k) ?? 0 })
+        i += 1
+    }
+    fmt_pairs(pairs)
+}
+
+fn fmt_pairs(pairs: Vec<KV>) -> str {
+    let s = "{"
+    let i: u64 = 0
+    while i < pairs.len() {
+        if i > 0 { s.push(", ") }
+        s.push("'")
+        s.push(pairs[i].key.clone())
+        s.push("': ")
+        std.text.push_u64(mut s, pairs[i].count)
+        i += 1
+    }
+    s.push("}")
+    s
+}
+
+pub fn fmt_pylist(xs: Vec<str>) -> str {
+    let o = "["
+    let i: u64 = 0
+    while i < xs.len() {
+        if i > 0 { o.push(", ") }
+        o.push("'")
+        o.push(xs[i].clone())
+        o.push("'")
+        i += 1
+    }
+    o.push("]")
+    o
+}
+
+// ---------------------------------------------------------------- JSON value (compact & pretty writers)
+
+pub struct KJ { pub k: str, pub v: J }
+
+pub enum J { Null, Bool(bool), Num(u64), Str(str), Arr(Vec<J>), Obj(Vec<KJ>) }
+
+pub fn j_str(x: str) -> J { J.Str(x.clone()) }
+
+pub fn j_opt_str(o: Option<str>) -> J {
+    match o {
+        .Some(x) => J.Str(x.clone()),
+        .None => J.Null,
+    }
+}
+
+pub fn j_kv(k: str, v: J) -> KJ { KJ { k: k.clone(), v: v.clone() } }
+
+pub fn j_write(mut out: str, j: J) {
+    match j {
+        J.Null => out.push("null"),
+        J.Bool(v) => out.push(if v { "true" } else { "false" }),
+        J.Num(v) => std.text.push_u64(mut out, v),
+        J.Str(v) => out.push(json_quote(v)),
+        J.Arr(xs) => {
+            out.push("[")
+            let i: u64 = 0
+            while i < xs.len() {
+                if i > 0 { out.push(", ") }
+                j_write(mut out, xs[i])
+                i += 1
+            }
+            out.push("]")
+        },
+        J.Obj(kvs) => {
+            out.push("{")
+            let i: u64 = 0
+            while i < kvs.len() {
+                if i > 0 { out.push(", ") }
+                out.push(json_quote(kvs[i].k))
+                out.push(": ")
+                j_write(mut out, kvs[i].v)
+                i += 1
+            }
+            out.push("}")
+        },
+    }
+}
+
+fn push_spaces(mut out: str, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        out.push(" ")
+        i += 1
+    }
+}
+
+/// json.dumps(..., indent=2) style writer.
+pub fn j_write_pretty(mut out: str, j: J, ind: u64) {
+    match j {
+        J.Null => out.push("null"),
+        J.Bool(v) => out.push(if v { "true" } else { "false" }),
+        J.Num(v) => std.text.push_u64(mut out, v),
+        J.Str(v) => out.push(json_quote(v)),
+        J.Arr(xs) => {
+            if xs.len() == 0 {
+                out.push("[]")
+            } else {
+                out.push("[\n")
+                let i: u64 = 0
+                while i < xs.len() {
+                    push_spaces(mut out, ind + 2)
+                    j_write_pretty(mut out, xs[i], ind + 2)
+                    if i + 1 < xs.len() { out.push(",") }
+                    out.push("\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                out.push("]")
+            }
+        },
+        J.Obj(kvs) => {
+            if kvs.len() == 0 {
+                out.push("{}")
+            } else {
+                out.push("{\n")
+                let i: u64 = 0
+                while i < kvs.len() {
+                    push_spaces(mut out, ind + 2)
+                    out.push(json_quote(kvs[i].k))
+                    out.push(": ")
+                    j_write_pretty(mut out, kvs[i].v, ind + 2)
+                    if i + 1 < kvs.len() { out.push(",") }
+                    out.push("\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                out.push("}")
+            }
+        },
+    }
+}
+
+pub fn j_to_compact(j: J) -> str {
+    let out = ""
+    j_write(mut out, j)
+    out
+}
+
+pub fn j_to_pretty(j: J) -> str {
+    let out = ""
+    j_write_pretty(mut out, j, 0)
+    out
+}
+
+// ---------------------------------------------------------------- JSON cursor helpers
+
+fn opt_field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> fails { std.json.Bad } {
+    c.get_field(key)?
+}
+
+fn has_key(c: std.json.Cursor, key: str) -> bool fails { std.json.Bad } {
+    match c.get_field(key)? {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+fn arr_count(c: std.json.Cursor) -> u64 fails { std.json.Bad } {
+    let it = c.clone()
+    let n: u64 = 0
+    let go = true
+    while go {
+        match it.next_elem()? {
+            .Some(_) => n += 1,
+            .None => go = false,
+        }
+    }
+    n
+}
+
+fn field_len(c: std.json.Cursor, key: str) -> u64 fails { std.json.Bad } {
+    match c.get_field(key)? {
+        .Some(a) => arr_count(a)?,
+        .None => 0,
+    }
+}
+
+// ---------------------------------------------------------------- GLB parse + features
+
+pub struct Feat {
+    pub parse_ok: bool,
+    pub parse_error: str,
+    pub images_count: u64,
+    pub images_by_mime: Cnt,
+    pub images_external_uri: u64,
+    pub textures_count: u64,
+    pub samplers_count: u64,
+    pub materials_count: u64,
+    pub slot_base: u64,
+    pub slot_mr: u64,
+    pub slot_normal: u64,
+    pub slot_occlusion: u64,
+    pub slot_emissive: u64,
+    pub alpha_modes: Cnt,
+    pub double_sided: u64,
+    pub emissive_nonzero: u64,
+    pub mat_extensions: Cnt,
+    pub ext_used: Vec<str>,
+    pub ext_req: Vec<str>,
+    pub skins_count: u64,
+    pub animations_count: u64,
+    pub anim_channels: u64,
+    pub anim_morph_channels: u64,
+    pub cameras_count: u64,
+    pub meshes_count: u64,
+    pub prims_count: u64,
+    pub prim_modes: Cnt,
+    pub attributes: Cnt,
+    pub morph_prims: u64,
+    pub morph_targets: u64,
+    pub nodes_count: u64,
+    pub scenes_count: u64,
+    pub scene_node_refs: u64,
+    pub accessors_count: u64,
+    pub sparse_count: u64,
+    pub buffers_external_uri: u64,
+    pub buffer_views_count: u64,
+    pub node_scale_max: f64,
+    pub bbox_cx: f64,
+    pub bbox_cy: f64,
+    pub bbox_cz: f64,
+    pub bbox_ex: f64,
+    pub bbox_ey: f64,
+    pub bbox_ez: f64,
+    pub bbox_max_extent: f64,
+    pub bbox_prims: u64,
+    pub fit_scale: f64,
+}
+
+pub fn feat_new() -> Feat {
+    Feat {
+        parse_ok: false,
+        parse_error: "",
+        images_count: 0,
+        images_by_mime: Cnt.new(),
+        images_external_uri: 0,
+        textures_count: 0,
+        samplers_count: 0,
+        materials_count: 0,
+        slot_base: 0,
+        slot_mr: 0,
+        slot_normal: 0,
+        slot_occlusion: 0,
+        slot_emissive: 0,
+        alpha_modes: Cnt.new(),
+        double_sided: 0,
+        emissive_nonzero: 0,
+        mat_extensions: Cnt.new(),
+        ext_used: Vec.new<str>(),
+        ext_req: Vec.new<str>(),
+        skins_count: 0,
+        animations_count: 0,
+        anim_channels: 0,
+        anim_morph_channels: 0,
+        cameras_count: 0,
+        meshes_count: 0,
+        prims_count: 0,
+        prim_modes: Cnt.new(),
+        attributes: Cnt.new(),
+        morph_prims: 0,
+        morph_targets: 0,
+        nodes_count: 0,
+        scenes_count: 0,
+        scene_node_refs: 0,
+        accessors_count: 0,
+        sparse_count: 0,
+        buffers_external_uri: 0,
+        buffer_views_count: 0,
+        node_scale_max: 1.0,
+        bbox_cx: 0.0,
+        bbox_cy: 0.0,
+        bbox_cz: 0.0,
+        bbox_ex: 0.0,
+        bbox_ey: 0.0,
+        bbox_ez: 0.0,
+        bbox_max_extent: 0.0,
+        bbox_prims: 0,
+        fit_scale: 1_600_000.0,
+    }
+}
+
+pub struct BBox {
+    pub cx: f64,
+    pub cy: f64,
+    pub cz: f64,
+    pub ex: f64,
+    pub ey: f64,
+    pub ez: f64,
+    pub max_extent: f64,
+    pub prims: u64,
+}
+
+pub fn parse_glb_json_bytes(data: [u8]) -> Result<Vec<u8>, str> {
+    let n = data.len()
+    if n < 12 { return .Err("not a GLB file: ${n} bytes is shorter than the 12-byte header") }
+    let magic = std.bytes.load_u32_le(data, 0)
+    let version = std.bytes.load_u32_le(data, 4)
+    let total = std.bytes.load_u32_le(data, 8).to_u64()
+    if magic != 0x46546C67 { return .Err("not a GLB file: magic ${hex_u32(magic)} (expected 0x46546c67)") }
+    if version != 2 { return .Err("glb version ${version} is not supported (only 2)") }
+    if total > n { return .Err("glb header declares ${total} bytes but the file holds ${n}") }
+    let off: u64 = 12
+    let lim = if total < n { total } else { n }
+    let json_chunk: Option<Vec<u8>> = .None
+    while off + 8 <= lim {
+        let clen = std.bytes.load_u32_le(data, off).to_u64()
+        let ctype = std.bytes.load_u32_le(data, off + 4)
+        let start = off + 8
+        if start + clen > n { return .Err("glb chunk at ${off} is truncated") }
+        if ctype == 0x4E4F534A {
+            json_chunk = .Some(std.slice.to_vec(data[start..start + clen]))
+        }
+        let pad = (4 - (clen % 4)) % 4
+        off = start + clen + pad
+    }
+    match json_chunk {
+        .Some(j) => .Ok(j),
+        .None => .Err("glb has no JSON chunk"),
+    }
+}
+
+priv fn compute_bbox(doc: std.json.Cursor) -> BBox fails { std.json.Bad } {
+    let lo_x = std.f64.INFINITY
+    let lo_y = std.f64.INFINITY
+    let lo_z = std.f64.INFINITY
+    let hi_x = -std.f64.INFINITY
+    let hi_y = -std.f64.INFINITY
+    let hi_z = -std.f64.INFINITY
+    let prim_count: u64 = 0
+    let acc_count = field_len(doc, "accessors")?
+    match doc.get_field("meshes")? {
+        .Some(meshes) => {
+            let mit = meshes.clone()
+            let mgo = true
+            while mgo {
+                match mit.next_elem()? {
+                    .Some(mesh) => {
+                        match mesh.opt_field("primitives")? {
+                            .Some(prims) => {
+                                let pit = prims.clone()
+                                let pgo = true
+                                while pgo {
+                                    match pit.next_elem()? {
+                                        .Some(prim) => {
+                                            match prim.opt_field("attributes")? {
+                                                .Some(attrs) => {
+                                                    let pos_opt = attrs.opt_u64("POSITION")?
+                                                    match pos_opt {
+                                                        .Some(pi) => {
+                                                            if pi < acc_count {
+                                                                match doc.get_field("accessors")? {
+                                                                    .Some(accs) => {
+                                                                        let acc = accs.index(pi)?
+                                                                        match acc.opt_field("min")? {
+                                                                            .Some(mn) => {
+                                                                                match acc.opt_field("max")? {
+                                                                                    .Some(mx) => {
+                                                                                        if arr_count(mn)? >= 3 && arr_count(mx)? >= 3 {
+                                                                                            let a0 = mn.index(0)?.as_f64()?
+                                                                                            let a1 = mn.index(1)?.as_f64()?
+                                                                                            let a2 = mn.index(2)?.as_f64()?
+                                                                                            let b0 = mx.index(0)?.as_f64()?
+                                                                                            let b1 = mx.index(1)?.as_f64()?
+                                                                                            let b2 = mx.index(2)?.as_f64()?
+                                                                                            if a0 < lo_x { lo_x = a0 }
+                                                                                            if a1 < lo_y { lo_y = a1 }
+                                                                                            if a2 < lo_z { lo_z = a2 }
+                                                                                            if b0 > hi_x { hi_x = b0 }
+                                                                                            if b1 > hi_y { hi_y = b1 }
+                                                                                            if b2 > hi_z { hi_z = b2 }
+                                                                                            prim_count += 1
+                                                                                        }
+                                                                                    },
+                                                                                    .None => (),
+                                                                                }
+                                                                            },
+                                                                            .None => (),
+                                                                        }
+                                                                    },
+                                                                    .None => (),
+                                                                }
+                                                            }
+                                                        },
+                                                        .None => (),
+                                                    }
+                                                },
+                                                .None => (),
+                                            }
+                                        },
+                                        .None => pgo = false,
+                                    }
+                                }
+                            },
+                            .None => (),
+                        }
+                    },
+                    .None => mgo = false,
+                }
+            }
+        },
+        .None => (),
+    }
+    if prim_count == 0 {
+        return BBox { cx: 0.0, cy: 0.0, cz: 0.0, ex: 0.0, ey: 0.0, ez: 0.0, max_extent: 0.0, prims: 0 }
+    }
+    let cx = (lo_x + hi_x) * 0.5
+    let cy = (lo_y + hi_y) * 0.5
+    let cz = (lo_z + hi_z) * 0.5
+    let ex = hi_x - lo_x
+    let ey = hi_y - lo_y
+    let ez = hi_z - lo_z
+    let mx = std.f64.max(ex, std.f64.max(ey, ez))
+    BBox { cx: cx, cy: cy, cz: cz, ex: ex, ey: ey, ez: ez, max_extent: mx, prims: prim_count }
+}
+
+priv fn extract_doc(mut f: Feat, json: [u8]) fails { std.json.Bad } {
+    let doc = std.json.Cursor.new(json)
+    match doc.get_field("images")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            let count: u64 = 0
+            while go {
+                match it.next_elem()? {
+                    .Some(im) => {
+                        count += 1
+                        let mime = (im.opt_str("mimeType")?) ?? "(none)"
+                        f.images_by_mime.add(mime)
+                        if has_key(im, "uri")? {
+                            f.images_external_uri += 1
+                        }
+                    },
+                    .None => go = false,
+                }
+            }
+            f.images_count = count
+        },
+        .None => (),
+    }
+    f.textures_count = field_len(doc, "textures")?
+    f.samplers_count = field_len(doc, "samplers")?
+
+    match doc.get_field("materials")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            let count: u64 = 0
+            while go {
+                match it.next_elem()? {
+                    .Some(m) => {
+                        count += 1
+                        let mut_base = false
+                        let mut_mr = false
+                        match m.opt_field("pbrMetallicRoughness")? {
+                            .Some(pbr) => {
+                                if has_key(pbr, "baseColorTexture")? { mut_base = true }
+                                if has_key(pbr, "metallicRoughnessTexture")? { mut_mr = true }
+                            },
+                            .None => (),
+                        }
+                        if mut_base { f.slot_base += 1 }
+                        if mut_mr { f.slot_mr += 1 }
+                        if has_key(m, "normalTexture")? { f.slot_normal += 1 }
+                        if has_key(m, "occlusionTexture")? { f.slot_occlusion += 1 }
+                        if has_key(m, "emissiveTexture")? { f.slot_emissive += 1 }
+                        let am = (m.opt_str("alphaMode")?) ?? "OPAQUE"
+                        f.alpha_modes.add(am)
+                        if (m.opt_bool("doubleSided")?) ?? false {
+                            f.double_sided += 1
+                        }
+                        let mut_em = false
+                        match m.opt_field("emissiveFactor")? {
+                            .Some(ef) => {
+                                let eit = ef.clone()
+                                let ego = true
+                                while ego {
+                                    match eit.next_elem()? {
+                                        .Some(v) => {
+                                            let x = v.as_f64()?
+                                            if std.f64.abs(x) > 1e-12 { mut_em = true }
+                                        },
+                                        .None => ego = false,
+                                    }
+                                }
+                            },
+                            .None => (),
+                        }
+                        if mut_em { f.emissive_nonzero += 1 }
+                        match m.opt_field("extensions")? {
+                            .Some(exts) => {
+                                let xit = exts.clone()
+                                let xgo = true
+                                while xgo {
+                                    match xit.next_field()? {
+                                        .Some(fl) => {
+                                            f.mat_extensions.add(fl.key_str()?)
+                                        },
+                                        .None => xgo = false,
+                                    }
+                                }
+                            },
+                            .None => (),
+                        }
+                    },
+                    .None => go = false,
+                }
+            }
+            f.materials_count = count
+        },
+        .None => (),
+    }
+
+    f.skins_count = field_len(doc, "skins")?
+    f.cameras_count = field_len(doc, "cameras")?
+
+    match doc.get_field("animations")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            let count: u64 = 0
+            while go {
+                match it.next_elem()? {
+                    .Some(a) => {
+                        count += 1
+                        match a.opt_field("channels")? {
+                            .Some(chs) => {
+                                let cit = chs.clone()
+                                let cgo = true
+                                while cgo {
+                                    match cit.next_elem()? {
+                                        .Some(ch) => {
+                                            f.anim_channels += 1
+                                            match ch.opt_field("target")? {
+                                                .Some(tg) => {
+                                                    let path = (tg.opt_str("path")?) ?? ""
+                                                    if path == "weights" {
+                                                        f.anim_morph_channels += 1
+                                                    }
+                                                },
+                                                .None => (),
+                                            }
+                                        },
+                                        .None => cgo = false,
+                                    }
+                                }
+                            },
+                            .None => (),
+                        }
+                    },
+                    .None => go = false,
+                }
+            }
+            f.animations_count = count
+        },
+        .None => (),
+    }
+
+    match doc.get_field("meshes")? {
+        .Some(meshes) => {
+            let mit = meshes.clone()
+            let mgo = true
+            while mgo {
+                match mit.next_elem()? {
+                    .Some(mesh) => {
+                        f.meshes_count += 1
+                        match mesh.opt_field("primitives")? {
+                            .Some(prims) => {
+                                let pit = prims.clone()
+                                let pgo = true
+                                while pgo {
+                                    match pit.next_elem()? {
+                                        .Some(p) => {
+                                            f.prims_count += 1
+                                            let mode = (p.opt_u64("mode")?) ?? 4
+                                            f.prim_modes.add("${mode}")
+                                            match p.opt_field("attributes")? {
+                                                .Some(attrs) => {
+                                                    let ait = attrs.clone()
+                                                    let ago = true
+                                                    while ago {
+                                                        match ait.next_field()? {
+                                                            .Some(fl) => {
+                                                                f.attributes.add(fl.key_str()?)
+                                                            },
+                                                            .None => ago = false,
+                                                        }
+                                                    }
+                                                },
+                                                .None => (),
+                                            }
+                                            match p.opt_field("targets")? {
+                                                .Some(tgts) => {
+                                                    let tn = arr_count(tgts)?
+                                                    if tn > 0 {
+                                                        f.morph_prims += 1
+                                                        f.morph_targets += tn
+                                                    }
+                                                },
+                                                .None => (),
+                                            }
+                                        },
+                                        .None => pgo = false,
+                                    }
+                                }
+                            },
+                            .None => (),
+                        }
+                    },
+                    .None => mgo = false,
+                }
+            }
+        },
+        .None => (),
+    }
+
+    match doc.get_field("nodes")? {
+        .Some(nodes) => {
+            let nit = nodes.clone()
+            let ngo = true
+            while ngo {
+                match nit.next_elem()? {
+                    .Some(n) => {
+                        f.nodes_count += 1
+                        match n.opt_field("scale")? {
+                            .Some(sc) => {
+                                let sit = sc.clone()
+                                let sgo = true
+                                while sgo {
+                                    match sit.next_elem()? {
+                                        .Some(v) => {
+                                            let av = std.f64.abs(v.as_f64()?)
+                                            if av > f.node_scale_max {
+                                                f.node_scale_max = av
+                                            }
+                                        },
+                                        .None => sgo = false,
+                                    }
+                                }
+                            },
+                            .None => (),
+                        }
+                    },
+                    .None => ngo = false,
+                }
+            }
+        },
+        .None => (),
+    }
+
+    match doc.get_field("scenes")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            let count: u64 = 0
+            while go {
+                match it.next_elem()? {
+                    .Some(sc) => {
+                        count += 1
+                        f.scene_node_refs += field_len(sc, "nodes")?
+                    },
+                    .None => go = false,
+                }
+            }
+            f.scenes_count = count
+        },
+        .None => (),
+    }
+
+    match doc.get_field("accessors")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            let count: u64 = 0
+            while go {
+                match it.next_elem()? {
+                    .Some(ac) => {
+                        count += 1
+                        if has_key(ac, "sparse")? {
+                            f.sparse_count += 1
+                        }
+                    },
+                    .None => go = false,
+                }
+            }
+            f.accessors_count = count
+        },
+        .None => (),
+    }
+
+    match doc.get_field("buffers")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            while go {
+                match it.next_elem()? {
+                    .Some(b) => {
+                        if has_key(b, "uri")? {
+                            f.buffers_external_uri += 1
+                        }
+                    },
+                    .None => go = false,
+                }
+            }
+        },
+        .None => (),
+    }
+    f.buffer_views_count = field_len(doc, "bufferViews")?
+
+    match doc.get_field("extensionsUsed")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            while go {
+                match it.next_elem()? {
+                    .Some(v) => f.ext_used.push(v.as_str()?),
+                    .None => go = false,
+                }
+            }
+        },
+        .None => (),
+    }
+    match doc.get_field("extensionsRequired")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            while go {
+                match it.next_elem()? {
+                    .Some(v) => f.ext_req.push(v.as_str()?),
+                    .None => go = false,
+                }
+            }
+        },
+        .None => (),
+    }
+
+    let bbox = compute_bbox(doc)?
+    f.bbox_cx = bbox.cx
+    f.bbox_cy = bbox.cy
+    f.bbox_cz = bbox.cz
+    f.bbox_ex = bbox.ex
+    f.bbox_ey = bbox.ey
+    f.bbox_ez = bbox.ez
+    f.bbox_max_extent = bbox.max_extent
+    f.bbox_prims = bbox.prims
+    let world_max = bbox.max_extent * f.node_scale_max
+    f.fit_scale = 1.6 / std.f64.max(world_max, 1e-6)
+}
+
+pub fn extract_features(data: [u8]) -> Feat {
+    match parse_glb_json_bytes(data) {
+        .Err(msg) => {
+            let o = feat_new()
+            o.parse_error = "ValueError: ${msg}"
+            o
+        },
+        .Ok(json) => {
+            let f2 = feat_new()
+            let r: Option<bool> = try {
+                let _ = extract_doc(mut f2, json.view_of())?
+                .Some(true)
+            } catch {
+                std.json.Bad { .. } => .Some(false),
+            }
+            match r {
+                .Some(true) => {
+                    f2.parse_ok = true
+                    f2
+                },
+                _ => {
+                    let o = feat_new()
+                    o.parse_error = "JSONDecodeError: bad JSON chunk"
+                    o
+                },
+            }
+        },
+    }
+}
+
+// ---------------------------------------------------------------- HTTP (curl subprocess)
+
+pub struct SrcInfo { pub sha: Option<str>, pub date: Option<str>, pub error: Option<str> }
+
+pub fn parse_github_commit(body: str) -> (Option<str>, Option<str>) {
+    let b = std.bytes.of_str(body)
+    let c = std.json.Cursor.new(b.view_of())
+    let sha: Option<str> = try { c.opt_str("sha")? } catch { std.json.Bad { .. } => Option.None }
+    let date: Option<str> = try {
+        let d: Option<str> = match c.get_field("commit")? {
+            .Some(commit) => {
+                let e: Option<str> = match commit.get_field("committer")? {
+                    .Some(committer) => {
+                        let g: Option<str> = committer.opt_str("date")?
+                        g
+                    },
+                    .None => Option.None,
+                }
+                e
+            },
+            .None => Option.None,
+        }
+        d
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    (sha, date)
+}
+
+pub fn fetch_main_sha(mut log: str) -> SrcInfo needs { std.sys.Process } {
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: "/usr/bin/curl",
+            args: ["-s", "-m", "20", "-H", "User-Agent: hwaro-gltf-coverage-probe/1.0", MAIN_API],
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 0,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .None => {
+            log_line(mut log, "SOURCE main_sha unavailable (IoError: curl spawn failed)")
+            let cmsg = "IoError: curl spawn failed"
+            SrcInfo { sha: Option.None, date: Option.None, error: .Some(cmsg) }
+        },
+        .Some(out) => {
+            let ok = match out.status {
+                std.sys.Exit.Code { code } => code == 0,
+                std.sys.Exit.Signal { number } => { let _n = number; false },
+                std.sys.Exit.Unknown => false,
+            }
+            let parsed = parse_github_commit(out.stdout)
+            let sha_opt = parsed.0
+            let date_opt = parsed.1
+            match sha_opt {
+                .Some(sha) => {
+                    if ok {
+                        match date_opt {
+                            .Some(date) => log_line(mut log, "SOURCE main_sha=${sha} main_commit_date=${date}"),
+                            .None => log_line(mut log, "SOURCE main_sha=${sha} main_commit_date=None"),
+                        }
+                        SrcInfo { sha: .Some(sha), date: date_opt, error: Option.None }
+                    } else {
+                        let msg = "CurlError: curl exit=${out.elapsed_ms}ms"
+                        log_line(mut log, "SOURCE main_sha unavailable (${msg})")
+                        SrcInfo { sha: Option.None, date: Option.None, error: .Some(msg) }
+                    }
+                },
+                .None => {
+                    let msg = "CurlError: curl exit=${out.elapsed_ms}ms"
+                    log_line(mut log, "SOURCE main_sha unavailable (${msg})")
+                    SrcInfo { sha: Option.None, date: Option.None, error: .Some(msg) }
+                },
+            }
+        },
+    }
+}
+
+// ---------------------------------------------------------------- daemon / socket
+
+fn send_all(raw: i32, data: [u8]) needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        std.sys.Net.send(f, data)?
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => (),
+    }
+}
+
+fn recv_line(raw: i32, mut buf: std.bytes.Bytes, max_bytes: u64) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        let more = true
+        while more {
+            let n = std.sys.Net.recv_upto(f, mut buf, max_bytes)?
+            if n == 0 {
+                more = false
+            } else {
+                let nl = std.bytes.find_byte(buf.view_of(), 0, buf.len(), '\n')
+                if nl < buf.len() { more = false }
+            }
+        }
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => buf.len(),
+    }
+}
+
+fn close_raw(raw: i32) needs { std.sys.Net } {
+    let f = std.os.from_raw(raw)
+    std.sys.Net.close_quiet(move f)
+}
+
+pub fn sock_call(sock: str, req: str) -> Result<str, str> needs { std.sys.Unix, std.sys.Net } {
+    let fd_opt: Option<std.os.Fd> = try {
+        .Some(std.sys.Unix.connect(sock)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match fd_opt {
+        .None => .Err("connect failed: ${sock}"),
+        .Some(c) => {
+            let raw = std.os.into_raw(move c)
+            let bytes = std.bytes.of_str(req)
+            let buf = std.bytes.Bytes.with_capacity(262144)
+            let out: Result<str, str> = try {
+                send_all(raw, bytes.view_of())?
+                let _ = recv_line(raw, mut buf, 262144)?
+                .Ok(buf.to_str() ?? "")
+            } catch {
+                std.sys.IoError { .. } => .Err("io error on ${sock}"),
+            }
+            close_raw(raw)
+            out
+        },
+    }
+}
+
+pub fn is_up(sock: str) -> bool needs { std.sys.Unix, std.sys.Net } {
+    match sock_call(sock, "{\"op\":\"ping\"}\n") {
+        .Ok(line) => line.contains("\"ok\":true"),
+        .Err(_) => false,
+    }
+}
+
+pub struct DaemonInfo { pub pid: u64, pub ready: bool }
+
+pub fn sh_capture(script: str, args: [str]) -> Option<str> needs { std.sys.Process } {
+    let argv = Vec.new<str>()
+    argv.push("-c")
+    argv.push(script.clone())
+    argv.push("sh")
+    let i: u64 = 0
+    while i < args.len() {
+        argv.push(args[i].clone())
+        i += 1
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: "/bin/sh",
+            args: argv,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 0,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .Some(o) => .Some(o.stdout),
+        .None => .None,
+    }
+}
+
+pub fn build_daemon(mut log: str) -> bool needs { std.sys.Process } {
+    log_line(mut log, "BUILD cargo build --release --bins --examples (cwd=.)")
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: "cargo",
+            args: ["build", "--release", "--bins", "--examples"],
+            cwd: ".",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 0,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .None => {
+            log_line(mut log, "BUILD FAIL exit=-1")
+            false
+        },
+        .Some(out) => {
+            let lines = out.stdout.trim().split("\n")
+            if lines.len() > 0 {
+                log_line(mut log, "BUILD last: ${lines[lines.len() - 1].clone()}")
+            }
+            let ok = match out.status {
+                std.sys.Exit.Code { code } => code == 0,
+                std.sys.Exit.Signal { number } => { let _n = number; false },
+                std.sys.Exit.Unknown => false,
+            }
+            if ok { return true }
+            log_line(mut log, "BUILD FAIL exit=1")
+            let n = lines.len()
+            let from = if n > 30 { n - 30 } else { 0 }
+            let i = from
+            while i < n {
+                log_line(mut log, "BUILD  ${lines[i].clone()}")
+                i += 1
+            }
+            false
+        },
+    }
+}
+
+pub fn pid_alive(pid: u64) -> bool needs { std.sys.Process } {
+    if pid == 0 { return false }
+    let args = Vec.new<str>()
+    args.push("${pid}")
+    let out = sh_capture("kill -0 \"$1\" 2>/dev/null && echo alive || echo dead", args.view_of()) ?? ""
+    out.contains("alive")
+}
+
+pub fn kill_pid(pid: u64) needs { std.sys.Process } {
+    if pid == 0 { return }
+    let args = Vec.new<str>()
+    args.push("${pid}")
+    let _ = sh_capture("kill -9 \"$1\" 2>/dev/null || true", args.view_of())
+}
+
+pub fn start_daemon(mut log: str, stage3: str) -> DaemonInfo needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net } {
+    let _ = try { std.sys.Fs.make_dir_all(PROBE_DIR)?; true } catch { std.sys.IoError { .. } => false }
+    if std.sys.Fs.exists(DAEMON_ROOT) ?? false {
+        let _ = try { std.sys.Fs.remove_tree(DAEMON_ROOT)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let _ = try { std.sys.Fs.make_dir_all(DAEMON_ROOT)?; true } catch { std.sys.IoError { .. } => false }
+    if std.sys.Fs.exists(SOCK_PATH) ?? false {
+        let _ = try { std.sys.Fs.remove(SOCK_PATH)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let script = "\"$1\" daemon --root \"$2\" --sock \"$3\" >> \"$4\" 2>&1 & echo $!"
+    let args = Vec.new<str>()
+    args.push(HWAROD.clone())
+    args.push("${stage3}/${DAEMON_ROOT}")
+    args.push("${stage3}/${SOCK_PATH}")
+    args.push("${stage3}/${DAEMON_LOG}")
+    let pid_s = sh_capture(script, args.view_of()) ?? ""
+    let pid = std.num.parse_u64(pid_s.trim()) ?? 0
+    log_line(mut log, "DAEMON start pid=${pid} root=${stage3}/${DAEMON_ROOT} sock=${stage3}/${SOCK_PATH}")
+    let ready = false
+    let t0 = std.sys.Clock.now()
+    while std.sys.Clock.now() < t0 + 20_000_000_000 {
+        if is_up(SOCK_PATH) {
+            ready = true
+            break
+        }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    if !ready {
+        log_line(mut log, "DAEMON not ready (exit=None)")
+        kill_pid(pid)
+        return DaemonInfo { pid: pid, ready: false }
+    }
+    log_line(mut log, "DAEMON ready")
+    DaemonInfo { pid: pid, ready: true }
+}
+
+pub fn stop_daemon(mut log: str, di: DaemonInfo) needs { std.sys.Unix, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if di.pid == 0 { return }
+    match sock_call(SOCK_PATH, "{\"op\":\"shutdown\"}\n") {
+        .Ok(_) => (),
+        .Err(e) => log_line(mut log, "DAEMON shutdown call error: ${e}"),
+    }
+    let i: u64 = 0
+    while i < 50 && pid_alive(di.pid) {
+        std.sys.Clock.sleep(std.time.millis(100))
+        i += 1
+    }
+    if pid_alive(di.pid) {
+        kill_pid(di.pid)
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    if std.sys.Fs.exists(SOCK_PATH) ?? false {
+        let _ = try { std.sys.Fs.remove(SOCK_PATH)?; true } catch { std.sys.IoError { .. } => false }
+        log_line(mut log, "DAEMON socket removed")
+    }
+    log_line(mut log, "DAEMON stopped exit=0")
+}
+
+// ---------------------------------------------------------------- scene + probe
+
+pub fn scene_for(name: str, f: Feat) -> str {
+    let S = py_repr_f64(f.fit_scale)
+    let CX = py_repr_f64(f.bbox_cx)
+    let CY = py_repr_f64(f.bbox_cy)
+    let CZ = py_repr_f64(f.bbox_cz)
+    let s = ""
+    s.push("const W = params.width;\n")
+    s.push("const H = params.height;\n")
+    s.push("const S = ${S};\n")
+    s.push("const CX = ${CX};\n")
+    s.push("const CY = ${CY};\n")
+    s.push("const CZ = ${CZ};\n")
+    s.push("const cv = hw.canvas(W, H, [0.03, 0.04, 0.06, 1.0]);\n")
+    s.push("const model = hw.kit.gltf(\"run/gltf_probe/samples/${name}.glb\");\n")
+    s.push("if (!model.nodes.length) throw new Error(\"PROBE_EMPTY_NODES: model.nodes is empty\");\n")
+    s.push("const cam = hw.kit.camera({ fov: 50, pos: [CX * S, CY * S, CZ * S + 3.2], lookAt: [CX * S, CY * S, CZ * S] });\n")
+    s.push("hw.kit.light({ dir: [0.35, 0.55, 0.75], color: [1, 1, 1], intensity: 1, ambient: 0.3 });\n")
+    s.push("let drawn = 0;\n")
+    s.push("for (const n of model.nodes) {\n")
+    s.push("  hw.kit.draw(cv, { mesh:n.mesh, camera:cam, pos:[n.pos[0]*S, n.pos[1]*S, n.pos[2]*S], rot:n.rot, scale:n.scale*S });\n")
+    s.push("  drawn += 1;\n")
+    s.push("}\n")
+    s.push("console.log(\"PROBE_MODEL path=\" + model.path + \" bytes=\" + model.bytes + \" prims=\" + model.prims.length +\n")
+    s.push("  \" nodes=\" + model.nodes.length + \" animations=\" + model.animations.length +\n")
+    s.push("  \" duration=\" + model.duration + \" fit_scale=\" + S + \" center=\" + CX + \",\" + CY + \",\" + CZ +\n")
+    s.push("  \" nodes_drawn=\" + drawn);\n")
+    s.push("const info = hw.renderFramePng(cv, \"frame_%04d.png\");\n")
+    s.push("console.log(\"PROBE_FRAME ok=\" + info.ok + \" center=\" + info.center.join(\",\") +\n")
+    s.push("  \" expected=\" + info.expected.join(\",\") + \" corner=\" + info.corner.join(\",\") +\n")
+    s.push("  \" nodes_drawn=\" + drawn);\n")
+    s.push("if (!info.ok) {\n")
+    s.push("  throw new Error(\"PROBE_PIXEL_SELF_CHECK failed center=\" + info.center.join(\",\") +\n")
+    s.push("    \" expected=\" + info.expected.join(\",\") + \" corner=\" + info.corner.join(\",\"));\n")
+    s.push("}\n")
+    s
+}
+
+pub struct ProbeRes {
+    pub scene_submitted: bool,
+    pub session_id: str,
+    pub job_id: str,
+    pub job_status: Option<str>,
+    pub error: Option<str>,
+    pub error_core: Option<str>,
+    pub render_ok: bool,
+    pub frame_png: str,
+    pub frame_png_bytes: u64,
+    pub result_status: Option<str>,
+    pub mp4: Option<str>,
+    pub mp4_bytes: u64,
+    pub js_log: Vec<str>,
+}
+
+pub fn probe_new() -> ProbeRes {
+    ProbeRes {
+        scene_submitted: false,
+        session_id: "",
+        job_id: "",
+        job_status: .None,
+        error: .None,
+        error_core: .None,
+        render_ok: false,
+        frame_png: "",
+        frame_png_bytes: 0,
+        result_status: .None,
+        mp4: .None,
+        mp4_bytes: 0,
+        js_log: Vec.new<str>(),
+    }
+}
+
+fn jget(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let r: Option<std.json.Cursor> = try { c.get_field(key)? } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+fn jstr(c: std.json.Cursor, key: str) -> Option<str> {
+    let r: Option<str> = try { c.opt_str(key)? } catch { std.json.Bad { .. } => Option.None }
+    r
+}
+
+fn ju64(c: std.json.Cursor, key: str) -> Option<u64> {
+    let r: Option<u64> = try { c.opt_u64(key)? } catch { std.json.Bad { .. } => Option.None }
+    r
+}
+
+fn jbool(c: std.json.Cursor, key: str) -> bool {
+    let r: bool = try { c.bool_or(key, false)? } catch { std.json.Bad { .. } => false }
+    r
+}
+
+pub fn probe_model(mut log: str, name: str, f: Feat, stage3: str) -> ProbeRes needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    let res = probe_new()
+    let scene = scene_for(name, f)
+    let req = "{\"op\":\"create_session\",\"script\":${json_quote(scene)},\"seed\":${SEED},\"params\":{\"width\":${W},\"height\":${H},\"frames\":${FRAMES},\"fps\":24}}\n"
+    match sock_call(SOCK_PATH, req) {
+        .Err(e) => {
+            res.error = .Some("daemon_call failed: ${e}")
+            log_line(mut log, "PROBE ${name} EXCEPTION ${e}")
+            return res
+        },
+        .Ok(reply) => {
+            let rb = std.bytes.of_str(reply)
+            let cr = std.json.Cursor.new(rb.view_of())
+            if !jbool(cr, "ok") {
+                let err = "create_session rejected: ${reply.trim()}"
+                log_line(mut log, "PROBE ${name} CREATE_FAIL ${err}")
+                res.error = .Some(err)
+                return res
+            }
+            let sid = jstr(cr, "session_id") ?? ""
+            res.session_id = sid.clone()
+            let sreq = "{\"op\":\"submit\",\"session_id\":${json_quote(sid)}}\n"
+            match sock_call(SOCK_PATH, sreq) {
+                .Err(e) => {
+                    res.error = .Some("daemon_call failed: ${e}")
+                    log_line(mut log, "PROBE ${name} EXCEPTION ${e}")
+                    return res
+                },
+                .Ok(sreply) => {
+                    let sb = std.bytes.of_str(sreply)
+                    let sr = std.json.Cursor.new(sb.view_of())
+                    if !jbool(sr, "ok") {
+                        let err = "submit rejected: ${sreply.trim()}"
+                        log_line(mut log, "PROBE ${name} SUBMIT_FAIL ${err}")
+                        res.error = .Some(err)
+                        return res
+                    }
+                    let jid = jstr(sr, "job_id") ?? ""
+                    res.job_id = jid.clone()
+                    res.scene_submitted = true
+                    log_line(mut log, "PROBE ${name} session=${sid} job=${jid} submitted")
+
+                    let state = ""
+                    let frames_done: Option<u64> = .None
+                    let elapsed_ms: Option<u64> = .None
+                    let job_error: Option<str> = .None
+                    let t0 = std.sys.Clock.now()
+                    let go = true
+                    while go {
+                        if std.sys.Clock.now() > t0 + 60_000_000_000 {
+                            res.error = .Some("probe timeout before status")
+                            log_line(mut log, "PROBE ${name} TIMEOUT")
+                            return res
+                        }
+                        let streq = "{\"op\":\"status\",\"job_id\":${json_quote(jid)}}\n"
+                        match sock_call(SOCK_PATH, streq) {
+                            .Err(e) => {
+                                res.error = .Some("status failed: ${e}")
+                                log_line(mut log, "PROBE ${name} EXCEPTION ${e}")
+                                return res
+                            },
+                            .Ok(streply) => {
+                                let stb = std.bytes.of_str(streply)
+                                let stc = std.json.Cursor.new(stb.view_of())
+                                if !jbool(stc, "ok") {
+                                    let err = "status rejected: ${streply.trim()}"
+                                    log_line(mut log, "PROBE ${name} STATUS_FAIL ${err}")
+                                    res.error = .Some(err)
+                                    return res
+                                }
+                                match jget(stc, "job") {
+                                    .Some(job) => {
+                                        state = jstr(job, "status") ?? ""
+                                        frames_done = ju64(job, "frames_done")
+                                        elapsed_ms = ju64(job, "elapsed_ms")
+                                        job_error = jstr(job, "error")
+                                        if state == "done" || state == "failed" || state == "canceled" {
+                                            go = false
+                                        }
+                                    },
+                                    .None => {
+                                        go = false
+                                    },
+                                }
+                            },
+                        }
+                        if go {
+                            std.sys.Clock.sleep(std.time.millis(100))
+                        }
+                    }
+                    res.job_status = .Some(state.clone())
+                    if state != "done" {
+                        let core: Option<str> = match job_error.clone() {
+                            .Some(e) => extract_error_core(e),
+                            .None => Option.None,
+                        }
+                        log_line(mut log, "PROBE ${name} status=${state} error=${opt_py(job_error.clone())}")
+                        match core.clone() {
+                            .Some(c) => log_line(mut log, "PROBE ${name} error_core=${c}"),
+                            .None => (),
+                        }
+                        res.error = job_error
+                        res.error_core = core
+                        return res
+                    }
+                    log_line(mut log, "PROBE ${name} status=done frames_done=${opt_u64_py(frames_done)} elapsed_ms=${opt_u64_py(elapsed_ms)}")
+
+                    let rreq = "{\"op\":\"result\",\"job_id\":${json_quote(jid)}}\n"
+                    match sock_call(SOCK_PATH, rreq) {
+                        .Ok(rreply) => {
+                            let rrb = std.bytes.of_str(rreply)
+                            let rrc = std.json.Cursor.new(rrb.view_of())
+                            if jbool(rrc, "ok") {
+                                match jget(rrc, "job") {
+                                    .Some(rjob) => {
+                                        res.mp4 = jstr(rjob, "mp4")
+                                        res.mp4_bytes = ju64(rjob, "mp4_bytes") ?? 0
+                                    },
+                                    .None => (),
+                                }
+                            }
+                        },
+                        .Err(_) => (),
+                    }
+                    let art = "${stage3}/${DAEMON_ROOT}/artifacts/${jid}"
+                    let png = "${art}/frame_0000.png"
+                    if std.sys.Fs.exists(png) ?? false {
+                        res.frame_png = png.clone()
+                        let stt: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(png)?) } catch { std.sys.IoError { .. } => .None }
+                        match stt {
+                            .Some(sv) => { res.frame_png_bytes = sv.len },
+                            .None => (),
+                        }
+                    }
+                    let rj = "${art}/result.json"
+                    if std.sys.Fs.exists(rj) ?? false {
+                        let txt: Option<str> = try { .Some(std.sys.Fs.read_text(rj)?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None }
+                        match txt {
+                            .Some(text) => {
+                                let tb = std.bytes.of_str(text)
+                                let tc = std.json.Cursor.new(tb.view_of())
+                                res.result_status = jstr(tc, "status")
+                                match jget(tc, "js_log") {
+                                    .Some(arr) => {
+                                        let it = arr.clone()
+                                        let go2 = true
+                                        while go2 {
+                                            let step: Option<std.json.Cursor> = try { it.next_elem()? } catch { std.json.Bad { .. } => Option.None }
+                                            match step {
+                                                .Some(v) => {
+                                                    let sres: Option<str> = try { .Some(v.as_str()?) } catch { std.json.Bad { .. } => Option.None }
+                                                    match sres {
+                                                        .Some(line) => res.js_log.push(line),
+                                                        .None => (),
+                                                    }
+                                                },
+                                                .None => go2 = false,
+                                            }
+                                        }
+                                    },
+                                    .None => (),
+                                }
+                            },
+                            .None => (),
+                        }
+                    }
+                    let rs_done = match res.result_status {
+                        .Some(s) => s == "done",
+                        .None => false,
+                    }
+                    res.render_ok = state == "done" && res.frame_png_bytes > 0 && rs_done
+                    log_line(mut log, "PROBE ${name} render_ok=${py_bool(res.render_ok)} png_bytes=${res.frame_png_bytes} result_status=${opt_py(res.result_status)} mp4_bytes=${res.mp4_bytes}")
+                    if res.frame_png.len() > 0 {
+                        log_line(mut log, "PROBE ${name} frame_png=${res.frame_png}")
+                    }
+                    let i: u64 = 0
+                    while i < res.js_log.len() {
+                        log_line(mut log, "PROBE ${name} js_log: ${res.js_log[i].clone()}")
+                        i += 1
+                    }
+                    res
+                },
+            }
+        },
+    }
+}
+
+pub fn extract_error_core(error: str) -> Option<str> {
+    if error.len() == 0 { return .None }
+    let idx = find_sub(error, "Error:")
+    match idx {
+        .Some(at) => {
+            let n = error.len()
+            let i = at + 6
+            while i < n && (error.byte(i) == ' ' || error.byte(i) == '\t') {
+                i += 1
+            }
+            let s0 = i
+            let stop = false
+            while i < n && !stop {
+                if error.byte(i) == '"' { stop = true }
+                if !stop {
+                    if error.byte(i) == '\\' && i + 1 < n && error.byte(i + 1) == 'n' {
+                        stop = true
+                    } else {
+                        i += 1
+                    }
+                }
+            }
+            let out = ""
+            let k = s0
+            while k < i {
+                std.text.push_byte(mut out, error.byte(k))
+                k += 1
+            }
+            .Some(out.trim())
+        },
+        .None => {
+            let n = error.len()
+            let i: u64 = 0
+            while i < n && error.byte(i) != '\n' {
+                i += 1
+            }
+            let out = ""
+            let k: u64 = 0
+            while k < i {
+                std.text.push_byte(mut out, error.byte(k))
+                k += 1
+            }
+            .Some(out.trim())
+        },
+    }
+}
+
+pub fn find_sub(s: str, needle: str) -> Option<u64> {
+    let n = s.len()
+    let m = needle.len()
+    if m == 0 { return .Some(0) }
+    if m > n { return .None }
+    let i: u64 = 0
+    while i + m <= n {
+        let j: u64 = 0
+        let ok = true
+        while j < m {
+            if s.byte(i + j) != needle.byte(j) {
+                ok = false
+            }
+            j += 1
+        }
+        if ok { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn classify_failure(error: Option<str>, f: Feat) -> Option<str> {
+    let e = match error {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    let low = ascii_lower(e)
+    if low.contains("extensions") { return .Some("extensions") }
+    if low.contains("skins") { return .Some("skins") }
+    if low.contains("cameras") { return .Some("cameras") }
+    if low.contains("image/jpeg") || low.contains("jpeg") { return .Some("JPEG image") }
+    if low.contains("image/webp") || low.contains("webp") { return .Some("WebP image") }
+    if low.contains("alphamode") { return .Some("alphaMode") }
+    if low.contains("metallicroughness") { return .Some("metallicRoughness texture") }
+    if low.contains("occlusion") { return .Some("occlusion texture") }
+    if low.contains("normal") && low.contains("texture") { return .Some("normal texture") }
+    if low.contains("emissivetexture") || low.contains("emissive texture") { return .Some("emissive texture") }
+    if low.contains("emissivefactor") { return .Some("emissiveFactor") }
+    if low.contains("morph") || low.contains("targets") || low.contains("weights") { return .Some("morph targets/weights") }
+    if low.contains("scalar") && low.contains("output accessor") && low.contains("vec3") && (f.anim_morph_channels > 0 || f.morph_targets > 0) {
+        return .Some("morph targets/weights")
+    }
+    if low.contains("sparse") { return .Some("sparse accessor") }
+    if low.contains("external") || low.contains("uri") { return .Some("external buffer/image URI") }
+    if low.contains("mode") { return .Some("primitive mode") }
+    if low.contains("texture_budget") { return .Some("texture budget") }
+    if low.contains("node") || low.contains("transform") || low.contains("scale") { return .Some("node transform/scale") }
+    .Some("other")
+}
+
+// ---------------------------------------------------------------- features line formatting
+
+pub fn fmt_slots(f: Feat) -> str {
+    let s = "{"
+    s.push("'baseColor': ")
+    std.text.push_u64(mut s, f.slot_base)
+    s.push(", 'metallicRoughness': ")
+    std.text.push_u64(mut s, f.slot_mr)
+    s.push(", 'normal': ")
+    std.text.push_u64(mut s, f.slot_normal)
+    s.push(", 'occlusion': ")
+    std.text.push_u64(mut s, f.slot_occlusion)
+    s.push(", 'emissive': ")
+    std.text.push_u64(mut s, f.slot_emissive)
+    s.push("}")
+    s
+}
+
+pub fn fmt_tri(a: f64, b: f64, c: f64) -> str {
+    let s = "["
+    s.push(py_repr_f64(a))
+    s.push(", ")
+    s.push(py_repr_f64(b))
+    s.push(", ")
+    s.push(py_repr_f64(c))
+    s.push("]")
+    s
+}
+
+pub fn features_line(name: str, bytes: u64, md5: str, f: Feat) -> str {
+    let s = "FEATURES ${name} bytes=${bytes} md5=${md5} images=${f.images_count} mimes=${fmt_cnt_sorted(f.images_by_mime)} textures=${f.textures_count} materials=${f.materials_count} slots=${fmt_slots(f)} alpha=${fmt_cnt_order(f.alpha_modes)} doubleSided=${f.double_sided} extUsed=${fmt_pylist(f.ext_used)} extReq=${fmt_pylist(f.ext_req)} skins=${f.skins_count} anims=${f.animations_count} morphPrims=${f.morph_prims} morphTargets=${f.morph_targets} cameras=${f.cameras_count} prims=${f.prims_count} modes=${fmt_cnt_order(f.prim_modes)} sparse=${f.sparse_count} extent=${fmt_tri(f.bbox_ex, f.bbox_ey, f.bbox_ez)} fit_scale=${py_repr_f64(f.fit_scale)} center=${fmt_tri(f.bbox_cx, f.bbox_cy, f.bbox_cz)}"
+    s
+}
+
+// ---------------------------------------------------------------- summary axes
+
+pub struct Axes {
+    pub img_mime_samples: Cnt,
+    pub img_mime_total: Cnt,
+    pub slot_base: u64,
+    pub slot_mr: u64,
+    pub slot_normal: u64,
+    pub slot_occlusion: u64,
+    pub slot_emissive: u64,
+    pub base_tex_mats: u64,
+    pub mr_tex_mats: u64,
+    pub normal_tex_mats: u64,
+    pub occ_tex_mats: u64,
+    pub emissive_tex_mats: u64,
+    pub any_tex: u64,
+    pub alpha_non_opaque: u64,
+    pub alpha_mask: u64,
+    pub alpha_blend: u64,
+    pub double_sided: u64,
+    pub ext_used: u64,
+    pub ext_req: u64,
+    pub skins: u64,
+    pub anims: u64,
+    pub morph_targets: u64,
+    pub cameras: u64,
+    pub sparse: u64,
+    pub non_triangle: u64,
+    pub emissive_nonzero: u64,
+    pub external_uri: u64,
+}
+
+pub fn axes_new() -> Axes {
+    Axes {
+        img_mime_samples: Cnt.new(),
+        img_mime_total: Cnt.new(),
+        slot_base: 0,
+        slot_mr: 0,
+        slot_normal: 0,
+        slot_occlusion: 0,
+        slot_emissive: 0,
+        base_tex_mats: 0,
+        mr_tex_mats: 0,
+        normal_tex_mats: 0,
+        occ_tex_mats: 0,
+        emissive_tex_mats: 0,
+        any_tex: 0,
+        alpha_non_opaque: 0,
+        alpha_mask: 0,
+        alpha_blend: 0,
+        double_sided: 0,
+        ext_used: 0,
+        ext_req: 0,
+        skins: 0,
+        anims: 0,
+        morph_targets: 0,
+        cameras: 0,
+        sparse: 0,
+        non_triangle: 0,
+        emissive_nonzero: 0,
+        external_uri: 0,
+    }
+}
+
+pub fn axes_add(mut a: Axes, f: Feat) {
+    if !f.parse_ok { return }
+    let i: u64 = 0
+    while i < f.images_by_mime.order.len() {
+        let mime = f.images_by_mime.order[i].clone()
+        let cnt = Cnt.get(f.images_by_mime, mime.clone())
+        a.img_mime_samples.add(mime.clone())
+        a.img_mime_total.add_n(mime, cnt)
+        i += 1
+    }
+    a.slot_base += f.slot_base
+    a.slot_mr += f.slot_mr
+    a.slot_normal += f.slot_normal
+    a.slot_occlusion += f.slot_occlusion
+    a.slot_emissive += f.slot_emissive
+    if f.slot_base > 0 { a.base_tex_mats += 1 }
+    if f.slot_mr > 0 { a.mr_tex_mats += 1 }
+    if f.slot_normal > 0 { a.normal_tex_mats += 1 }
+    if f.slot_occlusion > 0 { a.occ_tex_mats += 1 }
+    if f.slot_emissive > 0 { a.emissive_tex_mats += 1 }
+    if f.slot_base > 0 || f.slot_mr > 0 || f.slot_normal > 0 || f.slot_occlusion > 0 || f.slot_emissive > 0 {
+        a.any_tex += 1
+    }
+    if Cnt.get(f.alpha_modes, "MASK") > 0 { a.alpha_mask += 1 }
+    if Cnt.get(f.alpha_modes, "BLEND") > 0 { a.alpha_blend += 1 }
+    if Cnt.get(f.alpha_modes, "MASK") > 0 || Cnt.get(f.alpha_modes, "BLEND") > 0 { a.alpha_non_opaque += 1 }
+    if f.double_sided > 0 { a.double_sided += 1 }
+    if f.emissive_nonzero > 0 { a.emissive_nonzero += 1 }
+    if f.ext_used.len() > 0 { a.ext_used += 1 }
+    if f.ext_req.len() > 0 { a.ext_req += 1 }
+    if f.skins_count > 0 { a.skins += 1 }
+    if f.animations_count > 0 { a.anims += 1 }
+    if f.morph_targets > 0 { a.morph_targets += 1 }
+    if f.cameras_count > 0 { a.cameras += 1 }
+    if f.sparse_count > 0 { a.sparse += 1 }
+    let non_tri = f.prims_count - Cnt.get(f.prim_modes, "4")
+    if non_tri > 0 { a.non_triangle += 1 }
+    if f.images_external_uri > 0 || f.buffers_external_uri > 0 { a.external_uri += 1 }
+}
+
+pub fn cnt_obj_order(c: Cnt) -> J {
+    let kvs = Vec.new<KJ>()
+    let i: u64 = 0
+    while i < c.order.len() {
+        let k = c.order[i].clone()
+        kvs.push(j_kv(k.clone(), J.Num(c.counts.lookup(k) ?? 0)))
+        i += 1
+    }
+    J.Obj(kvs)
+}
+
+pub fn cnt_obj_sorted(c: Cnt) -> J {
+    let pairs = c.sorted()
+    let kvs = Vec.new<KJ>()
+    let i: u64 = 0
+    while i < pairs.len() {
+        kvs.push(j_kv(pairs[i].key.clone(), J.Num(pairs[i].count)))
+        i += 1
+    }
+    J.Obj(kvs)
+}
+
+/// AXES object with keys sorted (json.dumps(sort_keys=True)); nested dicts sorted too.
+pub fn axes_json(a: Axes) -> J {
+    let kvs = Vec.new<KJ>()
+    kvs.push(j_kv("alphaMode_BLEND", J.Num(a.alpha_blend)))
+    kvs.push(j_kv("alphaMode_MASK", J.Num(a.alpha_mask)))
+    kvs.push(j_kv("alphaMode_non_opaque", J.Num(a.alpha_non_opaque)))
+    kvs.push(j_kv("animations", J.Num(a.anims)))
+    kvs.push(j_kv("any_material_texture", J.Num(a.any_tex)))
+    kvs.push(j_kv("baseColorTexture_materials", J.Num(a.base_tex_mats)))
+    kvs.push(j_kv("cameras", J.Num(a.cameras)))
+    kvs.push(j_kv("doubleSided", J.Num(a.double_sided)))
+    kvs.push(j_kv("emissiveFactor_nonzero", J.Num(a.emissive_nonzero)))
+    kvs.push(j_kv("emissiveTexture_materials", J.Num(a.emissive_tex_mats)))
+    kvs.push(j_kv("extensionsRequired", J.Num(a.ext_req)))
+    kvs.push(j_kv("extensionsUsed", J.Num(a.ext_used)))
+    kvs.push(j_kv("external_uri", J.Num(a.external_uri)))
+    kvs.push(j_kv("images_by_mime", cnt_obj_sorted(a.img_mime_samples)))
+    kvs.push(j_kv("images_total_by_mime", cnt_obj_sorted(a.img_mime_total)))
+    let slots = Vec.new<KJ>()
+    slots.push(j_kv("baseColor", J.Num(a.slot_base)))
+    slots.push(j_kv("emissive", J.Num(a.slot_emissive)))
+    slots.push(j_kv("metallicRoughness", J.Num(a.slot_mr)))
+    slots.push(j_kv("normal", J.Num(a.slot_normal)))
+    slots.push(j_kv("occlusion", J.Num(a.slot_occlusion)))
+    kvs.push(j_kv("material_slot_totals", J.Obj(slots)))
+    kvs.push(j_kv("metallicRoughnessTexture_materials", J.Num(a.mr_tex_mats)))
+    kvs.push(j_kv("morph_targets", J.Num(a.morph_targets)))
+    kvs.push(j_kv("non_triangle_mode", J.Num(a.non_triangle)))
+    kvs.push(j_kv("normalTexture_materials", J.Num(a.normal_tex_mats)))
+    kvs.push(j_kv("occlusionTexture_materials", J.Num(a.occ_tex_mats)))
+    kvs.push(j_kv("skins", J.Num(a.skins)))
+    kvs.push(j_kv("sparse_accessors", J.Num(a.sparse)))
+    J.Obj(kvs)
+}
+
+/// AXES object in insertion order (summary.axes_sample_counts).
+pub fn axes_json_order(a: Axes) -> J {
+    let kvs = Vec.new<KJ>()
+    kvs.push(j_kv("images_by_mime", cnt_obj_order(a.img_mime_samples)))
+    kvs.push(j_kv("images_total_by_mime", cnt_obj_order(a.img_mime_total)))
+    let slots = Vec.new<KJ>()
+    slots.push(j_kv("baseColor", J.Num(a.slot_base)))
+    slots.push(j_kv("metallicRoughness", J.Num(a.slot_mr)))
+    slots.push(j_kv("normal", J.Num(a.slot_normal)))
+    slots.push(j_kv("occlusion", J.Num(a.slot_occlusion)))
+    slots.push(j_kv("emissive", J.Num(a.slot_emissive)))
+    kvs.push(j_kv("material_slot_totals", J.Obj(slots)))
+    kvs.push(j_kv("baseColorTexture_materials", J.Num(a.base_tex_mats)))
+    kvs.push(j_kv("metallicRoughnessTexture_materials", J.Num(a.mr_tex_mats)))
+    kvs.push(j_kv("normalTexture_materials", J.Num(a.normal_tex_mats)))
+    kvs.push(j_kv("occlusionTexture_materials", J.Num(a.occ_tex_mats)))
+    kvs.push(j_kv("emissiveTexture_materials", J.Num(a.emissive_tex_mats)))
+    kvs.push(j_kv("any_material_texture", J.Num(a.any_tex)))
+    kvs.push(j_kv("alphaMode_non_opaque", J.Num(a.alpha_non_opaque)))
+    kvs.push(j_kv("alphaMode_MASK", J.Num(a.alpha_mask)))
+    kvs.push(j_kv("alphaMode_BLEND", J.Num(a.alpha_blend)))
+    kvs.push(j_kv("doubleSided", J.Num(a.double_sided)))
+    kvs.push(j_kv("extensionsUsed", J.Num(a.ext_used)))
+    kvs.push(j_kv("extensionsRequired", J.Num(a.ext_req)))
+    kvs.push(j_kv("skins", J.Num(a.skins)))
+    kvs.push(j_kv("animations", J.Num(a.anims)))
+    kvs.push(j_kv("morph_targets", J.Num(a.morph_targets)))
+    kvs.push(j_kv("cameras", J.Num(a.cameras)))
+    kvs.push(j_kv("sparse_accessors", J.Num(a.sparse)))
+    kvs.push(j_kv("non_triangle_mode", J.Num(a.non_triangle)))
+    kvs.push(j_kv("emissiveFactor_nonzero", J.Num(a.emissive_nonzero)))
+    kvs.push(j_kv("external_uri", J.Num(a.external_uri)))
+    J.Obj(kvs)
+}
+
+// ---------------------------------------------------------------- main flow
+
+pub struct Row {
+    pub name: str,
+    pub bytes: u64,
+    pub md5: str,
+    pub render_ok: bool,
+    pub job_status: Option<str>,
+    pub error: Option<str>,
+    pub error_core: Option<str>,
+    pub failure_class: Option<str>,
+    pub png_bytes: u64,
+    pub result_status: Option<str>,
+}
+
+pub struct SampleInfo {
+    pub name: str,
+    pub url: str,
+    pub file: str,
+    pub bytes: u64,
+    pub md5: str,
+    pub feat: Feat,
+}
+
+pub fn today_iso() -> str needs { std.sys.Clock } {
+    let ts = std.sys.Clock.wall()
+    let days = ts.ns / 86400000000000
+    let d = std.time.civil_from_days(days)
+    std.time.format_date(d)
+}
+
+pub fn abs_path(cwd: str, p: str) -> str {
+    if p.len() > 0 && p.byte(0) == '/' { return p.clone() }
+    "${cwd}/${p}"
+}
+
+pub fn md5_file(path: str) -> str needs { std.sys.Fs } {
+    let r: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    match r {
+        .Some(b) => hwaro_tools.md5.hex(b.view_of()),
+        .None => "None",
+    }
+}
+
+pub fn file_len(path: str) -> u64 needs { std.sys.Fs } {
+    let r: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(path)?) } catch { std.sys.IoError { .. } => .None }
+    match r {
+        .Some(st) => st.len,
+        .None => 0,
+    }
+}
+
+pub fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) ?? false
+}
+
+pub fn download_sample(mut log: str, name: str, force: bool) -> str needs { std.sys.Fs, std.sys.Process } {
+    let _ = try { std.sys.Fs.make_dir_all(SAMPLES_DIR)?; true } catch { std.sys.IoError { .. } => false }
+    let path = "${SAMPLES_DIR}/${name}.glb"
+    let url = "${RAW_BASE}/${name}/glTF-Binary/${name}.glb"
+    if file_exists(path) && file_len(path) > 0 && !force {
+        log_line(mut log, "SAMPLE ${name} cached bytes=${file_len(path)} md5=${md5_file(path)}")
+        return path
+    }
+    let tmp = "${SAMPLES_DIR}/${name}.glb.part"
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: "/usr/bin/curl",
+            args: ["-s", "-f", "-m", "60", "-H", "User-Agent: hwaro-gltf-coverage-probe/1.0", "-o", tmp.clone(), url.clone()],
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 0,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let ok_dl = match out_opt {
+        .Some(o) => match o.status {
+            std.sys.Exit.Code { code } => code == 0,
+            std.sys.Exit.Signal { number } => { let _n = number; false },
+            std.sys.Exit.Unknown => false,
+        },
+        .None => false,
+    }
+    if ok_dl && file_exists(tmp) && file_len(tmp) > 0 {
+        let _ = try { std.sys.Fs.rename(tmp, path)?; true } catch { std.sys.IoError { .. } => false }
+        log_line(mut log, "SAMPLE ${name} downloaded bytes=${file_len(path)} md5=${md5_file(path)} url=${url}")
+        return path
+    }
+    if file_exists(tmp) {
+        let _ = try { std.sys.Fs.remove(tmp)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    log_line(mut log, "SAMPLE ${name} DOWNLOAD_FAIL CurlError: exit url=${url}")
+    ""
+}
+
+pub fn emit_log(log: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let _ = try { std.sys.Fs.write(PROBE_LOG, std.bytes.of_str(log))?; true } catch { std.sys.IoError { .. } => false }
+    std.sys.Stdio.write_out(log) ?? ()
+}
+
+pub fn build_json_summary(today: str, src: SrcInfo, axes: Axes, rows: Vec<Row>, fclass: Cnt, ok_count: u64) -> J {
+    let root = Vec.new<KJ>()
+    root.push(j_kv("date", j_str(today)))
+    let srck = Vec.new<KJ>()
+    srck.push(j_kv("repo_url", j_str(REPO_URL)))
+    srck.push(j_kv("raw_base", j_str(RAW_BASE)))
+    srck.push(j_kv("main_commit_sha", j_opt_str(src.sha)))
+    srck.push(j_kv("main_commit_date", j_opt_str(src.date)))
+    srck.push(j_kv("main_sha_error", j_opt_str(src.error)))
+    root.push(j_kv("source", J.Obj(srck)))
+    let sumk = Vec.new<KJ>()
+    sumk.push(j_kv("total", J.Num(rows.len())))
+    sumk.push(j_kv("render_ok", J.Num(ok_count)))
+    let passed = Vec.new<J>()
+    let failed = Vec.new<J>()
+    let i: u64 = 0
+    while i < rows.len() {
+        if rows[i].render_ok {
+            passed.push(j_str(rows[i].name.clone()))
+        } else {
+            failed.push(j_str(rows[i].name.clone()))
+        }
+        i += 1
+    }
+    sumk.push(j_kv("passed", J.Arr(passed)))
+    sumk.push(j_kv("failed", J.Arr(failed)))
+    sumk.push(j_kv("failure_classes", cnt_obj_sorted(fclass)))
+    sumk.push(j_kv("axes_sample_counts", axes_json_order(axes)))
+    root.push(j_kv("summary", J.Obj(sumk)))
+    let rowsj = Vec.new<J>()
+    let r: u64 = 0
+    while r < rows.len() {
+        let rk = Vec.new<KJ>()
+        rk.push(j_kv("name", j_str(rows[r].name.clone())))
+        rk.push(j_kv("bytes", J.Num(rows[r].bytes)))
+        rk.push(j_kv("md5", j_str(rows[r].md5.clone())))
+        rk.push(j_kv("render_ok", J.Bool(rows[r].render_ok)))
+        rk.push(j_kv("job_status", j_opt_str(rows[r].job_status)))
+        rk.push(j_kv("error", j_opt_str(rows[r].error)))
+        rk.push(j_kv("error_core", j_opt_str(rows[r].error_core)))
+        rk.push(j_kv("failure_class", j_opt_str(rows[r].failure_class)))
+        rowsj.push(J.Obj(rk))
+        r += 1
+    }
+    root.push(j_kv("rows", J.Arr(rowsj)))
+    J.Obj(root)
+}
+
+pub fn coverage_json(today: str, src: SrcInfo, axes: Axes, rows: Vec<Row>, fclass: Cnt, ok_count: u64) -> str {
+    let js = build_json_summary(today, src, axes, rows, fclass, ok_count)
+    let out = ""
+    j_write_pretty(mut out, js, 0)
+    out.push("\n")
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let argv = std.os.args()
+    let force = false
+    let no_build = false
+    let i: u64 = 0
+    while i < argv.len() {
+        let a = argv.get_cloned(i) ?? ""
+        if a == "--download" {
+            force = true
+        } else if a == "--no-build" {
+            no_build = true
+        } else if a == "-h" || a == "--help" {
+            std.sys.Stdio.write_out("usage: gltf_coverage_probe.blood [--download] [--no-build]\n") ?? ()
+            return 0
+        } else {
+            let msg = "unknown argument: ${a}\n"
+            std.sys.Stdio.write_out(msg) ?? ()
+            return 2
+        }
+        i += 1
+    }
+    let stage3 = std.sys.Env.var("PWD") ?? "."
+    let _ = try { std.sys.Fs.make_dir_all(PROBE_DIR)?; true } catch { std.sys.IoError { .. } => false }
+    let log = ""
+    let today = today_iso()
+    log_line(mut log, "== glTF coverage probe date=${today} stage3=${stage3}")
+    let src = fetch_main_sha(mut log)
+
+    if !no_build {
+        if !build_daemon(mut log) {
+            log_line(mut log, "RESULT FAIL build")
+            emit_log(log)
+            return 1
+        }
+    }
+    if !file_exists(HWAROD) {
+        log_line(mut log, "ERROR hwarod binary missing: ${stage3}/${HWAROD}")
+        log_line(mut log, "RESULT FAIL missing binary")
+        emit_log(log)
+        return 1
+    }
+
+    let samples = Vec.new<SampleInfo>()
+    let names = sample_names()
+    let si: u64 = 0
+    while si < names.len() {
+        let name = names[si].clone()
+        let url = "${RAW_BASE}/${name}/glTF-Binary/${name}.glb"
+        let path = download_sample(mut log, name.clone(), force)
+        let bytes: u64 = if path.len() > 0 { file_len(path.clone()) } else { 0 }
+        let md5 = if path.len() > 0 { md5_file(path.clone()) } else { "None" }
+        let feat = if path.len() > 0 {
+            let fr: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+            match fr {
+                .Some(b) => extract_features(b.view_of()),
+                .None => feat_new(),
+            }
+        } else {
+            let no_file = feat_new()
+            no_file.parse_error = "file missing"
+            no_file
+        }
+        if feat.parse_ok {
+            log_line(mut log, features_line(name.clone(), bytes, md5.clone(), feat))
+        } else {
+            log_line(mut log, "FEATURES ${name} parse_ok=False error=${feat.parse_error}")
+        }
+        samples.push(SampleInfo { name: name.clone(), url: url, file: path, bytes: bytes, md5: md5, feat: feat })
+        si += 1
+    }
+
+    let di = start_daemon(mut log, stage3)
+    if !di.ready {
+        log_line(mut log, "RESULT FAIL daemon did not start")
+        emit_log(log)
+        return 1
+    }
+
+    let rows = Vec.new<Row>()
+    let axes = axes_new()
+    let fclass = Cnt.new()
+    let ri: u64 = 0
+    while ri < samples.len() {
+        if samples[ri].file.len() > 0 && file_exists(samples[ri].file.clone()) {
+            let pr = probe_model(mut log, samples[ri].name.clone(), samples[ri].feat, stage3)
+            let fc = classify_failure(pr.error, samples[ri].feat)
+            match fc.clone() {
+                .Some(c) => fclass.add(c),
+                .None => (),
+            }
+            axes_add(mut axes, samples[ri].feat)
+            rows.push(Row {
+                name: samples[ri].name.clone(),
+                bytes: samples[ri].bytes,
+                md5: samples[ri].md5.clone(),
+                render_ok: pr.render_ok,
+                job_status: pr.job_status,
+                error: pr.error,
+                error_core: pr.error_core,
+                failure_class: fc,
+                png_bytes: pr.frame_png_bytes,
+                result_status: pr.result_status,
+            })
+        } else {
+            log_line(mut log, "PROBE ${samples[ri].name} render_ok=False png_bytes=0 result_status=None mp4_bytes=0")
+            axes_add(mut axes, samples[ri].feat)
+            rows.push(Row {
+                name: samples[ri].name.clone(),
+                bytes: samples[ri].bytes,
+                md5: samples[ri].md5.clone(),
+                render_ok: false,
+                job_status: .None,
+                error: .Some("sample file missing (download failed)"),
+                error_core: .None,
+                failure_class: .Some("download failed"),
+                png_bytes: 0,
+                result_status: .None,
+            })
+        }
+        ri += 1
+    }
+    stop_daemon(mut log, di)
+
+    let passed = Vec.new<str>()
+    let failed = Vec.new<str>()
+    let passed_csv = ""
+    let failed_csv = ""
+    let ok_count: u64 = 0
+    let j: u64 = 0
+    while j < rows.len() {
+        if rows[j].render_ok {
+            ok_count += 1
+            passed.push(rows[j].name.clone())
+        } else {
+            failed.push(rows[j].name.clone())
+        }
+        j += 1
+    }
+    let a: u64 = 0
+    while a < passed.len() {
+        if a > 0 { passed_csv.push(",") }
+        passed_csv.push(passed[a].clone())
+        a += 1
+    }
+    let b: u64 = 0
+    while b < failed.len() {
+        if b > 0 { failed_csv.push(",") }
+        failed_csv.push(failed[b].clone())
+        b += 1
+    }
+    log_line(mut log, "")
+    log_line(mut log, "== SUMMARY total=${rows.len()} render_ok=${ok_count} failed=${failed.len()}")
+    log_line(mut log, "PASSED ${passed_csv}")
+    log_line(mut log, "FAILED ${failed_csv}")
+    log_line(mut log, "FAILURE_CLASSES ${j_to_compact(cnt_obj_sorted(fclass))}")
+    log_line(mut log, "AXES ${j_to_compact(axes_json(axes))}")
+    let r: u64 = 0
+    while r < rows.len() {
+        let erj = match rows[r].error {
+            .Some(e) => json_quote(e),
+            .None => "null",
+        }
+        log_line(mut log, "ROW ${rows[r].name} bytes=${rows[r].bytes} md5=${rows[r].md5} render_ok=${py_bool(rows[r].render_ok)} status=${opt_py(rows[r].job_status)} png_bytes=${rows[r].png_bytes} result_status=${opt_py(rows[r].result_status)} error=${erj}")
+        r += 1
+    }
+    log_line(mut log, "")
+    let js = build_json_summary(today, src, axes, rows, fclass, ok_count)
+    log_line(mut log, "JSON_SUMMARY ${j_to_pretty(js)}")
+    let cov = coverage_json(today, src, axes, rows, fclass, ok_count)
+    let w1 = try { std.sys.Fs.write(COVERAGE_JSON, std.bytes.of_str(cov))?; true } catch { std.sys.IoError { .. } => false }
+    if !w1 {
+        log_line(mut log, "WROTE FAIL ${abs_path(stage3, COVERAGE_JSON)}")
+    } else {
+        log_line(mut log, "WROTE ${abs_path(stage3, COVERAGE_JSON)}")
+    }
+    log_line(mut log, "WROTE ${abs_path(stage3, PROBE_LOG)}")
+    emit_log(log)
+    0
+}
+
+// ---------------------------------------------------------------- tests
+
+test "py_repr_f64 matches Python repr on sample values" {
+    assert py_repr_f64(0.00966893557437821) == "0.00966893557437821"
+    assert py_repr_f64(165.47840118408203) == "165.47840118408203"
+    assert py_repr_f64(5.499999995370319e-10) == "5.499999995370319e-10"
+    assert py_repr_f64(1.0) == "1.0"
+    assert py_repr_f64(0.0) == "0.0"
+    assert py_repr_f64(1e16) == "1e+16"
+    assert py_repr_f64(1e15) == "1000000000000000.0"
+    assert py_repr_f64(0.00001) == "1e-05"
+}
+
+test "Cnt keeps insertion order and sorts on demand" {
+    let c = Cnt.new()
+    c.add("b")
+    c.add("a")
+    c.add("b")
+    assert Cnt.get(c, "b") == 2
+    assert fmt_cnt_order(c) == "{'b': 2, 'a': 1}"
+    assert fmt_cnt_sorted(c) == "{'a': 1, 'b': 2}"
+    assert fmt_cnt_sorted(Cnt.new()) == "{}"
+}
+
+test "json writers reproduce python separators" {
+    let kvs = Vec.new<KJ>()
+    kvs.push(j_kv("a", J.Num(1)))
+    kvs.push(j_kv("b", J.Arr(Vec.new<J>())))
+    let o = J.Obj(kvs)
+    assert j_to_compact(o) == "{\"a\": 1, \"b\": []}"
+    let kvs2 = Vec.new<KJ>()
+    kvs2.push(j_kv("x", J.Null))
+    kvs2.push(j_kv("y", J.Bool(true)))
+    let o2 = J.Obj(kvs2)
+    assert j_to_pretty(o2) == "{\n  \"x\": null,\n  \"y\": true\n}"
+}
+
+test "parse_glb_json_bytes reads the JSON chunk of a minimal GLB" {
+    let body = "{\"asset\":{}}"
+    let g = Vec.new<u8>()
+    g.push_u32_le(0x46546C67)
+    g.push_u32_le(2)
+    g.push_u32_le(32)
+    g.push_u32_le(12)
+    g.push_u32_le(0x4E4F534A)
+    g.push_str(body)
+    let r = parse_glb_json_bytes(g.view_of())
+    match r {
+        .Ok(j) => {
+            assert j.len() == 12
+            assert (std.bytes.to_str(j.view_of()) ?? "") == "{\"asset\":{}}"
+        },
+        .Err(_) => assert false,
+    }
+}
+
+test "extract_features reads counts from a tiny glTF JSON document" {
+    let json = "{\"asset\":{\"version\":\"2.0\"},\"images\":[{\"mimeType\":\"image/png\"},{\"uri\":\"x.png\",\"mimeType\":\"image/jpeg\"}],\"textures\":[{}],\"samplers\":[{}],\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}},\"alphaMode\":\"BLEND\"},{\"pbrMetallicRoughness\":{}}],\"nodes\":[{\"scale\":[2.0,1.0,1.0]}],\"scenes\":[{\"nodes\":[0]}],\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"targets\":[{}]}]}],\"accessors\":[{\"min\":[-1.0,-2.0,-3.0],\"max\":[1.0,2.0,3.0]}],\"buffers\":[{}],\"bufferViews\":[{}]}"
+    let f = feat_new()
+    let r: Option<bool> = try {
+        let _ = extract_doc(mut f, std.bytes.of_str(json).view_of())?
+        .Some(true)
+    } catch {
+        std.json.Bad { .. } => .Some(false),
+    }
+    match r {
+        .Some(true) => {
+            assert f.images_count == 2
+            assert f.images_external_uri == 1
+            assert Cnt.get(f.images_by_mime, "image/png") == 1
+            assert Cnt.get(f.images_by_mime, "image/jpeg") == 1
+            assert f.textures_count == 1
+            assert f.materials_count == 2
+            assert f.slot_base == 1
+            assert Cnt.get(f.alpha_modes, "BLEND") == 1
+            assert f.node_scale_max == 2.0
+            assert f.prims_count == 1
+            assert f.morph_targets == 1
+            assert f.bbox_ex == 2.0
+            assert f.bbox_ey == 4.0
+            assert f.bbox_ez == 6.0
+            assert f.bbox_max_extent == 6.0
+            assert f.fit_scale == 1.6 / 12.0
+        },
+        _ => assert false,
+    }
+}

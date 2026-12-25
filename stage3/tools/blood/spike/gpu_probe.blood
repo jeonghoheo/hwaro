@@ -1,0 +1,213 @@
+namespace hwaro_tools.spike.gpu_probe
+
+// GPU spike for the Blood rewrite:
+//   1. Scans stage3/src/engine.rs for every wgpu:: symbol it uses and lists the symbols that
+//      have no Blood v0.0.22 binding (all of them: the toolchain store ships no wgpu binding;
+//      pkg/gpu is host-side core primitives only).
+//   2. Attempts an 8x8 fixed-color RGBA8Unorm GPU readback through a C ABI shim to Metal
+//      (spike/metal_readback.c: clear via MTLRenderPassDescriptor + getBytes readback),
+//      declared as an `extern service` (ffi in package.blood).
+//
+//   cd stage3/tools/blood && blood run -- ../../src/engine.rs
+//   (or blood run from tools/blood with the default path ../../src/engine.rs)
+//
+// Exit 0 when the symbol scan found symbols and the Metal readback returned 64 uniform
+// pixels equal to the fixed clear color (250, 128, 64, 255); 1 otherwise.
+
+extern service MetalProbe {
+    fn clear_8x8(r: f64, g: f64, b: f64, a: f64, mut out: [u8]) -> i32 = "metal_probe_clear_8x8";
+}
+
+pub struct SymbolScan { pub symbols: Vec<str>, pub occurrences: u64 }
+
+priv fn is_sym_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == ':'
+}
+
+/// Distinct `wgpu::[A-Za-z_:]+` tokens in source order of first use, then sorted; plus the
+/// total number of occurrences (same tokenization as `grep -oE 'wgpu::[A-Za-z_:]+'`).
+pub fn scan_wgpu_symbols(text: str) -> SymbolScan {
+    let counts = Map.new<str, u64>()
+    let order = Vec.new<str>()
+    let n = text.len()
+    let total: u64 = 0
+    let i: u64 = 0
+    while i + 6 <= n {
+        if text.byte(i) == 'w' && text.byte(i + 1) == 'g' && text.byte(i + 2) == 'p' && text.byte(i + 3) == 'u' && text.byte(i + 4) == ':' && text.byte(i + 5) == ':' {
+            let j: u64 = i + 6
+            let stop = j
+            while stop < n && is_sym_char(text.byte(stop)) { stop += 1 }
+            if stop > j {
+                let sym = ""
+                let k = i
+                while k < stop {
+                    std.text.push_byte(mut sym, text.byte(k))
+                    k += 1
+                }
+                total += 1
+                match counts.lookup_str(sym) {
+                    .Some(old) => counts.insert(sym, old + 1),
+                    .None => {
+                        order.push(sym.clone())
+                        counts.insert(sym, 1)
+                    },
+                }
+                i = stop
+            } else {
+                i += 1
+            }
+        } else {
+            i += 1
+        }
+    }
+    order.sort()
+    SymbolScan { symbols: order, occurrences: total }
+}
+
+/// True when the 256-byte RGBA8 buffer is 64 identical pixels equal to (r0, g0, b0, a0).
+pub fn pixels_match_fixed(px: [u8], r0: u8, g0: u8, b0: u8, a0: u8) -> bool {
+    if px.len() < 256 { return false }
+    let i: u64 = 0
+    while i < 64 {
+        let o = i * 4
+        if px[o] != r0 || px[o + 1] != g0 || px[o + 2] != b0 || px[o + 3] != a0 { return false }
+        i += 1
+    }
+    true
+}
+
+/// True when all 64 pixels equal pixel 0.
+pub fn pixels_uniform(px: [u8]) -> bool {
+    if px.len() < 256 { return false }
+    let i: u64 = 1
+    while i < 64 {
+        let o = i * 4
+        if px[o] != px[0] || px[o + 1] != px[1] || px[o + 2] != px[2] || px[o + 3] != px[3] { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn push_u8_csv(mut out: str, px: [u8], off: u64) {
+    std.text.push_u64(mut out, px[off].to_u64())
+    out.push(",")
+    std.text.push_u64(mut out, px[off + 1].to_u64())
+    out.push(",")
+    std.text.push_u64(mut out, px[off + 2].to_u64())
+    out.push(",")
+    std.text.push_u64(mut out, px[off + 3].to_u64())
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let argv = std.os.args()
+    let default_a = "../../src/engine.rs"
+    let default_b = "src/engine.rs"
+    let path = if argv.len() > 0 {
+        argv.get_cloned(0) ?? default_b
+    } else if (std.sys.Fs.exists(default_a) ?? false) {
+        default_a
+    } else {
+        default_b
+    }
+    let got: Option<str> = try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    let out = ""
+    let mut_exit_ok = false
+    let mut_syms: u64 = 0
+    out.push("gpu_probe: engine=${path}\n")
+    match got {
+        .None => {
+            out.push("gpu_probe: FAIL cannot read ${path}\n")
+        },
+        .Some(text) => {
+            out.push("gpu_probe: engine_bytes=${text.len()}\n")
+            let scan = scan_wgpu_symbols(text)
+            mut_syms = scan.symbols.len()
+            out.push("gpu_probe: wgpu_distinct=${scan.symbols.len()} wgpu_occurrences=${scan.occurrences}\n")
+            out.push("gpu_probe: blood_wgpu_binding=absent (v0.0.22 toolchain store has no wgpu binding; pkg/gpu is core primitives, not a wgpu API)\n")
+            out.push("gpu_probe: missing_wgpu_symbols=${scan.symbols.len()}\n")
+            for sym in scan.symbols {
+                out.push("  - ")
+                out.push(sym)
+                out.push("\n")
+            }
+            mut_exit_ok = mut_syms > 0
+        },
+    }
+    let lib_a = "/opt/homebrew/lib/libwgpu_native.dylib"
+    let lib_b = "/usr/local/lib/libwgpu_native.dylib"
+    let has_lib = (std.sys.Fs.exists(lib_a) ?? false) || (std.sys.Fs.exists(lib_b) ?? false)
+    let has_lib_s = if has_lib { "1" } else { "0" }
+    out.push("gpu_probe: wgpu_native_dylib=${has_lib_s}\n")
+
+    // 8x8 fixed-color readback attempt through Metal C ABI (extern service)
+    let buf = Vec.new<u8>()
+    for i in 0..256 { buf.push(0) }
+    let rc = provide { MetalProbe } {
+        MetalProbe.clear_8x8(250.0 / 255.0, 128.0 / 255.0, 64.0 / 255.0, 1.0, mut buf.slice_mut(0, 256))
+    }
+    out.push("gpu_probe: metal_ffi_readback rc=${rc}\n")
+    let readback_ok = rc == 0 && pixels_uniform(buf.view_of()) && pixels_match_fixed(buf.view_of(), 250, 128, 64, 255)
+    if rc == 0 {
+        out.push("gpu_probe: readback first_pixel=")
+        push_u8_csv(mut out, buf.view_of(), 0)
+        out.push(" last_pixel=")
+        push_u8_csv(mut out, buf.view_of(), 252)
+        out.push(" uniform=")
+        out.push(if pixels_uniform(buf.view_of()) { "true" } else { "false" })
+        out.push(" match_fixed_250_128_64_255=")
+        out.push(if pixels_match_fixed(buf.view_of(), 250, 128, 64, 255) { "true" } else { "false" })
+        out.push("\n")
+    }
+    if readback_ok {
+        out.push("gpu_probe: READBACK OK 8x8 RGBA8Unorm fixed color 250,128,64,255 via Metal C ABI\n")
+    } else {
+        out.push("gpu_probe: READBACK FAILED rc=${rc}\n")
+    }
+    let verdict = if mut_exit_ok && readback_ok { "PASS wgpu_binding=absent readback=ok" } else { "FAIL" }
+    out.push("gpu_probe: RESULT ${verdict}\n")
+    let wrote: bool = try {
+        std.sys.Stdio.write_out(out)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if wrote && mut_exit_ok && readback_ok { 0 } else { 1 }
+}
+
+test "scan finds distinct wgpu symbols and occurrences" {
+    let src = "let f: wgpu::TextureFormat = wgpu::TextureFormat::Rgba; use_(wgpu::TextureFormat::Rgba); wgpu::BufferUsages::COPY_DST; not_wgpu::Thing"
+    let s = scan_wgpu_symbols(src)
+    assert s.occurrences == 5
+    assert s.symbols.len() == 4
+    assert s.symbols[0] == "wgpu::BufferUsages::COPY_DST"
+    assert s.symbols[1] == "wgpu::TextureFormat"
+    assert s.symbols[2] == "wgpu::TextureFormat::Rgba"
+    assert s.symbols[3] == "wgpu::Thing"
+}
+
+test "pixels uniform and fixed checks" {
+    let buf = Vec.new<u8>()
+    for i in 0..64 {
+        buf.push(250)
+        buf.push(128)
+        buf.push(64)
+        buf.push(255)
+    }
+    assert pixels_uniform(buf.view_of())
+    assert pixels_match_fixed(buf.view_of(), 250, 128, 64, 255)
+    assert !pixels_match_fixed(buf.view_of(), 250, 128, 64, 254)
+    buf[0] = 249
+    assert !pixels_uniform(buf.view_of())
+    assert !pixels_match_fixed(buf.view_of(), 250, 128, 64, 255)
+}
+
+test "pixels_match_fixed rejects short buffers" {
+    let short: Vec<u8> = [1, 2, 3, 4]
+    assert !pixels_match_fixed(short.view_of(), 1, 2, 3, 4)
+    assert !pixels_uniform(short.view_of())
+}

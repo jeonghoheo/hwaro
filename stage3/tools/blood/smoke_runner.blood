@@ -1,0 +1,264 @@
+namespace hwaro_tools.smoke_runner
+
+// Blood generic smoke runner for stage3/smoke*.sh: runs one smoke script through bash
+// (std.sys.Process), echoes its output and verifies exit code 0 plus the script's own
+// success marker (mapped per script from the echo/grep lines in the scripts).
+//
+//   blood run hwaro_tools.smoke_runner.main -- <smoke-name> [stage3_dir] [script args...]
+//     <smoke-name>  "smoke", "smoke.sh", "smoke_gltf", "smoke_gltf.sh", ...
+//     stage3_dir    directory holding the scripts (default ".")
+//     script args   appended after the script path
+//
+// Prints the script's stdout/stderr, then
+//   "SMOKE_RUNNER OK smoke=<name> exit=0 marker=\"<marker>\" elapsed_ms=<ms>"   (exit 0)
+//   "SMOKE_RUNNER FAIL ..."                                                    (exit 1)
+// Unknown smoke names exit 2.
+
+pub fn strip_sh(name: str) -> str {
+    if name.ends_with(".sh") {
+        let out = ""
+        let n = name.len() - 3
+        let i: u64 = 0
+        while i < n {
+            std.text.push_byte(mut out, name.byte(i))
+            i += 1
+        }
+        out
+    } else {
+        name.clone()
+    }
+}
+
+/// success marker for each stage3 smoke script (grep-confirmed echo/verdict strings).
+pub fn marker_for(name: str) -> Option<str> {
+    let base = strip_sh(name)
+    if base == "smoke" { return .Some("KIT SMOKE OK") }
+    if base == "smoke_agentloop" { return .Some("AGENTLOOP SMOKE OK") }
+    if base == "smoke_gltf" { return .Some("GLTF SMOKE OK") }
+    if base == "smoke_gltf7" { return .Some("GLTF7 SMOKE OK") }
+    if base == "smoke_gltf8" { return .Some("GLTF8 SMOKE OK") }
+    if base == "smoke_gltfext" { return .Some("GLTFEXT SMOKE OK") }
+    if base == "smoke_gltfhard" { return .Some("GLTFHARD SMOKE OK") }
+    if base == "smoke_mcp" { return .Some("MCP SMOKE OK pass=10 fail=0") }
+    if base == "smoke_multitex" { return .Some("MULTITEX SMOKE OK") }
+    if base == "smoke_pbr9" { return .Some("PBR9 SMOKE OK") }
+    if base == "smoke_postfx" { return .Some("POSTFX SMOKE OK") }
+    if base == "smoke_scenefinish" { return .Some("SCENEFINISH SMOKE OK") }
+    if base == "smoke_stage10" { return .Some("STAGE10 SMOKE OK") }
+    if base == "smoke_stage11" { return .Some("STAGE11 SMOKE OK") }
+    if base == "smoke_teaser_asset" { return .Some("TEASER ASSET OK") }
+    if base == "smoke_teaser_body" { return .Some("TEASER BODY OK") }
+    if base == "smoke_teaser_characters" { return .Some("TEASER CHARACTERS OK") }
+    if base == "smoke_teaser_clay_couple" { return .Some("CLAY COUPLE SMOKE OK") }
+    if base == "smoke_teaser_clay_jeongho" { return .Some("CLAY JEONGHO SMOKE OK") }
+    if base == "smoke_teaser_clay_p2" { return .Some("CLAY P2 SMOKE OK") }
+    if base == "smoke_teaser_clay_p2_r3" { return .Some("CLAY P2 SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena" { return .Some("CLAY P3 RENA PROTO SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_b" { return .Some("CLAY P3 RENA PROTO B SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_color1" { return .Some("CLAY P3 RENA COLOR1 SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_face1" { return .Some("CLAY P3 RENA FACE1 SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_face2" { return .Some("CLAY P3 RENA FACE2 SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_face3" { return .Some("CLAY P3 RENA FACE3 SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_face3_turn" { return .Some("CLAY P3 RENA FACE3 TURN SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_face_base" { return .Some("CLAY P3 RENA FACE BASE SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_loop1" { return .Some("CLAY P3 RENA LOOP1 SMOKE OK") }
+    if base == "smoke_teaser_clay_p3_rena_loop2" { return .Some("CLAY P3 RENA LOOP2 SMOKE OK") }
+    if base == "smoke_teaser_clay_rena" { return .Some("CLAY RENA SMOKE OK") }
+    if base == "smoke_teaser_free_asset" { return .Some("TEASER FREE ASSET OK") }
+    if base == "smoke_teaser_rig" { return .Some("TEASER RIG OK") }
+    if base == "smoke_texlight" { return .Some("TEXLIGHT SMOKE OK") }
+    .None
+}
+
+pub fn all_names() -> Vec<str> {
+    let v = Vec.new<str>()
+    v.push("smoke")
+    v.push("smoke_agentloop")
+    v.push("smoke_gltf")
+    v.push("smoke_gltf7")
+    v.push("smoke_gltf8")
+    v.push("smoke_gltfext")
+    v.push("smoke_gltfhard")
+    v.push("smoke_mcp")
+    v.push("smoke_multitex")
+    v.push("smoke_pbr9")
+    v.push("smoke_postfx")
+    v.push("smoke_scenefinish")
+    v.push("smoke_stage10")
+    v.push("smoke_stage11")
+    v.push("smoke_teaser_asset")
+    v.push("smoke_teaser_body")
+    v.push("smoke_teaser_characters")
+    v.push("smoke_teaser_clay_couple")
+    v.push("smoke_teaser_clay_jeongho")
+    v.push("smoke_teaser_clay_p2")
+    v.push("smoke_teaser_clay_p2_r3")
+    v.push("smoke_teaser_clay_p3_rena")
+    v.push("smoke_teaser_clay_p3_rena_b")
+    v.push("smoke_teaser_clay_p3_rena_color1")
+    v.push("smoke_teaser_clay_p3_rena_face1")
+    v.push("smoke_teaser_clay_p3_rena_face2")
+    v.push("smoke_teaser_clay_p3_rena_face3")
+    v.push("smoke_teaser_clay_p3_rena_face3_turn")
+    v.push("smoke_teaser_clay_p3_rena_face_base")
+    v.push("smoke_teaser_clay_p3_rena_loop1")
+    v.push("smoke_teaser_clay_p3_rena_loop2")
+    v.push("smoke_teaser_clay_rena")
+    v.push("smoke_teaser_free_asset")
+    v.push("smoke_teaser_rig")
+    v.push("smoke_texlight")
+    v
+}
+
+pub fn build_command(dir: str, base: str, extra: [str]) -> std.sys.Command {
+    let args = Vec.new<str>()
+    args.push("${dir}/${base}.sh")
+    let i: u64 = 0
+    while i < extra.len() {
+        args.push(extra[i].clone())
+        i += 1
+    }
+    std.sys.Command {
+        program: "bash",
+        args: args,
+        cwd: dir.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+}
+
+pub fn exit_text(e: std.sys.Exit) -> str {
+    match e {
+        std.sys.Exit.Code { code } => "code=${code}",
+        std.sys.Exit.Signal { number } => "signal=${number}",
+        std.sys.Exit.Unknown => "unknown",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let argv = std.os.args()
+    if argv.len() == 0 {
+        std.sys.Stdio.eprintln("usage: smoke_runner.blood -- <smoke-name> [stage3_dir] [script args...]")
+        return 2
+    }
+    let name = argv.get_cloned(0) ?? ""
+    if name == "-h" || name == "--help" || name == "--list" {
+        let out = "usage: smoke_runner.blood -- <smoke-name> [stage3_dir] [script args...]\nsmokes:\n"
+        let names = all_names()
+        let k: u64 = 0
+        while k < names.len() {
+            out.push("  ")
+            out.push(names[k].clone())
+            out.push(" -> ")
+            match marker_for(names[k].clone()) {
+                .Some(m) => out.push(m),
+                .None => out.push("?"),
+            }
+            out.push("\n")
+            k += 1
+        }
+        std.sys.Stdio.write_out(out) ?? ()
+        return 0
+    }
+    let base = strip_sh(name)
+    let marker = match marker_for(base.clone()) {
+        .Some(m) => m,
+        .None => {
+            let msg = "SMOKE_RUNNER FAIL unknown smoke=${base} (see --list)\n"
+            std.sys.Stdio.write_out(msg) ?? ()
+            return 2
+        },
+    }
+    let dir = argv.get_cloned(1) ?? "."
+    let extra = Vec.new<str>()
+    let i: u64 = 2
+    while i < argv.len() {
+        extra.push(argv.get_cloned(i) ?? "")
+        i += 1
+    }
+    let script = "${dir}/${base}.sh"
+    let exists = try { std.sys.Fs.exists(script)? } catch { std.sys.IoError { .. } => false }
+    if !exists {
+        let msg = "SMOKE_RUNNER FAIL missing script ${script}\n"
+        std.sys.Stdio.write_out(msg) ?? ()
+        return 2
+    }
+    let cmd = build_command(dir.clone(), base.clone(), extra.view_of())
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(cmd)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let out = match out_opt {
+        .Some(o) => o,
+        .None => {
+            let msg = "SMOKE_RUNNER FAIL spawn bash ${script} failed\n"
+            std.sys.Stdio.write_out(msg) ?? ()
+            return 1
+        },
+    }
+    std.sys.Stdio.write_out(out.stdout) ?? ()
+    if out.stderr.len() > 0 {
+        std.sys.Stdio.write_out("\n[stderr]\n") ?? ()
+        std.sys.Stdio.write_out(out.stderr) ?? ()
+    }
+    let code_ok = match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        std.sys.Exit.Signal { number } => { let _n = number; false },
+        std.sys.Exit.Unknown => false,
+    }
+    let found = out.stdout.contains(marker)
+    if code_ok && found {
+        let msg = "SMOKE_RUNNER OK smoke=${base} exit=0 marker=\"${marker}\" elapsed_ms=${out.elapsed_ms}\n"
+        std.sys.Stdio.write_out(msg) ?? ()
+        0
+    } else {
+        let status_txt = exit_text(out.status)
+        let msg = "SMOKE_RUNNER FAIL smoke=${base} status=${status_txt} markerFound=${found} elapsed_ms=${out.elapsed_ms}\n"
+        std.sys.Stdio.write_out(msg) ?? ()
+        1
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "strip_sh removes a trailing .sh" {
+    assert strip_sh("smoke_gltf.sh") == "smoke_gltf"
+    assert strip_sh("smoke_gltf") == "smoke_gltf"
+    assert strip_sh("smoke") == "smoke"
+}
+
+test "all 35 smoke scripts have a success marker" {
+    let names = all_names()
+    assert names.len() == 35
+    let i: u64 = 0
+    while i < names.len() {
+        let m = marker_for(names[i].clone())
+        match m {
+            .Some(s) => assert s.len() > 0,
+            .None => assert false,
+        }
+        i += 1
+    }
+    assert marker_for("smoke.sh") == .Some("KIT SMOKE OK")
+    assert marker_for("smoke_gltf") == .Some("GLTF SMOKE OK")
+    assert marker_for("smoke_mcp.sh") == .Some("MCP SMOKE OK pass=10 fail=0")
+    match marker_for("not_a_smoke") {
+        .Some(_) => assert false,
+        .None => (),
+    }
+}
+
+test "build_command runs bash on the script inside stage3_dir" {
+    let cmd = build_command("/tmp/stage3", "smoke_gltf", Vec.new<str>().view_of())
+    assert cmd.program == "bash"
+    assert cmd.cwd == "/tmp/stage3"
+    assert cmd.args[0] == "/tmp/stage3/smoke_gltf.sh"
+    assert cmd.args.len() == 1
+    let extra = Vec.new<str>()
+    extra.push("--fast")
+    let cmd2 = build_command(".", "smoke", extra.view_of())
+    assert cmd2.args[0] == "./smoke.sh"
+    assert cmd2.args[1] == "--fast"
+}

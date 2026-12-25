@@ -1,0 +1,828 @@
+namespace hwaro_tools.make_gltf_fixtures
+
+// Blood port of stage3/tools/make_gltf_fixtures.py (1,590 lines, Python stdlib only).
+// Writes the twenty positive glTF fixtures (gltf_*.glb) and, with --negatives DIR, the nineteen
+// negative fixtures (neg_*.glb). Deterministic: the same bytes as the Python generator.
+//
+//   blood run hwaro_tools.make_gltf_fixtures.main -- [--out DIR] [--negatives DIR]
+//     (from stage3/tools/blood; --out defaults to "assets", the stage3/assets path when run
+//      from stage3, mirroring the Python script's <stage3>/assets root)
+//
+// The PNG IDAT bytes match Python's zlib.compress(..., 9) byte for byte through the system
+// libz (extern service Zlib + zlib_shim.c, package.blood ffi). Everything else is std-only.
+
+extern service Zlib {
+    fn compress2(mut dst: [u8], src: [u8], level: i32) -> i64 = "blood_zlib_compress2";
+}
+
+pub const W: u64 = 8
+pub const H: u64 = 8
+pub const S8_SIN45: f64 = 0.7071067811865476
+pub const JPEG_B64: str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/2wBDAQICAgICAgUDAwUKBwYHCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgr/wAARCAAQABADAREAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD53r8HP9aD6Ur/AFAP+ZM+a6/y/P8ApsPpSv8AUA/5kz//2Q=="
+
+// ---------------------------------------------------------------- zlib FFI (zlib_shim.c)
+
+/// zlib.compress2(src, level) bytes (matches Python zlib.compress(src, level)).
+pub fn zlib_compress2(src: [u8], level: i32) -> Vec<u8> needs { Zlib } {
+    let cap = src.len() + (src.len() >> 12) + (src.len() >> 14) + (src.len() >> 25) + 64
+    let dst = Vec.new<u8>()
+    let i: u64 = 0
+    while i < cap {
+        dst.push(0)
+        i += 1
+    }
+    let n = provide { Zlib } {
+        Zlib.compress2(mut dst.slice_mut(0, cap), src, level)
+    }
+    if n < 0 { return Vec.new<u8>() }
+    dst.slice(0, n.to_u64())
+}
+
+// ---------------------------------------------------------------- PNG
+
+pub fn crc32_parts(a: str, b: [u8]) -> u32 {
+    let tmp = Vec.new<u8>()
+    tmp.push_str(a)
+    tmp.push_bytes(b)
+    std.hash.crc32(tmp.view_of())
+}
+
+/// one PNG chunk: big-endian length, 4-byte kind, body, big-endian crc32(kind+body).
+pub fn png_chunk(kind: str, body: [u8]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    out.push_u32_be(body.len().to_u32())
+    out.push_str(kind)
+    out.push_bytes(body)
+    out.push_u32_be(crc32_parts(kind, body))
+    out
+}
+
+/// 8-bit RGBA PNG (filter None, zlib level 9) from raw scanline bytes.
+pub fn png_build(width: u32, height: u32, raw: [u8]) -> Vec<u8> needs { Zlib } {
+    let ihdr = Vec.new<u8>()
+    ihdr.push_u32_be(width)
+    ihdr.push_u32_be(height)
+    ihdr.push_byte(8)
+    ihdr.push_byte(6)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    ihdr.push_byte(0)
+    let idat = zlib_compress2(raw, 9)
+    let ihdr_chunk = png_chunk("IHDR", ihdr.view_of())
+    let idat_chunk = png_chunk("IDAT", idat.view_of())
+    let empty = Vec.new<u8>()
+    let iend_chunk = png_chunk("IEND", empty.view_of())
+    let out = Vec.new<u8>()
+    out.push_bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    out.push_bytes(ihdr_chunk.view_of())
+    out.push_bytes(idat_chunk.view_of())
+    out.push_bytes(iend_chunk.view_of())
+    out
+}
+
+pub enum Px { Quadrant, Mask, Blend, Mr, Occ, Emissive, Normal, Roughness, Green }
+
+/// pixel of the 8x8 test images (mirrors quadrant_rgba / the make_* px lambdas).
+pub fn pix8(k: Px, x: u64, y: u64) -> (u8, u8, u8, u8) {
+    match k {
+        Px.Quadrant => {
+            if (x == 3 || x == 4) && (y == 3 || y == 4) {
+                (128, 128, 128, 255)
+            } else if x < 4 && y < 4 {
+                (255, 0, 0, 255)
+            } else if x >= 4 && y < 4 {
+                (0, 255, 0, 255)
+            } else if x < 4 && y >= 4 {
+                (0, 0, 255, 255)
+            } else {
+                (255, 255, 0, 255)
+            }
+        },
+        Px.Mask => (255, 100, 0, if x < 4 { 255 } else { 0 }),
+        Px.Blend => (255, 100, 0, 128),
+        Px.Mr => if x < 4 { (0, 255, 0, 255) } else { (0, 64, 255, 255) },
+        Px.Occ => (128, 128, 128, 255),
+        Px.Emissive => (255, 128, 0, 255),
+        Px.Normal => if x < 4 { (128, 128, 255, 255) } else { (200, 100, 255, 255) },
+        Px.Roughness => {
+            let g: u8 = if x < 2 { 26 } else if x < 4 { 89 } else if x < 6 { 166 } else { 255 }
+            (0, g, if y < 4 { 0 } else { 255 }, 255)
+        },
+        Px.Green => (0, 255, 0, 255),
+    }
+}
+
+pub fn raw_8x8(k: Px) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for y in 0..H {
+        out.push(0)
+        for x in 0..W {
+            let p = pix8(k, x, y)
+            out.push(p.0)
+            out.push(p.1)
+            out.push(p.2)
+            out.push(p.3)
+        }
+    }
+    out
+}
+
+pub fn make_png() -> Vec<u8> needs { Zlib } {
+    let raw = raw_8x8(Px.Quadrant)
+    png_build(8, 8, raw.view_of())
+}
+
+pub fn make_png_kind(k: Px) -> Vec<u8> needs { Zlib } {
+    let raw = raw_8x8(k)
+    png_build(8, 8, raw.view_of())
+}
+
+/// 4096x4096 8-bit RGBA solid PNG (67,108,864 decoded bytes) zlib level 9.
+pub fn solid_png_4096(r: u8, g: u8, b: u8, a: u8) -> Vec<u8> needs { Zlib } {
+    let row = Vec.new<u8>()
+    row.push(0)
+    let j: u64 = 0
+    while j < 4096 {
+        row.push(r)
+        row.push(g)
+        row.push(b)
+        row.push(a)
+        j += 1
+    }
+    let raw = Vec.new<u8>()
+    let i: u64 = 0
+    while i < 4096 {
+        raw.push_bytes(row.view_of())
+        i += 1
+    }
+    png_build(4096, 4096, raw.view_of())
+}
+
+// ---------------------------------------------------------------- packing
+
+pub fn f32s(values: [f64]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for v in values {
+        let f: f32 = v.to_f32()
+        out.push_u32_le(std.f32.to_bits(f))
+    }
+    out
+}
+
+pub fn u16s(values: [u64]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for v in values {
+        out.push_u16_le(v.to_u16())
+    }
+    out
+}
+
+pub fn u8s(values: [u64]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for v in values {
+        out.push(v.to_u8())
+    }
+    out
+}
+
+pub fn push_views_json(mut s: str, bb: BinBuilder) {
+    s.push("[")
+    let i: u64 = 0
+    while i < bb.views.len() {
+        if i > 0 {
+            s.push(",")
+        }
+        s.push("{\"buffer\":0,\"byteOffset\":")
+        std.text.push_u64(mut s, bb.views[i].byte_offset)
+        s.push(",\"byteLength\":")
+        std.text.push_u64(mut s, bb.views[i].byte_length)
+        if bb.views[i].target != 0 {
+            s.push(",\"target\":")
+            std.text.push_u64(mut s, bb.views[i].target)
+        }
+        s.push("}")
+        i += 1
+    }
+    s.push("]")
+}
+
+// ---------------------------------------------------------------- BinBuilder / GLB
+
+@derive(Copy)
+pub struct ViewRec { pub byte_offset: u64, pub byte_length: u64, pub target: u64 }
+
+pub struct BinBuilder { pub data: Vec<u8>, pub views: Vec<ViewRec> }
+
+pub fn BinBuilder.new() -> BinBuilder {
+    BinBuilder { data: Vec.new<u8>(), views: Vec.new<ViewRec>() }
+}
+
+/// aligns the buffer to 4, appends payload, records the view; returns its index.
+pub fn BinBuilder.add_view(mut bb: BinBuilder, payload: [u8], target: u64) -> u64 {
+    while bb.data.len() % 4 != 0 {
+        bb.data.push(0)
+    }
+    let off = bb.data.len()
+    bb.data.push_bytes(payload)
+    bb.views.push(ViewRec { byte_offset: off, byte_length: payload.len(), target: target })
+    bb.views.len() - 1
+}
+
+/// common_geometry(uv): [-0.85,0.85]^2 quad POSITION, NORMAL +Z, uv, indices (4 views).
+pub fn BinBuilder.add_common_geometry(mut bb: BinBuilder, uv: [f64]) {
+    let _ = bb.add_view(f32s([-0.85, -0.85, 0.0, 0.85, -0.85, 0.0, 0.85, 0.85, 0.0, -0.85, 0.85, 0.0]), 34962)
+    let _ = bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]), 34962)
+    let _ = bb.add_view(f32s(uv), 34962)
+    let _ = bb.add_view(u16s([0, 1, 2, 0, 2, 3]), 34963)
+}
+
+/// quad_accessors(bb, half): [-half,half]^2 quad with uv 0..1 (4 views).
+pub fn BinBuilder.add_quad_accessors(mut bb: BinBuilder, half: f64) {
+    let _ = bb.add_view(f32s([-half, -half, 0.0f64, half, -half, 0.0, half, half, 0.0, -half, half, 0.0]), 34962)
+    let _ = bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]), 34962)
+    let _ = bb.add_view(f32s([0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0]), 34962)
+    let _ = bb.add_view(u16s([0, 1, 2, 0, 2, 3]), 34963)
+}
+
+/// _s8_quad_arrays(): [-0.6,0.6]^2 quad POSITION, NORMAL +Z, indices (3 views).
+pub fn BinBuilder.add_s8_quad(mut bb: BinBuilder) {
+    let _ = bb.add_view(f32s([-0.6, -0.6, 0.0, 0.6, -0.6, 0.0, 0.6, 0.6, 0.0, -0.6, 0.6, 0.0]), 34962)
+    let _ = bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]), 34962)
+    let _ = bb.add_view(u16s([0, 1, 2, 0, 2, 3]), 34963)
+}
+
+/// GLB v2 container: 12-byte header + JSON chunk (space-padded to 4) + optional BIN chunk (zero-padded).
+pub fn build_glb(doc: str, bb: BinBuilder) -> Vec<u8> {
+    let j = Vec.new<u8>()
+    j.push_str(doc)
+    while j.len() % 4 != 0 {
+        j.push(0x20)
+    }
+    let b = Vec.new<u8>()
+    b.push_bytes(bb.data.view_of())
+    while b.len() % 4 != 0 {
+        b.push(0)
+    }
+    let has_b = b.len() > 0
+    let total: u64 = 12 + 8 + j.len() + (if has_b { 8 + b.len() } else { 0 })
+    let out = Vec.new<u8>()
+    out.push_u32_le(0x46546C67)
+    out.push_u32_le(2)
+    out.push_u32_le(total.to_u32())
+    out.push_u32_le(j.len().to_u32())
+    out.push_u32_le(0x4E4F534A)
+    out.push_bytes(j.view_of())
+    if has_b {
+        out.push_u32_le(b.len().to_u32())
+        out.push_u32_le(0x004E4942)
+        out.push_bytes(b.view_of())
+    }
+    out
+}
+
+pub fn decode_jpeg() -> Vec<u8> {
+    let b64 = std.bytes.of_str(JPEG_B64)
+    try {
+        std.enc.base64_decode_vec(b64.view_of(), std.enc.Base64.Standard)?
+    } catch {
+        std.Malformed { .. } => Vec.new<u8>(),
+    }
+}
+
+// ---------------------------------------------------------------- positive fixtures
+
+pub fn make_tex() -> Vec<u8> needs { Zlib } {
+    let bb = BinBuilder.new()
+    bb.add_common_geometry([0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+    let img = make_png()
+    bb.add_view(img.view_of(), 0)
+    build_glb(DOC_TEX, bb)
+}
+
+pub fn make_wrap() -> Vec<u8> needs { Zlib } {
+    let bb = BinBuilder.new()
+    bb.add_common_geometry([0.0, 2.0, 2.0, 2.0, 2.0, 0.0, 0.0, 0.0])
+    let img = make_png()
+    bb.add_view(img.view_of(), 0)
+    build_glb(DOC_WRAP, bb)
+}
+
+pub fn make_anim() -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_view(f32s([-0.6, -0.3, 0.0, 0.6, -0.3, 0.0, 0.6, 0.3, 0.0, -0.6, 0.3, 0.0]), 34962)
+    bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]), 34962)
+    bb.add_view(u16s([0, 1, 2, 0, 2, 3]), 34963)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s([-1.0, 0.0, 0.0, 1.0, 0.0, 0.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, S8_SIN45, S8_SIN45]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 0.0, 0.0, 0.0]), 0)
+    build_glb(DOC_ANIM, bb)
+}
+
+pub fn make_anim_tex() -> Vec<u8> needs { Zlib } {
+    let bb = BinBuilder.new()
+    bb.add_common_geometry([0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+    let img = make_png()
+    bb.add_view(img.view_of(), 0)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s([-0.6, 0.0, 0.0, 0.6, 0.0, 0.0]), 0)
+    build_glb(DOC_ANIM_TEX, bb)
+}
+
+// ---- single-quad family (make_single_quad + materials) ----
+
+pub const MAT_JPEG: str = r#"{"name":"jpeg_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]}}"#
+pub const MAT_CAM: str = r#"{"name":"cam_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[0.8,0.8,0.8,1.0]}}"#
+pub const MAT_MASK: str = r#"{"name":"mask_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":1.0},"alphaMode":"MASK","alphaCutoff":0.5}"#
+pub const MAT_BLEND: str = r#"{"name":"blend_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":1.0},"alphaMode":"BLEND","doubleSided":true}"#
+pub const MAT_MR: str = r#"{"name":"mr_mat","pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":1.0,"roughnessFactor":1.0,"metallicRoughnessTexture":{"index":0}}}"#
+pub const MAT_OCC: str = r#"{"name":"occ_mat","pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":1.0},"occlusionTexture":{"index":0,"strength":0.5}}"#
+pub const MAT_EM: str = r#"{"name":"em_mat","pbrMetallicRoughness":{"baseColorFactor":[0.0,0.0,0.0,1.0],"metallicFactor":0.0,"roughnessFactor":1.0},"emissiveFactor":[0.5,0.5,0.5],"emissiveTexture":{"index":0}}"#
+pub const MAT_NRM: str = r#"{"name":"nrm_mat","pbrMetallicRoughness":{"baseColorFactor":[0.5,0.5,0.5,1.0],"metallicFactor":0.0,"roughnessFactor":1.0},"normalTexture":{"index":0,"scale":1.0}}"#
+pub const MAT_PBR9_ROUGH: str = r#"{"name":"pbr9_roughness_mat","pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":1.0,"roughnessFactor":1.0,"metallicRoughnessTexture":{"index":0}}}"#
+pub const MAT_PBR9_MASK: str = r#"{"name":"pbr9_mask_shadow_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":1.0},"alphaMode":"MASK","alphaCutoff":0.5}"#
+pub const EXTRA_CAMERA: str = r#""cameras":[{"name":"ignored_cam","type":"perspective","perspective":{"yfov":0.8,"aspectRatio":1.3333,"znear":0.1,"zfar":100.0}}]"#
+
+pub fn single_quad_doc(bb: BinBuilder, name: str, material_json: str, img_name: str, mime: str, half_mn: str, half_mx: str, extra: str) -> str {
+    let s = ""
+    s.push("{\"asset\":{\"version\":\"2.0\",\"generator\":\"hwaro-stage7 make_gltf_fixtures.py\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"quad\",\"mesh\":0}],\"meshes\":[{\"name\":\"")
+    s.push(name)
+    s.push("\",\"primitives\":[{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2},\"indices\":3,\"material\":0}]}],\"materials\":[")
+    s.push(material_json)
+    s.push("],\"textures\":[{\"source\":0,\"sampler\":0}],\"images\":[{\"name\":\"")
+    s.push(img_name)
+    s.push("\",\"bufferView\":4,\"mimeType\":\"")
+    s.push(mime)
+    s.push("\"}],\"samplers\":[{\"name\":\"nearest_clamp\",\"magFilter\":9728,\"minFilter\":9728,\"wrapS\":33071,\"wrapT\":33071}],\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\",\"min\":[")
+    s.push(half_mn)
+    s.push(",")
+    s.push(half_mn)
+    s.push(",0.0],\"max\":[")
+    s.push(half_mx)
+    s.push(",")
+    s.push(half_mx)
+    s.push(",0.0]},{\"bufferView\":1,\"componentType\":5126,\"count\":4,\"type\":\"VEC3\"},{\"bufferView\":2,\"componentType\":5126,\"count\":4,\"type\":\"VEC2\"},{\"bufferView\":3,\"componentType\":5123,\"count\":6,\"type\":\"SCALAR\"}],\"bufferViews\":")
+    push_views_json(mut s, bb)
+    s.push(",\"buffers\":[{\"byteLength\":")
+    std.text.push_u64(mut s, bb.data.len())
+    s.push("}]")
+    if extra.len() > 0 {
+        s.push(",")
+        s.push(extra)
+    }
+    s.push("}")
+    s
+}
+
+pub fn make_single_quad(image: [u8], mime: str, material_json: str, name: str, half: f64, half_mn: str, half_mx: str, img_name: str, extra: str) -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_quad_accessors(half)
+    bb.add_view(image, 0)
+    let doc = single_quad_doc(bb, name, material_json, img_name, mime, half_mn, half_mx, extra)
+    build_glb(doc, bb)
+}
+
+pub fn make_jpeg() -> Vec<u8> {
+    let jpeg = decode_jpeg()
+    make_single_quad(jpeg.view_of(), "image/jpeg", MAT_JPEG, "jpeg_quad", 0.85, "-0.85", "0.85", "jpeg_blocks", "")
+}
+
+pub fn make_camera() -> Vec<u8> needs { Zlib } {
+    let img = make_png()
+    make_single_quad(img.view_of(), "image/png", MAT_CAM, "cam_quad", 0.85, "-0.85", "0.85", "quadrants", EXTRA_CAMERA)
+}
+
+pub fn make_alpha_mask() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Mask)
+    make_single_quad(img.view_of(), "image/png", MAT_MASK, "mask_quad", 0.85, "-0.85", "0.85", "mask", "")
+}
+
+pub fn make_alpha_blend() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Blend)
+    make_single_quad(img.view_of(), "image/png", MAT_BLEND, "blend_quad", 0.85, "-0.85", "0.85", "blend", "")
+}
+
+pub fn make_pbr_mr() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Mr)
+    make_single_quad(img.view_of(), "image/png", MAT_MR, "mr_quad", 0.2, "-0.2", "0.2", "metallic_roughness", "")
+}
+
+pub fn make_pbr_occlusion() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Occ)
+    make_single_quad(img.view_of(), "image/png", MAT_OCC, "occ_quad", 0.85, "-0.85", "0.85", "occlusion", "")
+}
+
+pub fn make_pbr_emissive() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Emissive)
+    make_single_quad(img.view_of(), "image/png", MAT_EM, "em_quad", 0.85, "-0.85", "0.85", "emissive", "")
+}
+
+pub fn make_pbr_normal() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Normal)
+    make_single_quad(img.view_of(), "image/png", MAT_NRM, "nrm_quad", 0.85, "-0.85", "0.85", "normal", "")
+}
+
+pub fn make_pbr9_roughness() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Roughness)
+    make_single_quad(img.view_of(), "image/png", MAT_PBR9_ROUGH, "pbr9_roughness_quad", 1.0, "-1.0", "1.0", "metallic_roughness", "")
+}
+
+pub fn make_pbr9_mask_shadow() -> Vec<u8> needs { Zlib } {
+    let img = make_png_kind(Px.Mask)
+    make_single_quad(img.view_of(), "image/png", MAT_PBR9_MASK, "pbr9_mask_shadow_quad", 0.85, "-0.85", "0.85", "mask_shadow", "")
+}
+
+// ---- stage8 skins + morph ----
+
+pub fn make_skin() -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_view(f32s([-0.9, -0.2, 0.0, 0.1, -0.2, 0.0, 0.1, 0.2, 0.0, -0.9, 0.2, 0.0, 0.1, -0.2, 0.0, 0.9, -0.2, 0.0, 0.9, 0.2, 0.0, 0.1, 0.2, 0.0]), 34962)
+    bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]), 34962)
+    bb.add_view(u16s([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]), 34962)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), 34962)
+    bb.add_view(u16s([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]), 34963)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.5, 0.0, 0.0, 1.0]), 0)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, S8_SIN45, S8_SIN45]), 0)
+    build_glb(DOC_SKIN, bb)
+}
+
+pub fn make_skin_flat() -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_view(f32s([-0.9, -0.2, 0.0, 0.1, -0.2, 0.0, 0.1, 0.2, 0.0, -0.9, -0.2, 0.0, 0.1, 0.2, 0.0, -0.9, 0.2, 0.0, 0.1, -0.2, 0.0, 0.9, -0.2, 0.0, 0.9, 0.2, 0.0, 0.1, -0.2, 0.0, 0.9, 0.2, 0.0, 0.1, 0.2, 0.0]), 34962)
+    bb.add_view(u16s([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]), 34962)
+    bb.add_view(u8s([255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0]), 34962)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.5, 0.0, 0.0, 1.0]), 0)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.0, 1.0, 0.0, 0.0, S8_SIN45, S8_SIN45]), 0)
+    build_glb(DOC_SKIN_FLAT, bb)
+}
+
+pub fn make_morph() -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_s8_quad()
+    bb.add_view(f32s([0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0]), 0)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0]), 0)
+    bb.add_view(f32s([0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0]), 0)
+    bb.add_view(f32s([0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]), 0)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 1.0, 1.0]), 0)
+    build_glb(DOC_MORPH, bb)
+}
+
+pub fn make_morph_cubic() -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_s8_quad()
+    bb.add_view(f32s([2.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 0.0, 0.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.3, 0.0, 0.0, 0.3, 0.0, 0.0, 0.3, 0.0, 0.0, 0.3]), 0)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 1.0, 0.0]), 0)
+    build_glb(DOC_MORPH_CUBIC, bb)
+}
+
+pub fn make_morph_skin() -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_s8_quad()
+    bb.add_view(f32s([0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.5]), 0)
+    bb.add_view(u16s([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 34962)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]), 34962)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]), 0)
+    build_glb(DOC_MORPH_SKIN, bb)
+}
+
+pub fn make_pbr9_blend2() -> Vec<u8> needs { Zlib } {
+    let bb = BinBuilder.new()
+    bb.add_quad_accessors(0.8)
+    let img = make_png_kind(Px.Green)
+    bb.add_view(img.view_of(), 0)
+    build_glb(DOC_PBR9_BLEND2, bb)
+}
+
+// ---------------------------------------------------------------- negative fixtures
+
+pub fn neg_textured_bb() -> BinBuilder needs { Zlib } {
+    let bb = BinBuilder.new()
+    bb.add_common_geometry([0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+    let img = make_png()
+    bb.add_view(img.view_of(), 0)
+    bb
+}
+
+pub fn make_neg_webp_mime() -> Vec<u8> needs { Zlib } { build_glb(DOC_NEG_WEBP_MIME, neg_textured_bb()) }
+pub fn make_neg_image_uri() -> Vec<u8> needs { Zlib } { build_glb(DOC_NEG_IMAGE_URI, neg_textured_bb()) }
+pub fn make_neg_alpha_invalid() -> Vec<u8> needs { Zlib } { build_glb(DOC_NEG_ALPHA_INVALID, neg_textured_bb()) }
+pub fn make_neg_texcoord1() -> Vec<u8> needs { Zlib } { build_glb(DOC_NEG_TEXCOORD1, neg_textured_bb()) }
+pub fn make_neg_missing_texcoord() -> Vec<u8> needs { Zlib } { build_glb(DOC_NEG_MISSING_TEXCOORD, neg_textured_bb()) }
+
+pub fn neg_anim_glb(doc: str, out: [f64]) -> Vec<u8> {
+    let bb = BinBuilder.new()
+    bb.add_view(f32s([-0.3, -0.2, 0.0, 0.3, -0.2, 0.0, 0.0, 0.3, 0.0]), 34962)
+    bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]), 34962)
+    bb.add_view(u16s([0, 1, 2]), 34963)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s(out), 0)
+    build_glb(doc, bb)
+}
+
+pub fn make_neg_anim_weights() -> Vec<u8> {
+    neg_anim_glb(DOC_NEG_ANIM_WEIGHTS, [0.0, 0.0, 0.0, 0.5, 0.0, 0.0])
+}
+
+pub fn make_neg_anim_interpolation() -> Vec<u8> {
+    neg_anim_glb(DOC_NEG_ANIM_INTERP, [0.0, 0.0, 0.0, 0.5, 0.0, 0.0])
+}
+
+pub fn make_neg_anim_scale_nonuniform() -> Vec<u8> {
+    neg_anim_glb(DOC_NEG_ANIM_SCALE, [1.0, 2.0, 1.0, 1.0, 2.0, 1.0])
+}
+
+pub fn make_neg_texture_budget() -> Vec<u8> needs { Zlib } {
+    let bb = neg_textured_bb()
+    let png0 = solid_png_4096(32, 64, 128, 255)
+    bb.add_view(png0.view_of(), 0)
+    let png1 = solid_png_4096(64, 128, 32, 255)
+    bb.add_view(png1.view_of(), 0)
+    build_glb(DOC_NEG_TEXTURE_BUDGET, bb)
+}
+
+pub fn neg_skin_bb() -> BinBuilder {
+    let bb = BinBuilder.new()
+    bb.add_view(f32s([-0.9, -0.2, 0.0, 0.1, -0.2, 0.0, 0.1, 0.2, 0.0, -0.9, 0.2, 0.0, 0.1, -0.2, 0.0, 0.9, -0.2, 0.0, 0.9, 0.2, 0.0, 0.1, 0.2, 0.0]), 34962)
+    bb.add_view(f32s([0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]), 34962)
+    bb.add_view(u16s([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0]), 34962)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), 34962)
+    bb.add_view(u16s([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]), 34963)
+    bb.add_view(f32s([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.5, 0.0, 0.0, 1.0]), 0)
+    bb
+}
+
+pub fn make_neg_skin_joints1() -> Vec<u8> { build_glb(DOC_NEG_SKIN_JOINTS1, neg_skin_bb()) }
+pub fn make_neg_skin_bad_ibm_count() -> Vec<u8> { build_glb(DOC_NEG_SKIN_BAD_IBM_COUNT, neg_skin_bb()) }
+pub fn make_neg_skin_weights_count() -> Vec<u8> { build_glb(DOC_NEG_SKIN_WEIGHTS_COUNT, neg_skin_bb()) }
+pub fn make_neg_skin_multi_instance_conflict() -> Vec<u8> { build_glb(DOC_NEG_SKIN_MULTI_INSTANCE, neg_skin_bb()) }
+
+pub fn make_neg_skin_joint_oob() -> Vec<u8> {
+    let bb = neg_skin_bb()
+    let off = bb.views[2].byte_offset
+    bb.data.put_u16_le(off, 2)
+    build_glb(DOC_NEG_SKIN_JOINT_OOB, bb)
+}
+
+pub fn make_neg_skin_weight_negative() -> Vec<u8> {
+    let bb = neg_skin_bb()
+    let off = bb.views[3].byte_offset
+    bb.data.put_u32_le(off, 0xBF000000)
+    build_glb(DOC_NEG_SKIN_WEIGHT_NEGATIVE, bb)
+}
+
+pub fn neg_morph_bb() -> BinBuilder {
+    let bb = BinBuilder.new()
+    bb.add_s8_quad()
+    bb.add_view(f32s([0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.5]), 0)
+    bb.add_view(f32s([0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0, 0.0, 0.4, 0.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 0.25, 0.0, 0.0, 0.25, 0.0, 0.0, 0.25, 0.0, 0.0, 0.25]), 0)
+    bb.add_view(f32s([0.0, 1.0]), 0)
+    bb.add_view(f32s([0.0, 0.0, 1.0, 1.0]), 0)
+    bb
+}
+
+pub fn make_neg_morph_target_count_mismatch() -> Vec<u8> { build_glb(DOC_NEG_MORPH_TARGET_COUNT, neg_morph_bb()) }
+pub fn make_neg_morph_weights_scalar_count() -> Vec<u8> { build_glb(DOC_NEG_MORPH_WEIGHTS_SCALAR, neg_morph_bb()) }
+pub fn make_neg_morph_weights_cubic_count() -> Vec<u8> { build_glb(DOC_NEG_MORPH_WEIGHTS_CUBIC, neg_morph_bb()) }
+pub fn make_neg_morph_node_weights_len() -> Vec<u8> { build_glb(DOC_NEG_MORPH_NODE_WEIGHTS_LEN, neg_morph_bb()) }
+
+// ---------------------------------------------------------------- docs (serialized dict literals)
+
+pub const DOC_TEX: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0,1]}],"nodes":[{"name":"left","mesh":0,"translation":[-1.05,0.0,0.0]},{"name":"right","mesh":1,"translation":[1.05,0.0,0.0]}],"meshes":[{"name":"left_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]},{"name":"right_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":1}]}],"materials":[{"name":"left_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]}},{"name":"right_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[0.5,1.0,0.5,1.0]}}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"quadrants","bufferView":4,"mimeType":"image/png"}],"samplers":[{"name":"nearest_clamp","magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98}],"buffers":[{"byteLength":238}]}"#
+pub const DOC_WRAP: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0,1]}],"nodes":[{"name":"clamp","mesh":0,"translation":[-1.05,0.0,0.0]},{"name":"repeat","mesh":1,"translation":[1.05,0.0,0.0]}],"meshes":[{"name":"clamp_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]},{"name":"repeat_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":1}]}],"materials":[{"name":"clamp_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]}},{"name":"repeat_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":1},"baseColorFactor":[1.0,1.0,1.0,1.0]}}],"textures":[{"source":0,"sampler":0},{"source":0,"sampler":1}],"images":[{"name":"quadrants","bufferView":4,"mimeType":"image/png"}],"samplers":[{"name":"nearest_clamp","magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071},{"name":"nearest_repeat","magFilter":9728,"minFilter":9728,"wrapS":10497,"wrapT":10497}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98}],"buffers":[{"byteLength":238}]}"#
+pub const DOC_ANIM: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1],"translation":[0.0,0.0,0.0]},{"name":"mesh_node","mesh":0}],"meshes":[{"name":"anim_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0}]}],"materials":[{"name":"gray","pbrMetallicRoughness":{"baseColorFactor":[0.8,0.8,0.8,1.0]}}],"animations":[{"name":"Move","channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}],"samplers":[{"input":3,"output":4,"interpolation":"LINEAR"}]},{"name":"Spin","channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}}],"samplers":[{"input":3,"output":5,"interpolation":"LINEAR"}]},{"name":"Pulse","channels":[{"sampler":0,"target":{"node":1,"path":"scale"}}],"samplers":[{"input":3,"output":6,"interpolation":"CUBICSPLINE"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.3,0.0],"max":[0.6,0.3,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":4,"componentType":5126,"count":2,"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":2,"type":"VEC4"},{"bufferView":6,"componentType":5126,"count":6,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":8},{"buffer":0,"byteOffset":116,"byteLength":24},{"buffer":0,"byteOffset":140,"byteLength":32},{"buffer":0,"byteOffset":172,"byteLength":72}],"buffers":[{"byteLength":244}]}"#
+pub const DOC_ANIM_TEX: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"mover","children":[1],"translation":[-0.6,0.0,0.0]},{"name":"quad","mesh":0}],"meshes":[{"name":"anim_tex_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"name":"tex_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]}}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"quadrants","bufferView":4,"mimeType":"image/png"}],"samplers":[{"name":"nearest_clamp","magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"animations":[{"name":"Move","channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}],"samplers":[{"input":4,"output":5,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":6,"componentType":5126,"count":2,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98},{"buffer":0,"byteOffset":240,"byteLength":8},{"buffer":0,"byteOffset":248,"byteLength":24}],"buffers":[{"byteLength":272}]}"#
+pub const DOC_SKIN: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3]},{"name":"skinned","mesh":0,"skin":0,"translation":[1.5,0.5,0.0]},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]}],"meshes":[{"name":"skin_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3},"indices":4,"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":5,"skeleton":0}],"animations":[{"name":"Rotate","channels":[{"sampler":0,"target":{"node":3,"path":"rotation"}}],"samplers":[{"input":6,"output":7,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5126,"count":8,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":8,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"},{"bufferView":6,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":7,"componentType":5126,"count":2,"type":"VEC4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":192,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":256,"byteLength":128,"target":34962},{"buffer":0,"byteOffset":384,"byteLength":24,"target":34963},{"buffer":0,"byteOffset":408,"byteLength":128},{"buffer":0,"byteOffset":536,"byteLength":8},{"buffer":0,"byteOffset":544,"byteLength":32}],"buffers":[{"byteLength":576}]}"#
+pub const DOC_SKIN_FLAT: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3]},{"name":"skinned","mesh":0,"skin":0,"translation":[1.5,0.5,0.0]},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]}],"meshes":[{"name":"skin_flat_quad","primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":3,"skeleton":0}],"animations":[{"name":"Rotate","channels":[{"sampler":0,"target":{"node":3,"path":"rotation"}}],"samplers":[{"input":4,"output":5,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":12,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5123,"count":12,"type":"VEC4"},{"bufferView":2,"componentType":5121,"normalized":true,"count":12,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":2,"type":"MAT4"},{"bufferView":4,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":5,"componentType":5126,"count":2,"type":"VEC4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":144,"target":34962},{"buffer":0,"byteOffset":144,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":240,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":288,"byteLength":128},{"buffer":0,"byteOffset":416,"byteLength":8},{"buffer":0,"byteOffset":424,"byteLength":32}],"buffers":[{"byteLength":456}]}"#
+pub const DOC_MORPH: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"morph_node","mesh":0}],"meshes":[{"name":"morph_quad","weights":[0.0,0.0],"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4},{"POSITION":5,"NORMAL":6}]}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"animations":[{"name":"Morph","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],"samplers":[{"input":7,"output":8,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":6,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":7,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":8,"componentType":5126,"count":4,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":48},{"buffer":0,"byteOffset":156,"byteLength":48},{"buffer":0,"byteOffset":204,"byteLength":48},{"buffer":0,"byteOffset":252,"byteLength":48},{"buffer":0,"byteOffset":300,"byteLength":8},{"buffer":0,"byteOffset":308,"byteLength":16}],"buffers":[{"byteLength":324}]}"#
+pub const DOC_MORPH_CUBIC: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"cubic_node","mesh":0}],"meshes":[{"name":"cubic_quad","weights":[0.0],"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4}]}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"animations":[{"name":"Cubic","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],"samplers":[{"input":5,"output":6,"interpolation":"CUBICSPLINE"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":6,"componentType":5126,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":48},{"buffer":0,"byteOffset":156,"byteLength":48},{"buffer":0,"byteOffset":204,"byteLength":8},{"buffer":0,"byteOffset":212,"byteLength":24}],"buffers":[{"byteLength":236}]}"#
+pub const DOC_MORPH_SKIN: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2]},{"name":"morph_skinned","mesh":0,"skin":0,"weights":[1.0]},{"name":"joint","rotation":[0.0,0.0,0.7071067811865476,0.7071067811865476]}],"meshes":[{"name":"morph_skin_quad","weights":[0.0],"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":5,"WEIGHTS_0":6},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4}]}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"one_bone","joints":[2],"inverseBindMatrices":7}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":5,"componentType":5123,"count":4,"type":"VEC4"},{"bufferView":6,"componentType":5126,"count":4,"type":"VEC4"},{"bufferView":7,"componentType":5126,"count":1,"type":"MAT4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":48},{"buffer":0,"byteOffset":156,"byteLength":48},{"buffer":0,"byteOffset":204,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":236,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":300,"byteLength":64}],"buffers":[{"byteLength":364}]}"#
+pub const DOC_PBR9_BLEND2: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage9 make_gltf_fixtures.py"},"scene":0,"scenes":[{"nodes":[0,1]}],"nodes":[{"name":"near","mesh":0,"translation":[0.0,0.0,0.5]},{"name":"far","mesh":1,"translation":[0.0,0.0,0.0]}],"meshes":[{"name":"near_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]},{"name":"far_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":1}]}],"materials":[{"name":"pbr9_near_red","pbrMetallicRoughness":{"baseColorFactor":[1.0,0.0,0.0,0.5],"metallicFactor":0.0,"roughnessFactor":1.0,"metallicRoughnessTexture":{"index":0}},"alphaMode":"BLEND","doubleSided":true},{"name":"pbr9_far_blue","pbrMetallicRoughness":{"baseColorFactor":[0.0,0.0,1.0,0.5],"metallicFactor":0.0,"roughnessFactor":1.0,"metallicRoughnessTexture":{"index":0}},"alphaMode":"BLEND","doubleSided":true}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"metallic_roughness","bufferView":4,"mimeType":"image/png"}],"samplers":[{"name":"nearest_clamp","magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.8,-0.8,0.0],"max":[0.8,0.8,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":72}],"buffers":[{"byteLength":212}]}"#
+pub const DOC_NEG_WEBP_MIME: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"quad","mesh":0}],"meshes":[{"name":"neg_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"name":"neg_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]}}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"quadrants","bufferView":4,"mimeType":"image/webp"}],"samplers":[{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98}],"buffers":[{"byteLength":238}]}"#
+pub const DOC_NEG_IMAGE_URI: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"quad","mesh":0}],"meshes":[{"name":"neg_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"name":"neg_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]}}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"external","uri":"neg.png","mimeType":"image/png"}],"samplers":[{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98}],"buffers":[{"byteLength":238}]}"#
+pub const DOC_NEG_ALPHA_INVALID: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"quad","mesh":0}],"meshes":[{"name":"neg_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"name":"neg_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]},"alphaMode":"INVALID"}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"quadrants","bufferView":4,"mimeType":"image/png"}],"samplers":[{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98}],"buffers":[{"byteLength":238}]}"#
+pub const DOC_NEG_TEXCOORD1: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"quad","mesh":0}],"meshes":[{"name":"neg_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"name":"neg_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]},"normalTexture":{"index":0,"texCoord":1}}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"quadrants","bufferView":4,"mimeType":"image/png"}],"samplers":[{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98}],"buffers":[{"byteLength":238}]}"#
+pub const DOC_NEG_MISSING_TEXCOORD: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"quad","mesh":0}],"meshes":[{"name":"neg_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":3,"material":0}]}],"materials":[{"name":"neg_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]}}],"textures":[{"source":0,"sampler":0}],"images":[{"name":"quadrants","bufferView":4,"mimeType":"image/png"}],"samplers":[{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98}],"buffers":[{"byteLength":238}]}"#
+pub const DOC_NEG_ANIM_WEIGHTS: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"root","children":[1]},{"name":"mesh_node","mesh":0}],"meshes":[{"name":"neg_tri","primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2}]}],"animations":[{"name":"Bad","channels":[{"sampler":0,"target":{"node":1,"path":"weights"}}],"samplers":[{"input":3,"output":4,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":4,"componentType":5126,"count":2,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36,"target":34962},{"buffer":0,"byteOffset":36,"byteLength":36,"target":34962},{"buffer":0,"byteOffset":72,"byteLength":6,"target":34963},{"buffer":0,"byteOffset":80,"byteLength":8},{"buffer":0,"byteOffset":88,"byteLength":24}],"buffers":[{"byteLength":112}]}"#
+pub const DOC_NEG_ANIM_INTERP: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"root","children":[1]},{"name":"mesh_node","mesh":0}],"meshes":[{"name":"neg_tri","primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2}]}],"animations":[{"name":"Bad","channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}],"samplers":[{"input":3,"output":4,"interpolation":"BEZIER"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":4,"componentType":5126,"count":2,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36,"target":34962},{"buffer":0,"byteOffset":36,"byteLength":36,"target":34962},{"buffer":0,"byteOffset":72,"byteLength":6,"target":34963},{"buffer":0,"byteOffset":80,"byteLength":8},{"buffer":0,"byteOffset":88,"byteLength":24}],"buffers":[{"byteLength":112}]}"#
+pub const DOC_NEG_ANIM_SCALE: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"root","children":[1]},{"name":"mesh_node","mesh":0}],"meshes":[{"name":"neg_tri","primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2}]}],"animations":[{"name":"Bad","channels":[{"sampler":0,"target":{"node":1,"path":"scale"}}],"samplers":[{"input":3,"output":4,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":3,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":4,"componentType":5126,"count":2,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36,"target":34962},{"buffer":0,"byteOffset":36,"byteLength":36,"target":34962},{"buffer":0,"byteOffset":72,"byteLength":6,"target":34963},{"buffer":0,"byteOffset":80,"byteLength":8},{"buffer":0,"byteOffset":88,"byteLength":24}],"buffers":[{"byteLength":112}]}"#
+pub const DOC_NEG_TEXTURE_BUDGET: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage6 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"quad","mesh":0}],"meshes":[{"name":"neg_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"materials":[{"name":"neg_mat","pbrMetallicRoughness":{"baseColorTexture":{"index":0},"baseColorFactor":[1.0,1.0,1.0,1.0]},"emissiveTexture":{"index":1}}],"textures":[{"source":0,"sampler":0},{"source":1,"sampler":0}],"images":[{"name":"budget0","bufferView":5,"mimeType":"image/png"},{"name":"budget1","bufferView":6,"mimeType":"image/png"}],"samplers":[{"magFilter":9728,"minFilter":9728,"wrapS":33071,"wrapT":33071}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.85,-0.85,0.0],"max":[0.85,0.85,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":6,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":32,"target":34962},{"buffer":0,"byteOffset":128,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":140,"byteLength":98},{"buffer":0,"byteOffset":240,"byteLength":72595},{"buffer":0,"byteOffset":72836,"byteLength":72595}],"buffers":[{"byteLength":145431}]}"#
+pub const DOC_NEG_SKIN_JOINTS1: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3]},{"name":"skinned","mesh":0,"skin":0},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]}],"meshes":[{"name":"neg_skin_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3,"JOINTS_1":2,"WEIGHTS_1":3},"indices":4,"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":5}],"accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5126,"count":8,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":8,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":192,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":256,"byteLength":128,"target":34962},{"buffer":0,"byteOffset":384,"byteLength":24,"target":34963},{"buffer":0,"byteOffset":408,"byteLength":128}],"buffers":[{"byteLength":536}]}"#
+pub const DOC_NEG_SKIN_BAD_IBM_COUNT: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3]},{"name":"skinned","mesh":0,"skin":0},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]}],"meshes":[{"name":"neg_skin_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3},"indices":4,"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":5}],"accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5126,"count":8,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":8,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":1,"type":"MAT4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":192,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":256,"byteLength":128,"target":34962},{"buffer":0,"byteOffset":384,"byteLength":24,"target":34963},{"buffer":0,"byteOffset":408,"byteLength":128}],"buffers":[{"byteLength":536}]}"#
+pub const DOC_NEG_SKIN_JOINT_OOB: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3]},{"name":"skinned","mesh":0,"skin":0},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]}],"meshes":[{"name":"neg_skin_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3},"indices":4,"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":5}],"accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5126,"count":8,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":8,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":192,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":256,"byteLength":128,"target":34962},{"buffer":0,"byteOffset":384,"byteLength":24,"target":34963},{"buffer":0,"byteOffset":408,"byteLength":128}],"buffers":[{"byteLength":536}]}"#
+pub const DOC_NEG_SKIN_WEIGHT_NEGATIVE: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3]},{"name":"skinned","mesh":0,"skin":0},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]}],"meshes":[{"name":"neg_skin_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3},"indices":4,"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":5}],"accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5126,"count":8,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":8,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":192,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":256,"byteLength":128,"target":34962},{"buffer":0,"byteOffset":384,"byteLength":24,"target":34963},{"buffer":0,"byteOffset":408,"byteLength":128}],"buffers":[{"byteLength":536}]}"#
+pub const DOC_NEG_SKIN_WEIGHTS_COUNT: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3]},{"name":"skinned","mesh":0,"skin":0},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]}],"meshes":[{"name":"neg_skin_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3},"indices":4,"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":5}],"accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5126,"count":8,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":7,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":192,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":256,"byteLength":128,"target":34962},{"buffer":0,"byteOffset":384,"byteLength":24,"target":34963},{"buffer":0,"byteOffset":408,"byteLength":128}],"buffers":[{"byteLength":536}]}"#
+pub const DOC_NEG_SKIN_MULTI_INSTANCE: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"rig","children":[1,2,3,4]},{"name":"skinned","mesh":0,"skin":0},{"name":"joint0","translation":[-0.5,0.0,0.0]},{"name":"joint1","translation":[0.5,0.0,0.0]},{"name":"skinned2","mesh":0,"skin":0}],"meshes":[{"name":"neg_skin_quad","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"JOINTS_0":2,"WEIGHTS_0":3},"indices":4,"material":0}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"skins":[{"name":"two_bone","joints":[2,3],"inverseBindMatrices":5}],"accessors":[{"bufferView":0,"componentType":5126,"count":8,"type":"VEC3","min":[-0.9,-0.2,0.0],"max":[0.9,0.2,0.0]},{"bufferView":1,"componentType":5126,"count":8,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":8,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":8,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":5,"componentType":5126,"count":2,"type":"MAT4"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":96,"target":34962},{"buffer":0,"byteOffset":192,"byteLength":64,"target":34962},{"buffer":0,"byteOffset":256,"byteLength":128,"target":34962},{"buffer":0,"byteOffset":384,"byteLength":24,"target":34963},{"buffer":0,"byteOffset":408,"byteLength":128}],"buffers":[{"byteLength":536}]}"#
+pub const DOC_NEG_MORPH_TARGET_COUNT: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"morph_node","mesh":0}],"meshes":[{"name":"neg_morph_quad","weights":[0.0,0.0],"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4},{"POSITION":5,"NORMAL":6}]},{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4}]}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"animations":[{"name":"Morph","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],"samplers":[{"input":7,"output":8,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":6,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":7,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":8,"componentType":5126,"count":4,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":48},{"buffer":0,"byteOffset":156,"byteLength":48},{"buffer":0,"byteOffset":204,"byteLength":48},{"buffer":0,"byteOffset":252,"byteLength":48},{"buffer":0,"byteOffset":300,"byteLength":8},{"buffer":0,"byteOffset":308,"byteLength":16}],"buffers":[{"byteLength":324}]}"#
+pub const DOC_NEG_MORPH_WEIGHTS_SCALAR: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"morph_node","mesh":0}],"meshes":[{"name":"neg_morph_quad","weights":[0.0,0.0],"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4},{"POSITION":5,"NORMAL":6}]}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"animations":[{"name":"Morph","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],"samplers":[{"input":7,"output":8,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":6,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":7,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":8,"componentType":5126,"count":3,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":48},{"buffer":0,"byteOffset":156,"byteLength":48},{"buffer":0,"byteOffset":204,"byteLength":48},{"buffer":0,"byteOffset":252,"byteLength":48},{"buffer":0,"byteOffset":300,"byteLength":8},{"buffer":0,"byteOffset":308,"byteLength":16}],"buffers":[{"byteLength":324}]}"#
+pub const DOC_NEG_MORPH_WEIGHTS_CUBIC: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"morph_node","mesh":0}],"meshes":[{"name":"neg_morph_quad","weights":[0.0,0.0],"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4},{"POSITION":5,"NORMAL":6}]}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"animations":[{"name":"Morph","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],"samplers":[{"input":7,"output":8,"interpolation":"CUBICSPLINE"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":6,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":7,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":8,"componentType":5126,"count":4,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":48},{"buffer":0,"byteOffset":156,"byteLength":48},{"buffer":0,"byteOffset":204,"byteLength":48},{"buffer":0,"byteOffset":252,"byteLength":48},{"buffer":0,"byteOffset":300,"byteLength":8},{"buffer":0,"byteOffset":308,"byteLength":16}],"buffers":[{"byteLength":324}]}"#
+pub const DOC_NEG_MORPH_NODE_WEIGHTS_LEN: str = r#"{"asset":{"version":"2.0","generator":"hwaro-stage8 make_gltf_fixtures.py (negative)"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"morph_node","mesh":0,"weights":[0.0]}],"meshes":[{"name":"neg_morph_quad","weights":[0.0,0.0],"primitives":[{"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"material":0,"targets":[{"POSITION":3,"NORMAL":4},{"POSITION":5,"NORMAL":6}]}]}],"materials":[{"name":"s8_mat","pbrMetallicRoughness":{"baseColorFactor":[0.2,0.8,0.4,1.0]}}],"animations":[{"name":"Morph","channels":[{"sampler":0,"target":{"node":0,"path":"weights"}}],"samplers":[{"input":7,"output":8,"interpolation":"LINEAR"}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.6,-0.6,0.0],"max":[0.6,0.6,0.0]},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"},{"bufferView":3,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":4,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":6,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":7,"componentType":5126,"count":2,"type":"SCALAR","min":[0.0],"max":[1.0]},{"bufferView":8,"componentType":5126,"count":4,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},{"buffer":0,"byteOffset":96,"byteLength":12,"target":34963},{"buffer":0,"byteOffset":108,"byteLength":48},{"buffer":0,"byteOffset":156,"byteLength":48},{"buffer":0,"byteOffset":204,"byteLength":48},{"buffer":0,"byteOffset":252,"byteLength":48},{"buffer":0,"byteOffset":300,"byteLength":8},{"buffer":0,"byteOffset":308,"byteLength":16}],"buffers":[{"byteLength":324}]}"#
+
+// ---------------------------------------------------------------- CLI
+
+fn write_one(dir: str, name: str, data: Vec<u8>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let path = std.path.join(dir, name)
+    let size = data.len()
+    let md5 = hwaro_tools.md5.hex(data.view_of())
+    let ok = try {
+        std.sys.Fs.write(path, data)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    let line = ""
+    line.push(path)
+    line.push(" size=")
+    std.text.push_u64(mut line, size)
+    line.push(" md5=")
+    line.push(md5)
+    line.push("\n")
+    std.sys.Stdio.write_out(line) ?? ()
+    ok
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    provide { Zlib } {
+        main_inner()
+    }
+}
+
+fn main_inner() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, Zlib } {
+    let argv = std.os.args()
+    let out_dir = "assets"
+    let neg_dir = ""
+    let has_neg = false
+    let i: u64 = 0
+    while i < argv.len() {
+        let a = argv.get_cloned(i) ?? ""
+        if a == "--negatives" {
+            i += 1
+            if i >= argv.len() {
+                std.sys.Stdio.eprintln("usage: make_gltf_fixtures.blood [--out DIR] [--negatives DIR]")
+                return 2
+            }
+            neg_dir = argv.get_cloned(i) ?? ""
+            has_neg = true
+        } else if a == "--out" {
+            i += 1
+            if i >= argv.len() {
+                std.sys.Stdio.eprintln("usage: make_gltf_fixtures.blood [--out DIR] [--negatives DIR]")
+                return 2
+            }
+            out_dir = argv.get_cloned(i) ?? ""
+        } else if a == "-h" || a == "--help" {
+            let help = "usage: make_gltf_fixtures.blood [--out DIR] [--negatives DIR]\nwrites the twenty positive fixtures to DIR (default assets) and, with --negatives, the 19 negative ones\n"
+            std.sys.Stdio.write_out(help) ?? ()
+            return 0
+        } else {
+            let line = "unknown argument: ${a}\n"
+            std.sys.Stdio.write_out(line) ?? ()
+            return 2
+        }
+        i += 1
+    }
+
+    let made_assets = try {
+        std.sys.Fs.make_dir_all(out_dir)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !made_assets {
+        let line = "cannot create ${out_dir}\n"
+        std.sys.Stdio.write_out(line) ?? ()
+        return 1
+    }
+
+    let all_ok = true
+    if !write_one(out_dir, "gltf_tex.glb", make_tex()) { all_ok = false }
+    if !write_one(out_dir, "gltf_wrap.glb", make_wrap()) { all_ok = false }
+    if !write_one(out_dir, "gltf_anim.glb", make_anim()) { all_ok = false }
+    if !write_one(out_dir, "gltf_anim_tex.glb", make_anim_tex()) { all_ok = false }
+    if !write_one(out_dir, "gltf_jpeg.glb", make_jpeg()) { all_ok = false }
+    if !write_one(out_dir, "gltf_camera.glb", make_camera()) { all_ok = false }
+    if !write_one(out_dir, "gltf_alpha_mask.glb", make_alpha_mask()) { all_ok = false }
+    if !write_one(out_dir, "gltf_alpha_blend.glb", make_alpha_blend()) { all_ok = false }
+    if !write_one(out_dir, "gltf_pbr_mr.glb", make_pbr_mr()) { all_ok = false }
+    if !write_one(out_dir, "gltf_pbr_occlusion.glb", make_pbr_occlusion()) { all_ok = false }
+    if !write_one(out_dir, "gltf_pbr_emissive.glb", make_pbr_emissive()) { all_ok = false }
+    if !write_one(out_dir, "gltf_pbr_normal.glb", make_pbr_normal()) { all_ok = false }
+    if !write_one(out_dir, "gltf_skin.glb", make_skin()) { all_ok = false }
+    if !write_one(out_dir, "gltf_skin_flat.glb", make_skin_flat()) { all_ok = false }
+    if !write_one(out_dir, "gltf_morph.glb", make_morph()) { all_ok = false }
+    if !write_one(out_dir, "gltf_morph_cubic.glb", make_morph_cubic()) { all_ok = false }
+    if !write_one(out_dir, "gltf_morph_skin.glb", make_morph_skin()) { all_ok = false }
+    if !write_one(out_dir, "gltf_pbr9_roughness.glb", make_pbr9_roughness()) { all_ok = false }
+    if !write_one(out_dir, "gltf_pbr9_blend2.glb", make_pbr9_blend2()) { all_ok = false }
+    if !write_one(out_dir, "gltf_pbr9_mask_shadow.glb", make_pbr9_mask_shadow()) { all_ok = false }
+
+    if has_neg {
+        let made_neg = try {
+            std.sys.Fs.make_dir_all(neg_dir)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if !made_neg {
+            let line = "cannot create ${neg_dir}\n"
+            std.sys.Stdio.write_out(line) ?? ()
+            return 1
+        }
+        if !write_one(neg_dir, "neg_webp_mime.glb", make_neg_webp_mime()) { all_ok = false }
+        if !write_one(neg_dir, "neg_image_uri.glb", make_neg_image_uri()) { all_ok = false }
+        if !write_one(neg_dir, "neg_alpha_invalid.glb", make_neg_alpha_invalid()) { all_ok = false }
+        if !write_one(neg_dir, "neg_texcoord1.glb", make_neg_texcoord1()) { all_ok = false }
+        if !write_one(neg_dir, "neg_missing_texcoord.glb", make_neg_missing_texcoord()) { all_ok = false }
+        if !write_one(neg_dir, "neg_anim_weights.glb", make_neg_anim_weights()) { all_ok = false }
+        if !write_one(neg_dir, "neg_anim_interpolation.glb", make_neg_anim_interpolation()) { all_ok = false }
+        if !write_one(neg_dir, "neg_anim_scale_nonuniform.glb", make_neg_anim_scale_nonuniform()) { all_ok = false }
+        if !write_one(neg_dir, "neg_texture_budget.glb", make_neg_texture_budget()) { all_ok = false }
+        if !write_one(neg_dir, "neg_skin_joints1.glb", make_neg_skin_joints1()) { all_ok = false }
+        if !write_one(neg_dir, "neg_skin_bad_ibm_count.glb", make_neg_skin_bad_ibm_count()) { all_ok = false }
+        if !write_one(neg_dir, "neg_skin_joint_oob.glb", make_neg_skin_joint_oob()) { all_ok = false }
+        if !write_one(neg_dir, "neg_skin_weight_negative.glb", make_neg_skin_weight_negative()) { all_ok = false }
+        if !write_one(neg_dir, "neg_skin_weights_count.glb", make_neg_skin_weights_count()) { all_ok = false }
+        if !write_one(neg_dir, "neg_morph_target_count_mismatch.glb", make_neg_morph_target_count_mismatch()) { all_ok = false }
+        if !write_one(neg_dir, "neg_morph_weights_scalar_count.glb", make_neg_morph_weights_scalar_count()) { all_ok = false }
+        if !write_one(neg_dir, "neg_morph_weights_cubic_count.glb", make_neg_morph_weights_cubic_count()) { all_ok = false }
+        if !write_one(neg_dir, "neg_morph_node_weights_len.glb", make_neg_morph_node_weights_len()) { all_ok = false }
+        if !write_one(neg_dir, "neg_skin_multi_instance_conflict.glb", make_neg_skin_multi_instance_conflict()) { all_ok = false }
+    }
+    if all_ok { 0 } else { 1 }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "md5 parity of the twenty positive fixtures" {
+    provide { Zlib } {
+    assert hwaro_tools.md5.hex(make_tex().view_of()) == "026281048ee754edbbacf61cb594dc8f"
+    assert hwaro_tools.md5.hex(make_wrap().view_of()) == "3e261f85a55df92092c1ec156fc7135e"
+    assert hwaro_tools.md5.hex(make_anim().view_of()) == "3a6c2b6d2cbd3c779f395ac4ea8f1248"
+    assert hwaro_tools.md5.hex(make_anim_tex().view_of()) == "ae16b124a0fe601dfb0c5f5c4eef9fb6"
+    assert hwaro_tools.md5.hex(make_jpeg().view_of()) == "4ea7bc58c26ade5f75020cf3168b86a5"
+    assert hwaro_tools.md5.hex(make_camera().view_of()) == "3ebdbf71681194ab05211e5f401cfe03"
+    assert hwaro_tools.md5.hex(make_alpha_mask().view_of()) == "939ff9f1bd37c62a7a75e1e614736872"
+    assert hwaro_tools.md5.hex(make_alpha_blend().view_of()) == "d7463e9923dce9a1d8412dd0ffc2d39f"
+    assert hwaro_tools.md5.hex(make_pbr_mr().view_of()) == "606f3ecdff8da12d8e1980922c5a0074"
+    assert hwaro_tools.md5.hex(make_pbr_occlusion().view_of()) == "69b2563cb1163d9242a271f994e49a63"
+    assert hwaro_tools.md5.hex(make_pbr_emissive().view_of()) == "38460f8ee478d8f48d4115272776922c"
+    assert hwaro_tools.md5.hex(make_pbr_normal().view_of()) == "f30a9fed2678d61584e93bfcac43d668"
+    assert hwaro_tools.md5.hex(make_skin().view_of()) == "56be34573e3ae5c3e396a453ff14891e"
+    assert hwaro_tools.md5.hex(make_skin_flat().view_of()) == "62e85b328ed7045ee779d7b140160d0f"
+    assert hwaro_tools.md5.hex(make_morph().view_of()) == "e57c89457d82833827f64073fb8e1c3c"
+    assert hwaro_tools.md5.hex(make_morph_cubic().view_of()) == "37e5f20a9a353652d3af1496080ebf1c"
+    assert hwaro_tools.md5.hex(make_morph_skin().view_of()) == "a4ccfc77d6e11adba8835251102caa6e"
+    assert hwaro_tools.md5.hex(make_pbr9_roughness().view_of()) == "ac014b6322a03dae0bcfcc770519c17b"
+    assert hwaro_tools.md5.hex(make_pbr9_blend2().view_of()) == "c2b7940eb723e86a677030e64633c9f3"
+    assert hwaro_tools.md5.hex(make_pbr9_mask_shadow().view_of()) == "a71697656e2acd3ab17dade31937efd4"
+    }
+}
+
+test "md5 parity of sampled negative fixtures" {
+    provide { Zlib } {
+    assert hwaro_tools.md5.hex(make_neg_webp_mime().view_of()) == "df621c009448b489156f1d3c0e0279d5"
+    assert hwaro_tools.md5.hex(make_neg_image_uri().view_of()) == "52725822087a9f05dedd492b353587b0"
+    assert hwaro_tools.md5.hex(make_neg_anim_weights().view_of()) == "6b3431ddc669601015195625728aa3cf"
+    assert hwaro_tools.md5.hex(make_neg_skin_joint_oob().view_of()) == "c08eacfc5c0d28e3b2621b0b59c2ac36"
+    assert hwaro_tools.md5.hex(make_neg_skin_weight_negative().view_of()) == "ac6c4c97c86590f42e5444847f1c6e1c"
+    assert hwaro_tools.md5.hex(make_neg_morph_target_count_mismatch().view_of()) == "79ad821b188084417b80db54586faf36"
+    }
+}
+
+test "png chunk and glb container primitives" {
+    provide { Zlib } {
+    let png = make_png()
+    assert png.len() == 98
+    assert png[0] == 0x89
+    assert png[1] == 0x50
+    let c = png_chunk("IEND", std.bytes.of_str("").view_of())
+    assert c.len() == 12
+    assert c[4] == 0x49
+    assert c[5] == 0x45
+    assert c[6] == 0x4E
+    assert c[7] == 0x44
+    let jpeg = decode_jpeg()
+    assert jpeg.len() == 658
+    assert jpeg[0] == 0xFF
+    assert jpeg[1] == 0xD8
+    let g = make_tex()
+    assert g[0] == 0x67
+    assert g[1] == 0x6C
+    assert g[2] == 0x54
+    assert g[3] == 0x46
+    assert g.len() == 1840
+    let f = f32s([1.0])
+    assert f.len() == 4
+    assert f[0] == 0
+    assert f[1] == 0
+    assert f[2] == 128
+    assert f[3] == 63
+    }
+}

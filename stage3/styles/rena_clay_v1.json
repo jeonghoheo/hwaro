@@ -1,0 +1,559 @@
+{
+  "schema": "hwaro.style/1",
+  "id": "rena_clay_v1",
+  "title": "레나 무광 클레이 파일럿 스타일 — cute_v1 C(채택) 인상·질감·구도 전용",
+  "status": "pilot",
+  "scope": "cute_v1 C의 인상·질감·구도만. 비율·치수·예산 등 디자인 스펙 §9 미정 항목은 unapproved_dimensions(value=null)로 두고 변환에서 제외한다.",
+  "basis": {
+    "round": "cute_v1",
+    "candidate": "candidate_c",
+    "file": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/candidate_c.png",
+    "md5": "06c9db35a9f6a0614fda26c02e19ac76",
+    "generation_record": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md",
+    "design_spec": "docs/design/pilot-12s-v1-design-spec.md",
+    "design_spec_refs": [
+      "docs/design/pilot-12s-v1-design-spec.md:12",
+      "docs/design/pilot-12s-v1-design-spec.md:76",
+      "docs/design/pilot-12s-v1-design-spec.md:90"
+    ]
+  },
+  "approval_policy": {
+    "approved": "채택 후보 체인의 기존 구현 파일(빌더·씬·generation_record)에 출처가 있는 파일럿 입력값. 디자인 스펙이 확정한 치수라는 뜻이 아니며, 파일럿 범위(인상·질감·구도)에 한정한다.",
+    "unapproved": "디자인 스펙 §9가 미정으로 둔 비율·치수·예산. 값은 null만 허용하며 변환 입력으로 쓰면 거부한다. 값이 null이 아니면 검증 단계에서 거부한다."
+  },
+  "notes": [
+    "씬 값 출처는 teaser_clay_p3_rena_face3.js 이고 face1.js·face2.js의 10,16-24행과 동일하다(3파일 해당 행 md5 일치 확인).",
+    "빌더 팔레트 출처는 build_clay_p3_rena_face3.py 53-63행이며 face1.py·face2.py 53-63행과 동일하다. 단 p3_eye_pupil은 face3만 #969696이고 face1.py:56·face2.py:56은 #B2B2B2다.",
+    "normal=null은 빌더 P3_BASE의 공유 노멀맵 없음(None)을 뜻한다.",
+    "clay·toon은 엔진 ClayCfg(engine.rs)처럼 독립 블록으로 둔다: toon={on,bands,softness}, clay={on,grain,grain_scale,wrap,rim}.",
+    "반려된 선행 게이트 pilot cut1(color1)은 기준이 아니며 이 명세의 어느 참조에도 쓰지 않는다."
+  ],
+  "generation": {
+    "model": {
+      "value": "sd_xl_base_1.0_f16.ckpt",
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:17",
+      "approval": "approved"
+    },
+    "method": {
+      "value": "text-to-image",
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:22",
+      "approval": "approved"
+    },
+    "strength": {
+      "value": 1,
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:22",
+      "approval": "approved"
+    },
+    "seed": {
+      "value": 20261229,
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:22",
+      "approval": "approved"
+    },
+    "sampler": {
+      "value": "Euler A",
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:18",
+      "approval": "approved"
+    },
+    "steps": {
+      "value": 20,
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:18",
+      "approval": "approved"
+    },
+    "cfg": {
+      "value": 7,
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:18",
+      "approval": "approved"
+    },
+    "seed_mode": {
+      "value": "ScaleAlike",
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:18",
+      "approval": "approved"
+    },
+    "batch": {
+      "value": 1,
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:18",
+      "approval": "approved"
+    },
+    "width": {
+      "value": 1024,
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:18",
+      "approval": "approved"
+    },
+    "height": {
+      "value": 1024,
+      "source": "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md:18",
+      "approval": "approved"
+    }
+  },
+  "toon": {
+    "on": {
+      "value": true,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    },
+    "bands": {
+      "value": 3,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    },
+    "softness": {
+      "value": 0.5,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    }
+  },
+  "clay": {
+    "on": {
+      "value": true,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    },
+    "wrap": {
+      "value": 0.55,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    },
+    "grain": {
+      "value": 0.05,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    },
+    "grain_scale": {
+      "value": 16,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    },
+    "rim": {
+      "value": 0.3,
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:16",
+      "approval": "approved"
+    }
+  },
+  "scene": {
+    "grade": {
+      "aa": {
+        "value": 1,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:18",
+        "approval": "approved"
+      },
+      "exposure": {
+        "value": 1.12,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:18",
+        "approval": "approved"
+      },
+      "tonemap": {
+        "value": "aces",
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:18",
+        "approval": "approved"
+      },
+      "bloom": {
+        "value": 0,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:18",
+        "approval": "approved"
+      },
+      "bloom_threshold": {
+        "value": 0.9,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:18",
+        "approval": "approved"
+      },
+      "brightness": {
+        "value": 1.03,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:19",
+        "approval": "approved"
+      },
+      "contrast": {
+        "value": 1.06,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:19",
+        "approval": "approved"
+      },
+      "saturation": {
+        "value": 1,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:19",
+        "approval": "approved"
+      },
+      "vignette": {
+        "value": 0.08,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:19",
+        "approval": "approved"
+      }
+    },
+    "light": {
+      "dir": {
+        "value": [
+          -0.45,
+          0.55,
+          0.7
+        ],
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:21",
+        "approval": "approved"
+      },
+      "color": {
+        "value": [
+          1,
+          0.98,
+          0.95
+        ],
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:21",
+        "approval": "approved"
+      },
+      "intensity": {
+        "value": 1.25,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:21",
+        "approval": "approved"
+      },
+      "ambient": {
+        "value": 0.42,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:21",
+        "approval": "approved"
+      },
+      "shadow": {
+        "value": false,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:21",
+        "approval": "approved"
+      }
+    },
+    "camera": {
+      "fov": {
+        "value": 26,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:22",
+        "approval": "approved"
+      },
+      "distance": {
+        "value": 1.13,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:23",
+        "approval": "approved"
+      },
+      "eye": {
+        "value": 0.86,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:23",
+        "approval": "approved"
+      },
+      "look": {
+        "value": [
+          0,
+          0.86,
+          0
+        ],
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:23",
+        "approval": "approved"
+      },
+      "distance_low": {
+        "value": 0.95,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:24",
+        "approval": "approved"
+      },
+      "eye_low": {
+        "value": 0.78,
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:24",
+        "approval": "approved"
+      },
+      "look_low": {
+        "value": [
+          0,
+          0.78,
+          0
+        ],
+        "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:24",
+        "approval": "approved"
+      }
+    },
+    "clear": {
+      "value": [
+        0.07,
+        0.074,
+        0.082,
+        1
+      ],
+      "source": "stage3/scenes/teaser_clay_p3_rena_face3.js:10",
+      "approval": "approved"
+    }
+  },
+  "builder": {
+    "head_normal_strength": {
+      "value": 0.65,
+      "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:49",
+      "approval": "approved"
+    },
+    "palette_order": [
+      "p3_skin",
+      "p3_eye_light",
+      "p3_eye_iris",
+      "p3_eye_pupil",
+      "p3_feature",
+      "p3_lips",
+      "p3_hair",
+      "p3_hair_fine",
+      "p3_stud",
+      "p3_knit",
+      "p3_coat"
+    ],
+    "palette": {
+      "p3_skin": {
+        "hex": {
+          "value": "#BEBEBE",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:53",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.88,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:53",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": "clay_normal",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:53",
+          "approval": "approved"
+        }
+      },
+      "p3_eye_light": {
+        "hex": {
+          "value": "#C8C8C8",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:54",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.9,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:54",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": null,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:54",
+          "approval": "approved"
+        }
+      },
+      "p3_eye_iris": {
+        "hex": {
+          "value": "#B8B8B8",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:55",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.88,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:55",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": null,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:55",
+          "approval": "approved"
+        }
+      },
+      "p3_eye_pupil": {
+        "hex": {
+          "value": "#969696",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:56",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.88,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:56",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": null,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:56",
+          "approval": "approved"
+        }
+      },
+      "p3_feature": {
+        "hex": {
+          "value": "#B4B4B4",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:57",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.88,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:57",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": "clay_normal",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:57",
+          "approval": "approved"
+        }
+      },
+      "p3_lips": {
+        "hex": {
+          "value": "#B8B8B8",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:58",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.86,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:58",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": null,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:58",
+          "approval": "approved"
+        }
+      },
+      "p3_hair": {
+        "hex": {
+          "value": "#B2B2B2",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:59",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.9,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:59",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": "fiber_normal",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:59",
+          "approval": "approved"
+        }
+      },
+      "p3_hair_fine": {
+        "hex": {
+          "value": "#B4B4B4",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:60",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.9,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:60",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": "fiber_normal",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:60",
+          "approval": "approved"
+        }
+      },
+      "p3_stud": {
+        "hex": {
+          "value": "#C8C8C8",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:61",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.86,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:61",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": null,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:61",
+          "approval": "approved"
+        }
+      },
+      "p3_knit": {
+        "hex": {
+          "value": "#B6B6B6",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:62",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.92,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:62",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": "fiber_normal",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:62",
+          "approval": "approved"
+        }
+      },
+      "p3_coat": {
+        "hex": {
+          "value": "#BEBEBE",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:63",
+          "approval": "approved"
+        },
+        "roughness": {
+          "value": 0.9,
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:63",
+          "approval": "approved"
+        },
+        "normal": {
+          "value": "fiber_normal",
+          "source": "stage3/tools/blender/build_clay_p3_rena_face3.py:63",
+          "approval": "approved"
+        }
+      }
+    }
+  },
+  "unapproved_dimensions": [
+    {
+      "id": "proportion.head_size_face_ratio",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "머리 크기/얼굴 비율 — §9 미확정, 3D 단계 별도 승인 후 확정"
+    },
+    {
+      "id": "proportion.neck_length",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "목 길이 — §9 미확정"
+    },
+    {
+      "id": "proportion.shoulder_width",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "어깨 폭 — §9 미확정"
+    },
+    {
+      "id": "hair.lock_count",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "락 개수 — §9 미확정"
+    },
+    {
+      "id": "hair.lock_thickness",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "락 굵기 — §9 미확정"
+    },
+    {
+      "id": "freckles.count",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "주근깨 개수 — §9 미확정"
+    },
+    {
+      "id": "freckles.size",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "주근깨 크기 — §9 미확정"
+    },
+    {
+      "id": "color.final_palette_hex",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "최종 디자인 색상 hex — §9 미확정. 파일럿은 face3 빌더의 중립 회색 클레이 소재값(palette.*)만 출처 인용한다"
+    },
+    {
+      "id": "camera.final_framing",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "최종 카메라 fov·거리 확정값 — §9 미확정. scene.camera 값은 face3 씬 실측 인용이며 디자인 확정이 아니다"
+    },
+    {
+      "id": "budget.output_resolution",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "해상도 예산 — §9 미확정"
+    },
+    {
+      "id": "budget.polygon_budget",
+      "value": null,
+      "source": "docs/design/pilot-12s-v1-design-spec.md:90",
+      "approval": "unapproved",
+      "note": "폴리곤 예산 — §9 미확정"
+    }
+  ]
+}

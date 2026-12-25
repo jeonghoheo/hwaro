@@ -1,0 +1,1449 @@
+namespace hwaro_tools.measure_clay_p3_rena_b
+
+// Blood port of stage3/tools/measure_clay_p3_rena.mjs: P3 Rena prototype numeric report
+// read directly from the P3 GLB (no builder constants, no tolerance band), stdout only,
+// read-only. Output text is byte-compatible with the Node original, including the JS
+// formatting quirks: f4 = Number(v.toFixed(4)) (trailing zeros trimmed), f2/f3 = toFixed,
+// and toExponential(2) for the neutral channel spread.
+
+const GLB_REL: str = "assets/teaser/clay_p3/rena_proto_b/rena_proto_b.glb"
+const META_REL: str = "assets/teaser/clay_p3/rena_proto_b/build_meta.json"
+
+pub enum MeasureError { Msg(str) }
+
+@derive(Copy)
+pub struct P3 { x: f64, y: f64, z: f64 }
+
+@derive(Copy)
+pub struct Box {
+    mnx: f64,
+    mny: f64,
+    mnz: f64,
+    mxx: f64,
+    mxy: f64,
+    mxz: f64,
+}
+
+pub fn Box.sx(b: Box) -> f64 { b.mxx - b.mnx }
+pub fn Box.sy(b: Box) -> f64 { b.mxy - b.mny }
+pub fn Box.sz(b: Box) -> f64 { b.mxz - b.mnz }
+pub fn Box.cy(b: Box) -> f64 { (b.mny + b.mxy) / 2.0 }
+
+priv struct Prim {
+    gi: u64,
+    name: str,
+    material: str,
+    tris: u64,
+    verts: u64,
+    nt: Option<u64>,
+    pos: Vec<P3>,
+    ides: Vec<u64>,
+}
+
+priv struct MetaPrim { index: u64, name: str, material: str, triangles: u64 }
+
+priv struct PartInfo { name: str, material: str }
+
+priv struct MetaInfo {
+    p3_round: str,
+    glb_md5: str,
+    prims: Vec<MetaPrim>,
+    parts: Vec<PartInfo>,
+    clay_mean_b: f64,
+    clay_p50: f64,
+    fiber_mean_b: f64,
+    fiber_p50: f64,
+    nose_protrusion: str,
+    nose_max_step: str,
+    nose_continuous: bool,
+}
+
+@derive(Copy)
+priv struct Mid { y: f64, z: f64, ord: u64 }
+
+// ---------------------------------------------------------------- formatting
+
+/// JS `Number(v.toFixed(decimals))` printed back: fixed-decimal rounding with trailing
+/// zeros removed and negative zero printed as "0" (f4/f3/f2 in the Node original all do this).
+priv fn push_trimmed(mut out: str, v: f64, decimals: u8) {
+    let t = ""
+    std.text.push_f64(mut t, v, decimals)
+    let n = t.len()
+    while n > 0 && t.byte(n - 1) == '0' { n -= 1 }
+    if n > 0 && t.byte(n - 1) == '.' { n -= 1 }
+    if n == 2 && t.byte(0) == '-' && t.byte(1) == '0' {
+        std.text.push_byte(mut out, '0')
+    } else {
+        for i in 0..n {
+            std.text.push_byte(mut out, t.byte(i))
+        }
+    }
+}
+
+priv fn f4(v: f64) -> str {
+    let s = ""
+    push_trimmed(mut s, v, 4)
+    s
+}
+
+priv fn f3(v: f64) -> str {
+    let s = ""
+    push_trimmed(mut s, v, 3)
+    s
+}
+
+priv fn f2(v: f64) -> str {
+    let s = ""
+    push_trimmed(mut s, v, 2)
+    s
+}
+
+/// JS `v.toFixed(decimals)`: fixed digits, trailing zeros kept.
+priv fn fixed(v: f64, decimals: u8) -> str {
+    let s = ""
+    std.text.push_f64(mut s, v, decimals)
+    s
+}
+
+/// JS `(v).toExponential(2)`: Blood writes a two-digit exponent ("e+00"); JS writes "e+0".
+priv fn sci2(v: f64) -> str {
+    if v == 0.0 { return "0.00e+0" }
+    let s = ""
+    std.text.push_f64_sci(mut s, v, 2)
+    let epos = s.find("e") ?? s.len()
+    if epos >= s.len() { return s }
+    let out = ""
+    let i: u64 = 0
+    while i < epos + 2 && i < s.len() {
+        std.text.push_byte(mut out, s.byte(i))
+        i += 1
+    }
+    let j = epos + 2
+    while j + 1 < s.len() && s.byte(j) == '0' { j += 1 }
+    while j < s.len() {
+        std.text.push_byte(mut out, s.byte(j))
+        j += 1
+    }
+    out
+}
+
+priv fn yes_no(b: bool) -> str { if b { "true" } else { "false" } }
+
+priv fn push_spaces(mut out: str, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        std.text.push_byte(mut out, ' ')
+        i += 1
+    }
+}
+
+priv fn pad_end(s: str, width: u64) -> str {
+    let o = ""
+    o.push(s)
+    if s.len() < width { push_spaces(mut o, width - s.len()) }
+    o
+}
+
+priv fn pad_start(s: str, width: u64) -> str {
+    let o = ""
+    if s.len() < width { push_spaces(mut o, width - s.len()) }
+    o.push(s)
+    o
+}
+
+priv fn u64_pad_start(v: u64, width: u64) -> str {
+    let s = ""
+    std.text.push_u64(mut s, v)
+    pad_start(s, width)
+}
+
+// ---------------------------------------------------------------- math helpers
+
+priv fn lin2srgb(c: f64) -> f64 {
+    if c <= 0.0031308 {
+        12.92 * c
+    } else {
+        1.055 * std.f64.pow(c, 1.0 / 2.4) - 0.055
+    }
+}
+
+priv fn mean_of(v: [f64]) -> f64 {
+    let s: f64 = 0.0
+    for x in v { s += x }
+    let n = if v.len() > 0 { v.len() } else { 1 }
+    s / n.to_f64()
+}
+
+priv fn mean_y(pts: [P3]) -> f64 {
+    let s: f64 = 0.0
+    for p in pts { s += p.y }
+    let n = if pts.len() > 0 { pts.len() } else { 1 }
+    s / n.to_f64()
+}
+
+priv fn bbox(pts: [P3]) -> Box {
+    let mnx: f64 = 1e9
+    let mny: f64 = 1e9
+    let mnz: f64 = 1e9
+    let mxx: f64 = -1e9
+    let mxy: f64 = -1e9
+    let mxz: f64 = -1e9
+    for p in pts {
+        if p.x < mnx { mnx = p.x }
+        if p.x > mxx { mxx = p.x }
+        if p.y < mny { mny = p.y }
+        if p.y > mxy { mxy = p.y }
+        if p.z < mnz { mnz = p.z }
+        if p.z > mxz { mxz = p.z }
+    }
+    Box { mnx: mnx, mny: mny, mnz: mnz, mxx: mxx, mxy: mxy, mxz: mxz }
+}
+
+priv fn linfit(xs: [f64], ys: [f64]) -> f64 {
+    let n = xs.len()
+    if n < 2 { return 0.0 }
+    let sx: f64 = 0.0
+    let sy: f64 = 0.0
+    let sxx: f64 = 0.0
+    let sxy: f64 = 0.0
+    for i in 0..n {
+        let x = xs[i]
+        let y = ys[i]
+        sx += x
+        sy += y
+        sxx += x * x
+        sxy += x * y
+    }
+    let nf = n.to_f64()
+    (nf * sxy - sx * sy) / (nf * sxx - sx * sx)
+}
+
+/// Top profile height on |x| in [xlo, xhi] inside the coat band; 0.0 when nothing matches
+/// (the Node original returns NaN there; the fixture always has points).
+priv fn top_at(coat: [P3], xlo: f64, xhi: f64) -> f64 {
+    let top: f64 = 0.0
+    let found = false
+    for p in coat {
+        let ax = std.f64.abs(p.x)
+        if ax >= xlo && ax <= xhi && p.y > 0.35 && p.y < 0.64 {
+            if !found || p.y > top {
+                top = p.y
+                found = true
+            }
+        }
+    }
+    top
+}
+
+/// Case-insensitive /crown|long|hair_side_|hair_front_|rib/ over a part name.
+priv fn has_thick_token(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    low.contains("crown") || low.contains("long") || low.contains("hair_side_") || low.contains("hair_front_") || low.contains("rib")
+}
+
+// ---------------------------------------------------------------- JSON helpers
+
+priv fn jfield(c: std.json.Cursor, key: str) -> std.json.Cursor fails { MeasureError } {
+    let got: Option<std.json.Cursor> = try {
+        .Some(c.field(key)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("missing json field ${key}"),
+    }
+}
+
+priv fn jidx(c: std.json.Cursor, i: u64) -> std.json.Cursor fails { MeasureError } {
+    let got: Option<std.json.Cursor> = try {
+        .Some(c.index(i)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("missing json index ${i}"),
+    }
+}
+
+priv fn jopt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let r: Option<std.json.Cursor> = c.get_field(key) ?? .None
+    r
+}
+
+priv fn opt_str(c: std.json.Cursor, key: str) -> Option<str> {
+    let r: Option<str> = c.opt_str(key) ?? .None
+    r
+}
+
+priv fn opt_u64(c: std.json.Cursor, key: str) -> Option<u64> {
+    let r: Option<u64> = c.opt_u64(key) ?? .None
+    r
+}
+
+priv fn ju64(c: std.json.Cursor) -> u64 fails { MeasureError } {
+    let got: Option<u64> = try { .Some(c.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected u64 in json"),
+    }
+}
+
+priv fn jf64(c: std.json.Cursor) -> f64 fails { MeasureError } {
+    let got: Option<f64> = try { .Some(c.as_f64()?) } catch { std.json.Bad { .. } => .None }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected f64 in json"),
+    }
+}
+
+priv fn jstr(c: std.json.Cursor) -> str fails { MeasureError } {
+    let got: Option<str> = try { .Some(c.as_str()?) } catch { std.json.Bad { .. } => .None }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected str in json"),
+    }
+}
+
+priv fn jbool(c: std.json.Cursor) -> bool fails { MeasureError } {
+    let got: Option<bool> = try { .Some(c.as_bool()?) } catch { std.json.Bad { .. } => .None }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected bool in json"),
+    }
+}
+
+/// Raw JSON token text (used for build_meta numbers printed verbatim by the original).
+priv fn jraw(c: std.json.Cursor) -> str fails { MeasureError } {
+    let got: Option<str> = try {
+        let b = c.raw()?
+        .Some(std.bytes.to_str(b)?)
+    } catch {
+        std.json.Bad { .. } | std.Malformed { .. } => .None,
+    }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected raw json token"),
+    }
+}
+
+priv fn arr_len(c: std.json.Cursor) -> u64 {
+    let it = c
+    let n: u64 = 0
+    let more = true
+    while more {
+        let nx: Option<std.json.Cursor> = it.next_elem() ?? .None
+        if nx is .Some(_) { n += 1 } else { more = false }
+    }
+    n
+}
+
+// ---------------------------------------------------------------- GLB / meta
+
+priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { MeasureError } {
+    let got: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match got {
+        .Some(b) => b,
+        .None => fail .Msg("cannot read ${path}"),
+    }
+}
+
+priv fn comps_of(t: str) -> u64 fails { MeasureError } {
+    if t == "SCALAR" {
+        1
+    } else if t == "VEC2" {
+        2
+    } else if t == "VEC3" {
+        3
+    } else if t == "VEC4" {
+        4
+    } else {
+        fail .Msg("bad accessor type ${t}")
+    }
+}
+
+priv fn ct_size(ct: u64) -> u64 fails { MeasureError } {
+    if ct == 5126 || ct == 5125 {
+        4
+    } else if ct == 5123 {
+        2
+    } else if ct == 5121 {
+        1
+    } else {
+        fail .Msg("bad componentType ${ct}")
+    }
+}
+
+priv fn read_comp(bin: [u8], off: u64, ct: u64) -> f64 fails { MeasureError } {
+    if ct == 5126 {
+        std.f32.to_f64(std.f32.from_bits(std.bytes.load_u32_le(bin, off)))
+    } else if ct == 5125 {
+        std.bytes.load_u32_le(bin, off).to_f64()
+    } else if ct == 5123 {
+        std.bytes.load_u16_le(bin, off).to_f64()
+    } else if ct == 5121 {
+        bin[off].to_f64()
+    } else {
+        fail .Msg("unsupported componentType ${ct}")
+    }
+}
+
+priv fn read_positions(json_bytes: [u8], bin: [u8], acc_index: u64) -> Vec<P3> fails { MeasureError } {
+    let jr = std.json.Cursor.new(json_bytes)
+    let accs = jfield(jr, "accessors")?
+    let a = jidx(accs, acc_index)?
+    let bvs = jfield(jr, "bufferViews")?
+    let bv_i = ju64(jfield(a, "bufferView")?)?
+    let bv = jidx(bvs, bv_i)?
+    let comp_type = ju64(jfield(a, "componentType")?)?
+    let count = ju64(jfield(a, "count")?)?
+    let a_type = jstr(jfield(a, "type")?)?
+    let a_off = opt_u64(a, "byteOffset") ?? 0
+    let bv_off = opt_u64(bv, "byteOffset") ?? 0
+    let comps = comps_of(a_type)?
+    let ct = ct_size(comp_type)?
+    if comps != 3 { fail .Msg("unsupported accessor type ${a_type} for POSITION") }
+    let stride = opt_u64(bv, "byteStride") ?? (comps * ct)
+    let base = bv_off + a_off
+    let out = Vec.new<P3>()
+    let n: u64 = 0
+    while n < count {
+        let o = base + n * stride
+        let x = read_comp(bin, o, comp_type)?
+        let y = read_comp(bin, o + ct, comp_type)?
+        let z = read_comp(bin, o + ct * 2, comp_type)?
+        out.push(P3 { x: x, y: y, z: z })
+        n += 1
+    }
+    out
+}
+
+priv fn read_indices(json_bytes: [u8], bin: [u8], acc_index: u64) -> Vec<u64> fails { MeasureError } {
+    let jr = std.json.Cursor.new(json_bytes)
+    let accs = jfield(jr, "accessors")?
+    let a = jidx(accs, acc_index)?
+    let bvs = jfield(jr, "bufferViews")?
+    let bv_i = ju64(jfield(a, "bufferView")?)?
+    let bv = jidx(bvs, bv_i)?
+    let comp_type = ju64(jfield(a, "componentType")?)?
+    let count = ju64(jfield(a, "count")?)?
+    let a_off = opt_u64(a, "byteOffset") ?? 0
+    let bv_off = opt_u64(bv, "byteOffset") ?? 0
+    let ct = ct_size(comp_type)?
+    let stride = opt_u64(bv, "byteStride") ?? ct
+    let base = bv_off + a_off
+    let out = Vec.new<u64>()
+    let n: u64 = 0
+    while n < count {
+        let o = base + n * stride
+        let v: u64 = if comp_type == 5125 {
+            std.bytes.load_u32_le(bin, o).to_u64()
+        } else if comp_type == 5123 {
+            std.bytes.load_u16_le(bin, o).to_u64()
+        } else if comp_type == 5121 {
+            bin[o].to_u64()
+        } else {
+            fail .Msg("bad indices componentType")
+        }
+        out.push(v)
+        n += 1
+    }
+    out
+}
+
+priv fn parse_glb_prims(json_bytes: [u8], bin: [u8]) -> Vec<Prim> fails { MeasureError } {
+    let jr = std.json.Cursor.new(json_bytes)
+    let meshes = jfield(jr, "meshes")?
+    let mesh0 = jidx(meshes, 0)?
+    let jprims = jfield(mesh0, "primitives")?
+    let mats = jfield(jr, "materials")?
+    let accs = jfield(jr, "accessors")?
+    let n = arr_len(jprims)
+    let out = Vec.new<Prim>()
+    let gi: u64 = 0
+    while gi < n {
+        let pr = jidx(jprims, gi)?
+        let mat_i = ju64(jfield(pr, "material")?)?
+        let mat_c = jidx(mats, mat_i)?
+        let mat_name = jstr(jfield(mat_c, "name")?)?
+        let nt: Option<u64> = if jopt(mat_c, "normalTexture") is .Some(ntc) {
+            .Some(ju64(jfield(ntc, "index")?)?)
+        } else {
+            .None
+        }
+        let attrs = jfield(pr, "attributes")?
+        let pos_i = ju64(jfield(attrs, "POSITION")?)?
+        let idx_i = ju64(jfield(pr, "indices")?)?
+        let idx_acc = jidx(accs, idx_i)?
+        let idx_count = ju64(jfield(idx_acc, "count")?)?
+        let tris = idx_count / 3
+        let pos_acc = jidx(accs, pos_i)?
+        let verts = ju64(jfield(pos_acc, "count")?)?
+        let pos = read_positions(json_bytes, bin, pos_i)?
+        let ides = read_indices(json_bytes, bin, idx_i)?
+        out.push(Prim { gi: gi, name: "", material: mat_name, tris: tris, verts: verts, nt: nt, pos: pos, ides: ides })
+        gi += 1
+    }
+    out
+}
+
+priv fn parse_meta(meta_bytes: [u8]) -> MetaInfo fails { MeasureError } {
+    let mr = std.json.Cursor.new(meta_bytes)
+    let p3_round = jstr(jfield(mr, "p3_round")?)?
+    let glb_md5 = jstr(jfield(mr, "glb_md5")?)?
+    let mprims = jfield(mr, "prims")?
+    let mparts = jfield(mr, "parts")?
+    let prims_out = Vec.new<MetaPrim>()
+    let i: u64 = 0
+    let np = arr_len(mprims)
+    while i < np {
+        let c = jidx(mprims, i)?
+        let nm = jstr(jfield(c, "name")?)?
+        let mat = jstr(jfield(c, "material")?)?
+        let idx = ju64(jfield(c, "index")?)?
+        let tri = ju64(jfield(c, "triangles")?)?
+        prims_out.push(MetaPrim { index: idx, name: nm, material: mat, triangles: tri })
+        i += 1
+    }
+    let parts_out = Vec.new<PartInfo>()
+    let j: u64 = 0
+    let nq = arr_len(mparts)
+    while j < nq {
+        let c = jidx(mparts, j)?
+        let nm = jstr(jfield(c, "name")?)?
+        let mat = opt_str(c, "material") ?? ""
+        parts_out.push(PartInfo { name: nm, material: mat })
+        j += 1
+    }
+    let nts = jfield(mr, "normal_textures")?
+    let stats = jfield(nts, "stats")?
+    let clay = jfield(stats, "clay_normal")?
+    let fiber = jfield(stats, "fiber_normal")?
+    let clay_mean_b = jf64(jfield(clay, "mean_b")?)?
+    let clay_p50 = jf64(jfield(clay, "p50_tilt_deg")?)?
+    let fiber_mean_b = jf64(jfield(fiber, "mean_b")?)?
+    let fiber_p50 = jf64(jfield(fiber, "p50_tilt_deg")?)?
+    let nose = jfield(mr, "nose_sculpt")?
+    let nose_protrusion = jraw(jfield(nose, "protrusion_m")?)?
+    let nose_max_step = jraw(jfield(nose, "max_step_2mm")?)?
+    let nose_continuous = jbool(jfield(nose, "continuous")?)?
+    MetaInfo {
+        p3_round: p3_round,
+        glb_md5: glb_md5,
+        prims: prims_out,
+        parts: parts_out,
+        clay_mean_b: clay_mean_b,
+        clay_p50: clay_p50,
+        fiber_mean_b: fiber_mean_b,
+        fiber_p50: fiber_p50,
+        nose_protrusion: nose_protrusion,
+        nose_max_step: nose_max_step,
+        nose_continuous: nose_continuous,
+    }
+}
+
+priv fn prim_index(by_name: Map<str, u64>, name: str) -> u64 fails { MeasureError } {
+    match by_name.lookup_str(name) {
+        .Some(v) => v,
+        .None => fail .Msg("missing prim label ${name}"),
+    }
+}
+
+// ---------------------------------------------------------------- report
+
+priv fn run() -> str needs { std.sys.Fs, std.sys.Env } fails { MeasureError } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? "."
+    let glb = read_file("${root}/${GLB_REL}")?
+    let meta_bytes = read_file("${root}/${META_REL}")?
+    let glb_len = glb.len()
+    let all: [u8] = glb.view_of()
+    if glb_len < 20 { fail .Msg("glb too small") }
+    let jl: u64 = std.bytes.load_u32_le(all, 12).to_u64()
+    let json_bytes: [u8] = all[20 .. 20 + jl]
+    let chunk_off = 20 + jl
+    let bl: u64 = std.bytes.load_u32_le(all, chunk_off).to_u64()
+    let bin: [u8] = all[chunk_off + 8 .. chunk_off + 8 + bl]
+
+    let meta = parse_meta(meta_bytes.view_of())?
+    let prims = parse_glb_prims(json_bytes, bin)?
+
+    let jr = std.json.Cursor.new(json_bytes)
+    let n_nodes = arr_len(jfield(jr, "nodes")?)
+    let n_meshes = arr_len(jfield(jr, "meshes")?)
+    let mats_c = jfield(jr, "materials")?
+    let n_mats = arr_len(mats_c)
+    let n_images = arr_len(jfield(jr, "images")?)
+    let n_textures = arr_len(jfield(jr, "textures")?)
+
+    // neutral gray palette
+    let neutral_max: f64 = 0.0
+    let grays = Vec.new<i64>()
+    let mi: u64 = 0
+    while mi < n_mats {
+        let m = jidx(mats_c, mi)?
+        let c0: f64 = 1.0
+        let c1: f64 = 1.0
+        let c2: f64 = 1.0
+        if jopt(m, "pbrMetallicRoughness") is .Some(pbr) {
+            if jopt(pbr, "baseColorFactor") is .Some(bcf) {
+                c0 = jf64(jidx(bcf, 0)?)?
+                c1 = jf64(jidx(bcf, 1)?)?
+                c2 = jf64(jidx(bcf, 2)?)?
+            }
+        }
+        let mx = std.f64.max(c0, std.f64.max(c1, c2))
+        let mn = std.f64.min(c0, std.f64.min(c1, c2))
+        if mx - mn > neutral_max { neutral_max = mx - mn }
+        grays.push(std.f64.floor(lin2srgb(c0) * 255.0 + 0.5).to_i64())
+        mi += 1
+    }
+    let gmin = grays[0]
+    let gmax = grays[0]
+    for g in grays {
+        if g < gmin { gmin = g }
+        if g > gmax { gmax = g }
+    }
+
+    // label by material slot name from build_meta (never by array order), then assert order/fields
+    let mat_to_name = Map.new<str, str>()
+    for mp in meta.prims {
+        if mp.material.is_empty() || mat_to_name.contains_str(mp.material) {
+            fail .Msg("bad meta prims material ${mp.material}")
+        }
+        mat_to_name.insert(mp.material.clone(), mp.name.clone())
+    }
+    if meta.prims.len() != prims.len() {
+        fail .Msg("prim count mismatch meta=${meta.prims.len()} glb=${prims.len()}")
+    }
+    let by_name = Map.new<str, u64>()
+    for p in mut prims {
+        let nm = mat_to_name.lookup_str(p.material) ?? ""
+        if nm.is_empty() || by_name.contains_str(nm) {
+            fail .Msg("prim label mismatch ${p.material}")
+        }
+        by_name.insert(nm.clone(), p.gi)
+        p.name = nm
+    }
+    let ci: u64 = 0
+    while ci < prims.len() {
+        if meta.prims[ci].index != ci || meta.prims[ci].name != prims[ci].name || meta.prims[ci].material != prims[ci].material || meta.prims[ci].triangles != prims[ci].tris {
+            fail .Msg("meta prims[] vs GLB mismatch at ${ci}")
+        }
+        ci += 1
+    }
+
+    let tex_idx = Vec.new<u64>()
+    let pbr_prims: u64 = 0
+    for p in prims {
+        if p.nt is .Some(v) {
+            pbr_prims += 1
+            if !tex_idx.contains(v) { tex_idx.push(v) }
+        }
+    }
+    tex_idx.sort()
+    let tex_strs = Vec.new<str>()
+    for v in tex_idx {
+        let s = ""
+        std.text.push_u64(mut s, v)
+        tex_strs.push(s)
+    }
+    let tex_join = std.text.join(tex_strs, ",")
+
+    let out = ""
+    out.push("== measure_clay_p3_rena_b (P3 rena prototype round B; A reference: cowlOuterW 0.4614, eyeW/faceW 0.176, eyeH 0.0330, faceW/coatW 0.358, ear protrusion 0.0051, neck exposed 0.0584) round ")
+    out.push(meta.p3_round)
+    out.push("; glTF Y-up, front +Z, x = left-right) ==\n")
+    out.push(" file=")
+    out.push(GLB_REL)
+    out.push(" bytes=")
+    std.text.push_u64(mut out, glb_len)
+    out.push(" md5=")
+    out.push(meta.glb_md5)
+    out.push("\n")
+    out.push(" structure: nodes=")
+    std.text.push_u64(mut out, n_nodes)
+    out.push(" meshes=")
+    std.text.push_u64(mut out, n_meshes)
+    out.push(" prims=")
+    std.text.push_u64(mut out, prims.len())
+    out.push(" materials=")
+    std.text.push_u64(mut out, n_mats)
+    out.push(" images=")
+    std.text.push_u64(mut out, n_images)
+    out.push(" textures=")
+    std.text.push_u64(mut out, n_textures)
+    out.push(" pbr_prims=")
+    std.text.push_u64(mut out, pbr_prims)
+    out.push(" normalTextureIndices=[")
+    out.push(tex_join)
+    out.push("] imagesShared=")
+    out.push(yes_no(n_images == 2 && n_textures == 2 && tex_idx.len() == 2))
+    out.push(" metaPrimGate=OK(")
+    std.text.push_u64(mut out, prims.len())
+    out.push(" pairs)\n")
+    out.push(" neutral palette: materials=")
+    std.text.push_u64(mut out, n_mats)
+    out.push(" channelSpreadMax=")
+    out.push(sci2(neutral_max))
+    out.push(" sRGB8gray=[")
+    std.text.push_i64(mut out, gmin)
+    out.push("..")
+    std.text.push_i64(mut out, gmax)
+    out.push("] valueRatio=")
+    out.push(f3(gmax.to_f64() / gmin.to_f64()))
+    out.push("\n")
+
+    for p in prims {
+        let bb = bbox(p.pos.view_of())
+        out.push("  [")
+        out.push(u64_pad_start(p.gi, 2))
+        out.push("] ")
+        out.push(pad_end(p.name, 12))
+        out.push(" mat=")
+        out.push(pad_end(p.material, 22))
+        out.push(" tris=")
+        out.push(u64_pad_start(p.tris, 5))
+        out.push(" verts=")
+        out.push(u64_pad_start(p.verts, 5))
+        out.push(" bbox x[")
+        out.push(f4(bb.mnx))
+        out.push(",")
+        out.push(f4(bb.mxx))
+        out.push("] y[")
+        out.push(f4(bb.mny))
+        out.push(",")
+        out.push(f4(bb.mxy))
+        out.push("] z[")
+        out.push(f4(bb.mnz))
+        out.push(",")
+        out.push(f4(bb.mxz))
+        out.push("]\n")
+    }
+
+    let all_pts = Vec.new<P3>()
+    let total_tris: u64 = 0
+    for p in prims {
+        total_tris += p.tris
+        for q in p.pos { all_pts.push(q) }
+    }
+    let full = bbox(all_pts.view_of())
+    out.push(" bust bbox: x[")
+    out.push(f4(full.mnx))
+    out.push(",")
+    out.push(f4(full.mxx))
+    out.push("] y[")
+    out.push(f4(full.mny))
+    out.push(",")
+    out.push(f4(full.mxy))
+    out.push("] z[")
+    out.push(f4(full.mnz))
+    out.push(",")
+    out.push(f4(full.mxz))
+    out.push("] height=")
+    out.push(f4(full.sy()))
+    out.push(" totalTris=")
+    std.text.push_u64(mut out, total_tris)
+    out.push("\n")
+
+    let i_head = prim_index(by_name, "head")?
+    let i_coat = prim_index(by_name, "coat")?
+    let i_sclera = prim_index(by_name, "eye_sclera")?
+    let i_iris = prim_index(by_name, "eye_iris")?
+    let i_lips = prim_index(by_name, "lips")?
+    let i_ear_left = prim_index(by_name, "ear_left")?
+    let i_ear_right = prim_index(by_name, "ear_right")?
+    let i_neck = prim_index(by_name, "neck")?
+    let i_collar = prim_index(by_name, "collar")?
+    let i_hair_cap = prim_index(by_name, "hair_cap")?
+    let i_hair_fine = prim_index(by_name, "hair_fine")?
+
+    // proportion
+    let head_box = bbox(prims[i_head].pos.view_of())
+    let coat_box = bbox(prims[i_coat].pos.view_of())
+    let face_w = head_box.sx()
+    let head_h = head_box.sy()
+    let coat_sw = coat_box.sx()
+    out.push(" proportion: faceW(head x)=")
+    out.push(f4(face_w))
+    out.push(" headH(head y)=")
+    out.push(f4(head_h))
+    out.push(" coatShoulderW(coat prim x)=")
+    out.push(f4(coat_sw))
+    out.push(" | faceW/coatShoulderW=")
+    out.push(f3(face_w / coat_sw))
+    out.push(" (P2 baseline faceW/B1 shoulder proxy 0.629; P2 bust coat x 0.742 -> 0.526)\n")
+
+    // eye + mouth
+    let sclera_box = bbox(prims[i_sclera].pos.view_of())
+    let eye_y = sclera_box.cy()
+    let sL_pts = Vec.new<P3>()
+    let sR_pts = Vec.new<P3>()
+    for q in prims[i_sclera].pos {
+        if q.x < 0.0 { sL_pts.push(q) }
+        if q.x > 0.0 { sR_pts.push(q) }
+    }
+    let sL = bbox(sL_pts.view_of())
+    let sR = bbox(sR_pts.view_of())
+    let eye_w = (sL.sx() + sR.sx()) / 2.0
+    let eye_h = (sL.sy() + sR.sy()) / 2.0
+    let iLx = Vec.new<f64>()
+    let iRx = Vec.new<f64>()
+    for q in prims[i_iris].pos {
+        if q.x < 0.0 { iLx.push(q.x) }
+        if q.x > 0.0 { iRx.push(q.x) }
+    }
+    let ipd = std.f64.abs(mean_of(iRx.view_of()) - mean_of(iLx.view_of()))
+    let lips_box = bbox(prims[i_lips].pos.view_of())
+    out.push(" eye: eyeW=")
+    out.push(f4(eye_w))
+    out.push(" eyeH=")
+    out.push(f4(eye_h))
+    out.push(" IPD(iris mean x)=")
+    out.push(f4(ipd))
+    out.push(" eyeY=")
+    out.push(f4(eye_y))
+    out.push(" | eyeW/faceW=")
+    out.push(f3(eye_w / face_w))
+    out.push(" IPD/faceW=")
+    out.push(f3(ipd / face_w))
+    out.push(" gap/eyeW=")
+    out.push(f3((ipd - eye_w) / eye_w))
+    out.push("\n")
+    out.push(" mouth: mouthW=")
+    out.push(f4(lips_box.sx()))
+    out.push(" lipH=")
+    out.push(f4(lips_box.sy()))
+    out.push(" | mouthW/faceW=")
+    out.push(f3(lips_box.sx() / face_w))
+    out.push("\n")
+
+    // ears
+    let ebL = bbox(prims[i_ear_left].pos.view_of())
+    let ebR = bbox(prims[i_ear_right].pos.view_of())
+    let ear_all = Vec.new<P3>()
+    for q in prims[i_ear_left].pos { ear_all.push(q) }
+    for q in prims[i_ear_right].pos { ear_all.push(q) }
+    let eb = bbox(ear_all.view_of())
+    let ear_h = (ebL.sy() + ebR.sy()) / 2.0
+    let ear_w = (ebL.sx() + ebR.sx()) / 2.0
+    let ear_depth = (ebL.sz() + ebR.sz()) / 2.0
+    let ear_mid_y = eb.cy()
+    let band = 0.012
+    let head_half_at_ear: f64 = 0.0
+    let hf_found = false
+    for q in prims[i_head].pos {
+        if std.f64.abs(q.y - ear_mid_y) <= band {
+            let ax = std.f64.abs(q.x)
+            if !hf_found || ax > head_half_at_ear {
+                head_half_at_ear = ax
+                hf_found = true
+            }
+        }
+    }
+    let ear_max_x: f64 = 0.0
+    let em_found = false
+    for q in ear_all {
+        let ax = std.f64.abs(q.x)
+        if !em_found || ax > ear_max_x {
+            ear_max_x = ax
+            em_found = true
+        }
+    }
+    let band_lo = ear_mid_y - 0.06
+    let band_hi = ear_mid_y + 0.06
+    let head_max_abs_x_band: f64 = 0.0
+    let hb_found = false
+    for q in prims[i_head].pos {
+        if q.y >= band_lo && q.y <= band_hi {
+            let ax = std.f64.abs(q.x)
+            if !hb_found || ax > head_max_abs_x_band {
+                head_max_abs_x_band = ax
+                hb_found = true
+            }
+        }
+    }
+    let ear_inner_min_abs_x: f64 = 0.0
+    let ei_found = false
+    for q in ear_all {
+        if q.y >= band_lo && q.y <= band_hi {
+            let ax = std.f64.abs(q.x)
+            if !ei_found || ax < ear_inner_min_abs_x {
+                ear_inner_min_abs_x = ax
+                ei_found = true
+            }
+        }
+    }
+    let ear_gap = ear_inner_min_abs_x - head_max_abs_x_band
+    out.push(" ear: earH=")
+    out.push(f4(ear_h))
+    out.push(" earW(X)=")
+    out.push(f4(ear_w))
+    out.push(" earDepth(Z)=")
+    out.push(f4(ear_depth))
+    out.push(" earTopY=")
+    out.push(f4(eb.mxy))
+    out.push(" earTopAboveEye=")
+    out.push(f4(eb.mxy - eye_y))
+    out.push(" earMaxAbsX=")
+    out.push(f4(ear_max_x))
+    out.push(" headHalfAtEar=")
+    out.push(f4(head_half_at_ear))
+    out.push(" protrusion=")
+    out.push(f4(ear_max_x - head_half_at_ear))
+    out.push(" | earH/faceW=")
+    out.push(f3(ear_h / face_w))
+    out.push(" earTopAboveEye/faceW=")
+    out.push(f3((eb.mxy - eye_y) / face_w))
+    out.push("\n")
+    out.push(" earGap(ear inner |x| min - head |x| max in ear band y[")
+    out.push(f4(band_lo))
+    out.push(",")
+    out.push(f4(band_hi))
+    out.push("]): gap=")
+    out.push(f4(ear_gap))
+    out.push(" m (earInnerMinAbsX=")
+    out.push(f4(ear_inner_min_abs_x))
+    out.push(" headMaxAbsXband=")
+    out.push(f4(head_max_abs_x_band))
+    out.push("; negative = embedded/contact)\n")
+
+    // neck + exposure
+    let nb = bbox(prims[i_neck].pos.view_of())
+    let ring_keys = Vec.new<i64>()
+    for q in prims[i_neck].pos {
+        let k = std.f64.floor(q.y * 10000.0 + 0.5).to_i64()
+        if !ring_keys.contains(k) { ring_keys.push(k) }
+    }
+    ring_keys.sort()
+    let mid_y = (nb.mny + nb.mxy) / 2.0
+    let dl = Vec.new<(f64, f64)>()
+    for k in ring_keys {
+        let y = k.to_f64() / 10000.0
+        dl.push((std.f64.abs(y - mid_y), y))
+    }
+    dl.sort_by { a, b =>
+        if a.0 < b.0 {
+            .Less
+        } else if a.0 > b.0 {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let d0 = dl[0]
+    let d1 = dl[1]
+    let near0 = d0.1
+    let near1 = d1.1
+    let mid_pts = Vec.new<P3>()
+    for q in prims[i_neck].pos {
+        if std.f64.abs(q.y - near0) <= 0.001 || std.f64.abs(q.y - near1) <= 0.001 {
+            mid_pts.push(q)
+        }
+    }
+    let mp_n = std.f64.max(mid_pts.len().to_f64(), 1.0)
+    let mcx: f64 = 0.0
+    let mcz: f64 = 0.0
+    for q in mid_pts {
+        mcx += q.x
+        mcz += q.z
+    }
+    mcx = mcx / mp_n
+    mcz = mcz / mp_n
+    let mr = Vec.new<f64>()
+    for q in mid_pts {
+        mr.push(std.f64.hypot(q.x - mcx, q.z - mcz))
+    }
+    let mid_r_mean = mean_of(mr.view_of())
+    let mid_ring_y = mean_y(mid_pts.view_of())
+    let chin_y = head_box.mny
+    let collar_top: f64 = 0.0
+    let ct_found = false
+    for q in prims[i_collar].pos {
+        if !ct_found || q.y > collar_top {
+            collar_top = q.y
+            ct_found = true
+        }
+    }
+    let lower_face = eye_y - chin_y
+    out.push(" neck: rings y=[")
+    let ring_first = true
+    for k in ring_keys {
+        if !ring_first { out.push(",") }
+        out.push(f4(k.to_f64() / 10000.0))
+        ring_first = false
+    }
+    out.push("] midRing y=")
+    out.push(f4(mid_ring_y))
+    out.push(" diam=")
+    out.push(f4(2.0 * mid_r_mean))
+    out.push(" neckW/faceW=")
+    out.push(f3((2.0 * mid_r_mean) / face_w))
+    out.push(" | chinY=")
+    out.push(f4(chin_y))
+    out.push(" collarTopY=")
+    out.push(f4(collar_top))
+    out.push(" exposed=")
+    out.push(f4(chin_y - collar_top))
+    out.push(" exposed/lowerFace=")
+    out.push(f3((chin_y - collar_top) / lower_face))
+    out.push("\n")
+
+    // shoulder corner of the coat silhouette
+    let bins_x = Vec.new<f64>()
+    let bins_top = Vec.new<f64>()
+    let x0: f64 = 0.10
+    let scanning = true
+    while scanning {
+        if x0 > 0.34 {
+            scanning = false
+        } else {
+            let top: f64 = 0.0
+            let found = false
+            for q in prims[i_coat].pos {
+                let ax = std.f64.abs(q.x)
+                if ax >= x0 && ax < x0 + 0.01 && q.y > 0.35 && q.y < 0.64 {
+                    if !found || q.y > top {
+                        top = q.y
+                        found = true
+                    }
+                }
+            }
+            if found {
+                bins_x.push(x0 + 0.005)
+                bins_top.push(top)
+            }
+            x0 += 0.01
+        }
+    }
+    let drop: f64 = -1.0
+    let x_s: f64 = 0.0
+    let xs_found = false
+    let bi: u64 = 1
+    while bi < bins_x.len() {
+        let bx = bins_x[bi]
+        if bx >= 0.13 && bx <= 0.30 {
+            let d = bins_top[bi - 1] - bins_top[bi]
+            if d > drop {
+                drop = d
+                x_s = bx
+                xs_found = true
+            }
+        }
+        bi += 1
+    }
+    if !xs_found { fail .Msg("shoulder point not found") }
+    let in_x = Vec.new<f64>()
+    let in_y = Vec.new<f64>()
+    let out_x = Vec.new<f64>()
+    let out_y = Vec.new<f64>()
+    for i in 0..bins_x.len() {
+        let bx = bins_x[i]
+        if bx >= 0.10 && bx <= x_s {
+            in_x.push(bx)
+            in_y.push(bins_top[i])
+        }
+        if bx >= x_s && bx <= 0.33 {
+            out_x.push(bx)
+            out_y.push(bins_top[i])
+        }
+    }
+    let inner_deg = std.f64.atan(std.f64.abs(linfit(in_x.view_of(), in_y.view_of()))) * 180.0 / std.f64.PI
+    let outer_deg = std.f64.atan(std.f64.abs(linfit(out_x.view_of(), out_y.view_of()))) * 180.0 / std.f64.PI
+    let drop_fixed = top_at(prims[i_coat].pos.view_of(), x_s - 0.02, x_s - 0.015) - top_at(prims[i_coat].pos.view_of(), x_s + 0.015, x_s + 0.02)
+    out.push(" shoulder(coat top profile): shoulderPoint x=")
+    out.push(f3(x_s))
+    out.push(" innerSlope=")
+    out.push(f2(inner_deg))
+    out.push(" deg outerSlope=")
+    out.push(f2(outer_deg))
+    out.push(" deg cornerTurn=")
+    out.push(f2(outer_deg - inner_deg))
+    out.push(" deg fixedIntervalDrop[xS-0.02..xS+0.02]=")
+    out.push(f4(drop_fixed))
+    out.push(" m\n")
+
+    // integrated nose profile: midline vertices (|x| very small, front side z>0)
+    let mids = Vec.new<Mid>()
+    let ord: u64 = 0
+    for q in prims[i_head].pos {
+        if std.f64.abs(q.x) < 0.0015 && q.z > 0.0 && q.y > 0.74 && q.y < 0.935 {
+            mids.push(Mid { y: q.y, z: q.z, ord: ord })
+            ord += 1
+        }
+    }
+    mids.sort_by { a, b =>
+        if a.y > b.y {
+            .Less
+        } else if a.y < b.y {
+            .Greater
+        } else {
+            a.ord.cmp(b.ord)
+        }
+    }
+    let face_ref_z: f64 = 0.0
+    let fr_found = false
+    for q in prims[i_head].pos {
+        let ax = std.f64.abs(q.x)
+        if ax >= 0.075 && ax <= 0.100 && q.y >= 0.80 && q.y <= 0.86 {
+            if !fr_found || q.z > face_ref_z {
+                face_ref_z = q.z
+                fr_found = true
+            }
+        }
+    }
+    let tip_y = mids[0].y
+    let tip_z = mids[0].z
+    let max_step: f64 = 0.0
+    let max_step_y: f64 = 0.0
+    let mj: u64 = 0
+    while mj < mids.len() {
+        let cur = mids[mj]
+        if cur.z > tip_z {
+            tip_z = cur.z
+            tip_y = cur.y
+        }
+        if mj > 0 {
+            let prev = mids[mj - 1]
+            let d = std.f64.abs(cur.z - prev.z)
+            if d > max_step {
+                max_step = d
+                max_step_y = cur.y
+            }
+        }
+        mj += 1
+    }
+    let nose_protrusion = tip_z - face_ref_z
+    out.push(" nose(head integrated sculpt, midline vertices |x|<0.0015, front): count=")
+    std.text.push_u64(mut out, mids.len())
+    out.push(" tip y=")
+    out.push(f4(tip_y))
+    out.push(" frontZ=")
+    out.push(f4(tip_z))
+    out.push(" faceRefZ(side max)=")
+    out.push(f4(face_ref_z))
+    out.push(" protrusion=")
+    out.push(f4(nose_protrusion))
+    out.push(" maxStepBetweenMidlineVerts=")
+    out.push(f4(max_step))
+    out.push(" m at y=")
+    out.push(f4(max_step_y))
+    out.push(" | protrusion/faceW=")
+    out.push(f3(nose_protrusion / face_w))
+    out.push("\n")
+    out.push(" nose profile (midline verts top->bottom, y : frontZ):\n  ")
+    let pk: u64 = 0
+    while pk < mids.len() {
+        if pk > 0 { out.push("  ") }
+        out.push(f4(mids[pk].y))
+        out.push(":")
+        out.push(f4(mids[pk].z))
+        pk += 1
+    }
+    out.push("\n")
+
+    // hair cap surface grooves (radial variation on a crown band) + sheet/fine inventory
+    let sums = Vec.new<f64>()
+    let cnts = Vec.new<u64>()
+    for b in 0..160 {
+        sums.push(0.0)
+        cnts.push(0)
+    }
+    for q in prims[i_hair_cap].pos {
+        if q.y >= 0.960 && q.y <= 0.980 && q.z <= -0.060 {
+            let ang = std.f64.atan2(q.z - 0.012, q.x) * 180.0 / std.f64.PI
+            let k = std.f64.floor(ang / 3.0 + 0.5).to_i64()
+            let b = (k + 80).to_u64()
+            let r = std.f64.hypot(q.x, q.z - 0.012)
+            sums[b] += r
+            cnts[b] += 1
+        }
+    }
+    let az_keys = Vec.new<u64>()
+    for b in 0..160 {
+        if cnts[b] > 0 { az_keys.push(b) }
+    }
+    let r_series = Vec.new<f64>()
+    for b in az_keys {
+        r_series.push(sums[b] / cnts[b].to_f64())
+    }
+    let rlen = r_series.len()
+    let resid = Vec.new<f64>()
+    let ri: u64 = 0
+    while ri < rlen {
+        let lo = if ri > 8 { ri - 8 } else { 0 }
+        let hi_raw = ri + 9
+        let hi = if hi_raw < rlen { hi_raw } else { rlen }
+        let s: f64 = 0.0
+        for kk in lo..hi { s += r_series[kk] }
+        resid.push(r_series[ri] - s / (hi - lo).to_f64())
+        ri += 1
+    }
+    let groove_amp: f64 = 0.0
+    for v in resid {
+        let av = std.f64.abs(v)
+        if av > groove_amp { groove_amp = av }
+    }
+    let peaks: u64 = 0
+    let pi: u64 = 1
+    while pi + 1 < resid.len() {
+        if resid[pi] > resid[pi - 1] && resid[pi] >= resid[pi + 1] && resid[pi] > groove_amp * 0.35 {
+            peaks += 1
+        }
+        pi += 1
+    }
+    let r_min = r_series[0]
+    let r_max = r_series[0]
+    for v in r_series {
+        if v < r_min { r_min = v }
+        if v > r_max { r_max = v }
+    }
+    let sheet_names = Vec.new<str>()
+    let fine_count: u64 = 0
+    let thick_count: u64 = 0
+    for part in meta.parts {
+        if part.material == "p3_hair" { sheet_names.push(part.name.clone()) }
+        if part.material == "p3_hair_fine" { fine_count += 1 }
+        if has_thick_token(part.name) { thick_count += 1 }
+    }
+    let sheet_join = std.text.join(sheet_names, ",")
+    out.push(" hair: sheetParts=")
+    out.push(sheet_join)
+    out.push(" (p3_hair tris=")
+    std.text.push_u64(mut out, prims[i_hair_cap].tris)
+    out.push(") fineStrands=")
+    std.text.push_u64(mut out, fine_count)
+    out.push(" (p3_hair_fine tris=")
+    std.text.push_u64(mut out, prims[i_hair_fine].tris)
+    out.push(") thickLockParts=")
+    std.text.push_u64(mut out, thick_count)
+    out.push("\n")
+    out.push(" hairCap grooves at crown-back band y[0.960,0.980] z<=-0.06: azBins(3deg)=")
+    std.text.push_u64(mut out, az_keys.len())
+    out.push(" rawRadialRange=")
+    out.push(f4(r_max - r_min))
+    out.push(" m detrendedGrooveAmp=")
+    out.push(f4(groove_amp))
+    out.push(" m (")
+    out.push(f2(groove_amp * 1000.0))
+    out.push(" mm) peakCount=")
+    std.text.push_u64(mut out, peaks)
+    out.push(" (surface displacement grooves present=")
+    out.push(yes_no(peaks >= 3 && groove_amp >= 0.0008))
+    out.push(")\n")
+    // round B: cowl roll outer width vs A 0.4614 + lower band gaps (hair_cap triangles y<=0.505)
+    let cowl_box = bbox(prims[i_collar].pos.view_of())
+    let cowl_w = cowl_box.sx()
+    out.push(" cowl: outerWidth(cowl prim x)=")
+    out.push(f4(cowl_w))
+    out.push(" m vs A 0.4614 -> ratio=")
+    out.push(f3(cowl_w / 0.4614))
+    out.push(" (target 0.80 +/-0.02) cowlH=")
+    out.push(f4(cowl_box.sy()))
+    out.push("\n")
+    let n_bins: u64 = 1800
+    let occ = Vec.new<u8>()
+    for _b in 0..n_bins { occ.push(0) }
+    let tri_low: u64 = 0
+    let hcp = prims[i_hair_cap].pos.view_of()
+    let hci = prims[i_hair_cap].ides.view_of()
+    let ti: u64 = 0
+    while ti + 2 < hci.len() {
+        let p0 = hcp[hci[ti]]
+        let p1 = hcp[hci[ti + 1]]
+        let p2 = hcp[hci[ti + 2]]
+        let ymax = std.f64.max(p0.y, std.f64.max(p1.y, p2.y))
+        if ymax <= 0.505 {
+            let a0 = std.f64.atan2(p0.z - 0.012, p0.x) * 180.0 / std.f64.PI
+            let a1 = std.f64.atan2(p1.z - 0.012, p1.x) * 180.0 / std.f64.PI
+            let a2 = std.f64.atan2(p2.z - 0.012, p2.x) * 180.0 / std.f64.PI
+            let lo = std.f64.min(a0, std.f64.min(a1, a2))
+            let hi = std.f64.max(a0, std.f64.max(a1, a2))
+            if hi - lo <= 20.0 {
+                tri_low += 1
+                let bstart = std.f64.floor((lo + 180.0) * 10.0).to_i64()
+                let bend = std.f64.ceil((hi + 180.0) * 10.0).to_i64()
+                let mut_b = bstart
+                while mut_b <= bend && mut_b < n_bins.to_i64() {
+                    if mut_b >= 0 {
+                        occ[mut_b.to_u64()] = 1
+                    }
+                    mut_b += 1
+                }
+            }
+        }
+        ti += 3
+    }
+    let run_a = Vec.new<u64>()
+    let run_b = Vec.new<u64>()
+    let in_run = false
+    let cur_a: u64 = 0
+    let cur_b: u64 = 0
+    let bi: u64 = 0
+    while bi < n_bins {
+        if occ[bi] == 1 {
+            if !in_run {
+                in_run = true
+                cur_a = bi
+                cur_b = bi
+            } else {
+                cur_b = bi
+            }
+        } else if in_run {
+            run_a.push(cur_a)
+            run_b.push(cur_b)
+            in_run = false
+        }
+        bi += 1
+    }
+    if in_run {
+        run_a.push(cur_a)
+        run_b.push(cur_b)
+    }
+    let gaps_b = Vec.new<f64>()
+    let gi: u64 = 1
+    while gi < run_a.len() {
+        gaps_b.push((run_a[gi].to_f64() - run_b[gi - 1].to_f64()) * 0.1)
+        gi += 1
+    }
+    let rsum: f64 = 0.0
+    let rcnt: u64 = 0
+    for q in prims[i_hair_cap].pos {
+        if q.y <= 0.505 {
+            rsum += std.f64.hypot(q.x, q.z - 0.012)
+            rcnt += 1
+        }
+    }
+    let r_mean_b = rsum / if rcnt > 0 { rcnt.to_f64() } else { 1.0 }
+    let min_gap: f64 = if gaps_b.len() > 0 { gaps_b[0] } else { 0.0 }
+    let max_gap: f64 = if gaps_b.len() > 0 { gaps_b[0] } else { 0.0 }
+    let gsum: f64 = 0.0
+    for v in gaps_b {
+        if v < min_gap { min_gap = v }
+        if v > max_gap { max_gap = v }
+        gsum += v
+    }
+    out.push(" hair lower bands (triangles y<=0.505, az occupancy 0.1deg): lowTris=")
+    std.text.push_u64(mut out, tri_low)
+    out.push(" bandsDetected=")
+    std.text.push_u64(mut out, run_a.len())
+    out.push(" realGaps=")
+    std.text.push_u64(mut out, gaps_b.len())
+    out.push(" minGapDeg=")
+    if gaps_b.len() > 0 { out.push(fixed(min_gap, 2)) } else { out.push("n/a") }
+    out.push(" maxGapDeg=")
+    if gaps_b.len() > 0 { out.push(fixed(max_gap, 2)) } else { out.push("n/a") }
+    out.push(" meanGapDeg=")
+    if gaps_b.len() > 0 { out.push(fixed(gsum / gaps_b.len().to_f64(), 2)) } else { out.push("n/a") }
+    out.push(" rBand=")
+    out.push(f4(r_mean_b))
+    out.push(" minGapMm=")
+    if gaps_b.len() > 0 { out.push(fixed(r_mean_b * min_gap * std.f64.PI / 180.0 * 1000.0, 1)) } else { out.push("n/a") }
+    out.push(" (lowerSplitRealGap>0=")
+    out.push(yes_no(gaps_b.len() >= 3 && min_gap > 0.2))
+    out.push(")\n")
+    out.push(" grain(normal map stats): clay_normal meanB=")
+    out.push(f2(meta.clay_mean_b))
+    out.push(" p50Tilt=")
+    out.push(f2(meta.clay_p50))
+    out.push(" | fiber_normal meanB=")
+    out.push(f2(meta.fiber_mean_b))
+    out.push(" p50Tilt=")
+    out.push(f2(meta.fiber_p50))
+    out.push("\n")
+    out.push(" noseSculpt(build_meta): protrusion=")
+    out.push(meta.nose_protrusion)
+    out.push(" maxStep2mm=")
+    out.push(meta.nose_max_step)
+    out.push(" continuous=")
+    out.push(yes_no(meta.nose_continuous))
+    out.push("\n")
+    out.push("== done ==\n")
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let outcome: Result<str, str> = try {
+        .Ok(run()?)
+    } catch {
+        MeasureError.Msg(msg) => .Err(msg),
+    }
+    match outcome {
+        .Ok(text) => {
+            let wrote: bool = try {
+                std.sys.Stdio.write_out(text)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            if wrote { 0 } else { 1 }
+        },
+        .Err(msg) => {
+            std.sys.Stdio.eprintln("measure_clay_p3_rena: ${msg}")
+            1
+        },
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "f4 trims trailing zeros like Number(toFixed(4))" {
+    assert f4(0.67337) == "0.6734"
+    assert f4(1.04) == "1.04"
+    assert f4(0.0) == "0"
+    assert f4(-0.0) == "0"
+    assert f4(12.344999) == "12.345"
+    assert f4(0.00004) == "0"
+    assert f4(-0.0400) == "-0.04"
+}
+
+test "f2 and f3 trim trailing zeros like Number(toFixed(n))" {
+    assert f2(30.714) == "30.71"
+    assert f2(14.0) == "14"
+    assert f2(243.4) == "243.4"
+    assert f3(0.5) == "0.5"
+    assert f3(0.3578) == "0.358"
+    assert f2(-0.001) == "0"
+}
+
+test "sci2 matches JS toExponential(2) for zero" {
+    assert sci2(0.0) == "0.00e+0"
+}
+
+test "lin2srgb endpoints" {
+    assert lin2srgb(0.0) == 0.0
+    assert std.f64.abs(lin2srgb(1.0) - 1.0) < 1e-9
+}
+
+test "linfit slope" {
+    let xs: Vec<f64> = [0.0, 1.0, 2.0]
+    let ys: Vec<f64> = [1.0, 3.0, 5.0]
+    assert std.f64.abs(linfit(xs.view_of(), ys.view_of()) - 2.0) < 1e-12
+}
+
+test "bbox spans points" {
+    let pts: Vec<P3> = [P3 { x: 1.0, y: 2.0, z: -1.0 }, P3 { x: -3.0, y: 0.5, z: 4.0 }]
+    let bb = bbox(pts.view_of())
+    assert bb.mnx == -3.0
+    assert bb.mxx == 1.0
+    assert bb.sy() == 1.5
+    assert bb.cy() == 1.25
+}
+
+test "thick lock regex tokens" {
+    assert has_thick_token("crown_01")
+    assert has_thick_token("HAIR_SIDE_L")
+    assert !has_thick_token("hair_fine_00")
+}
+
+test "pad helpers" {
+    assert pad_end("head", 12) == "head        "
+    assert pad_start("7", 2) == " 7"
+    assert u64_pad_start(11328, 5) == "11328"
+    assert u64_pad_start(1080, 5) == " 1080"
+}

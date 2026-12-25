@@ -1,0 +1,1482 @@
+namespace hwaro_tools.round_report
+
+// Round comparison report pilot (P0 reviewer item): runs the two existing Blood measure
+// tools for a pair of clay_p3 rounds, collects the 4-view PNG md5 of the rendered
+// artifacts and the core fields of their result.json, checks shape/color slot counts
+// (15/15) and writes artifacts/rounds/<roundA>-<roundB>.json, replacing manual tally.
+//
+//   cd stage3/tools/blood && blood run hwaro_tools.round_report.main -- ../.. face3 color1
+//     root       directory holding assets/ and artifacts/ (pass ../.. from stage3/tools/blood)
+//     roundA/B   face3 | color1 (rounds with a Blood measure tool and fixed 4-view md5)
+//
+// Exit codes:
+//   0  report written, verdict PASS -> last line "ROUND_REPORT OK ... verdict=PASS ..."
+//   1  report written, verdict FAIL -> "ROUND_REPORT FAIL ..." (missing/mismatched item)
+//   2  usage / unknown round
+//
+// Visual judgment is NOT made here: visual_history only records the existing review
+// status (pending user visual approval, prior user rejections) unchanged.
+
+pub const SHAPE_EXPECTED: u64 = 15
+pub const COLOR_EXPECTED: u64 = 15
+
+pub struct ViewSpec { pub view: str, pub shot: str, pub file: str }
+pub struct RoundSpec { pub round: str, pub measure_ns: str, pub artifact_dir: str, pub is_color: bool }
+pub struct Slot { pub name: str, pub value: str }
+pub struct Rule { pub prefix: str, pub key: str, pub anchor: str, pub occ: u64 }
+
+// ---------------------------------------------------------------- string helpers
+
+pub fn slice(s: str, from: u64, to: u64) -> str {
+    let out = ""
+    let end = to
+    if end > s.len() { end = s.len() }
+    let i = from
+    while i < end {
+        std.text.push_byte(mut out, s.byte(i))
+        i += 1
+    }
+    out
+}
+
+/// Whitespace-delimited token starting at byte offset `from`.
+pub fn token_at(s: str, from: u64) -> str {
+    let end = s.len()
+    let i = from
+    while i < end {
+        let b = s.byte(i)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { break }
+        i += 1
+    }
+    slice(s, from, i)
+}
+
+pub fn find_opt(s: str, needle: str) -> Option<u64> {
+    let r: Option<u64> = try { .Some(s.find(needle)?) } catch { std.NotFound { .. } => .None }
+    r
+}
+
+/// Token following the `occ`-th (0-based) occurrence of `anchor` in `s`.
+pub fn token_after_n(s: str, anchor: str, occ: u64) -> Option<str> {
+    let from: u64 = 0
+    let k: u64 = 0
+    let go = true
+    while go {
+        let sub = slice(s, from, s.len())
+        match find_opt(sub, anchor) {
+            .Some(i) => {
+                if k == occ {
+                    return .Some(token_at(s, from + i + anchor.len()))
+                }
+                k += 1
+                from = from + i + 1
+            },
+            .None => go = false,
+        }
+    }
+    .None
+}
+
+pub fn parse_u64_opt(s: str) -> Option<u64> {
+    if s.len() == 0 { return .None }
+    let r: Option<u64> = try { .Some(std.num.parse_u64(s)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+    r
+}
+
+pub fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+// ---------------------------------------------------------------- round tables
+
+pub fn view_specs() -> Vec<ViewSpec> {
+    let v = Vec.new<ViewSpec>()
+    v.push(ViewSpec { view: "front", shot: "faceFront", file: "front_1080p.png" })
+    v.push(ViewSpec { view: "view34", shot: "face34", file: "view34_1080p.png" })
+    v.push(ViewSpec { view: "side", shot: "faceSide", file: "side_1080p.png" })
+    v.push(ViewSpec { view: "back", shot: "faceFrontLower", file: "back_1080p.png" })
+    v
+}
+
+pub fn round_spec(name: str) -> Option<RoundSpec> {
+    if name == "face3" {
+        return .Some(RoundSpec { round: "face3", measure_ns: "hwaro_tools.measure_clay_p3_rena_face3", artifact_dir: "artifacts/clay_p3/rena_face3", is_color: false })
+    }
+    if name == "color1" {
+        return .Some(RoundSpec { round: "color1", measure_ns: "hwaro_tools.measure_clay_p3_rena_color1", artifact_dir: "artifacts/clay_p3/rena_color1", is_color: true })
+    }
+    .None
+}
+
+/// Fixed 4-view PNG md5 copied from the FIXED_MD5 arrays of
+/// stage3/smoke_teaser_clay_p3_rena_face3.sh and stage3/smoke_teaser_clay_p3_rena_color1.sh.
+/// View order matches ART_NAMES: front (faceFront), view34 (face34), side (faceSide),
+/// back (faceFrontLower).
+pub fn fixed_md5(round: str, view: str) -> str {
+    if round == "face3" {
+        if view == "front" { return "030b103bc7c19e199af39bfc26d136b2" }
+        if view == "view34" { return "49323a82938c8dfe787cb7850b656b15" }
+        if view == "side" { return "de2acc7ff12ef3ec6dfde2254d679a03" }
+        if view == "back" { return "3173f2223339ac55197446e405689bb5" }
+    }
+    if round == "color1" {
+        if view == "front" { return "81d3f2aa50d38221cb43da3edd73f5ab" }
+        if view == "view34" { return "0f59f9bd534b77742277ee79377c4fac" }
+        if view == "side" { return "fcd68b471245fa91a9cf60d65e2cd6dc" }
+        if view == "back" { return "2f660eaf0502ff11f71603c4e6568535" }
+    }
+    ""
+}
+
+pub fn metric_rules() -> Vec<Rule> {
+    let v = Vec.new<Rule>()
+    v.push(Rule { prefix: "bust bbox:", key: "bbox.height", anchor: "height=", occ: 0 })
+    v.push(Rule { prefix: "bust bbox:", key: "bbox.totalTris", anchor: "totalTris=", occ: 0 })
+    v.push(Rule { prefix: "proportion:", key: "proportion.faceW/coatShoulderW", anchor: "faceW/coatShoulderW=", occ: 0 })
+    v.push(Rule { prefix: "eye:", key: "eye.eyeW/faceW", anchor: "eyeW/faceW=", occ: 0 })
+    v.push(Rule { prefix: "mouth:", key: "mouth.mouthW/faceW", anchor: "mouthW/faceW=", occ: 0 })
+    v.push(Rule { prefix: "ear:", key: "ear.protrusion", anchor: "protrusion=", occ: 0 })
+    v.push(Rule { prefix: "earGap", key: "earGap.gap", anchor: "gap=", occ: 0 })
+    v.push(Rule { prefix: "neck:", key: "neck.exposed", anchor: "exposed=", occ: 0 })
+    v.push(Rule { prefix: "nose(head", key: "nose.protrusion", anchor: "protrusion=", occ: 0 })
+    v.push(Rule { prefix: "eye2:", key: "eye2.eyeOpening", anchor: "eyeOpening=", occ: 0 })
+    v.push(Rule { prefix: "lip3:", key: "lip3.lipProtrusion", anchor: "lipProtrusion=", occ: 0 })
+    v.push(Rule { prefix: "mouthLine3:", key: "mouthLine3.mouthLineRecess", anchor: "mouthLineRecess=", occ: 0 })
+    v.push(Rule { prefix: "noseFront3:", key: "noseFront3.alarProminence", anchor: "alarProminence=", occ: 0 })
+    v.push(Rule { prefix: "nostrilDepth3", key: "nostrilDepth3", anchor: "nostrilDepth3=", occ: 0 })
+    v.push(Rule { prefix: "brow3:", key: "brow3.browGap", anchor: "browGap=", occ: 0 })
+    v.push(Rule { prefix: "eye2Spans:", key: "eye2Spans.irisRimW", anchor: "irisRimW=", occ: 0 })
+    v.push(Rule { prefix: "eye2Spans:", key: "eye2Spans.irisW", anchor: " irisW=", occ: 0 })
+    v.push(Rule { prefix: "grain(", key: "grain.clay_normal.meanB", anchor: "clay_normal meanB=", occ: 0 })
+    v.push(Rule { prefix: "grain(", key: "grain.clay_normal.p50Tilt", anchor: "p50Tilt=", occ: 0 })
+    v.push(Rule { prefix: "grain(", key: "grain.fiber_normal.meanB", anchor: "fiber_normal meanB=", occ: 0 })
+    v.push(Rule { prefix: "grain(", key: "grain.fiber_normal.p50Tilt", anchor: "p50Tilt=", occ: 1 })
+    v.push(Rule { prefix: "normalScaleGate:", key: "normalScaleGate.head", anchor: "head=", occ: 0 })
+    v.push(Rule { prefix: "effP50Tilt(head):", key: "effP50Tilt.headNormalScale", anchor: "headNormalScale=", occ: 0 })
+    v.push(Rule { prefix: "effP50Tilt(head):", key: "effP50Tilt.value", anchor: " effP50Tilt=", occ: 0 })
+    v.push(Rule { prefix: "effP50Tilt(head):", key: "effP50Tilt.gate", anchor: "gate(8..12deg)=", occ: 0 })
+    v.push(Rule { prefix: "hairTail clip:", key: "hairTail.clipFree", anchor: "clipFree(>=2mm)=", occ: 0 })
+    v.push(Rule { prefix: "hairFine hugcheck:", key: "hairFine.hugOK", anchor: "hugOK(max<=0.025)=", occ: 0 })
+    v
+}
+
+// ---------------------------------------------------------------- measure output parse
+
+pub struct Parsed {
+    pub header_round_ok: bool,
+    pub has_file_line: bool,
+    pub glb_path: str,
+    pub glb_bytes: u64,
+    pub glb_md5: str,
+    pub has_structure: bool,
+    pub prims: u64,
+    pub materials: u64,
+    pub images: u64,
+    pub textures: u64,
+    pub meta_gate: str,
+    pub gate_kind: str,
+    pub gate_ok: bool,
+    pub gate_fields: Vec<Slot>,
+    pub has_palette: bool,
+    pub palette_count: u64,
+    pub palette: Vec<Slot>,
+    pub prim_count: u64,
+    pub prim_names: Vec<str>,
+    pub has_prim_pos: bool,
+    pub prim_pos_md5: Vec<str>,
+    pub metrics: Vec<Slot>,
+    pub missing_metrics: Vec<str>,
+}
+
+pub fn empty_parsed() -> Parsed {
+    Parsed {
+        header_round_ok: false,
+        has_file_line: false,
+        glb_path: "",
+        glb_bytes: 0,
+        glb_md5: "",
+        has_structure: false,
+        prims: 0,
+        materials: 0,
+        images: 0,
+        textures: 0,
+        meta_gate: "",
+        gate_kind: "",
+        gate_ok: false,
+        gate_fields: Vec.new<Slot>(),
+        has_palette: false,
+        palette_count: 0,
+        palette: Vec.new<Slot>(),
+        prim_count: 0,
+        prim_names: Vec.new<str>(),
+        has_prim_pos: false,
+        prim_pos_md5: Vec.new<str>(),
+        metrics: Vec.new<Slot>(),
+        missing_metrics: Vec.new<str>(),
+    }
+}
+
+pub fn find_line(text: str, prefix: str) -> Option<str> {
+    let lines = std.text.lines(text)
+    let i: u64 = 0
+    while i < lines.len() {
+        let t = lines[i].trim()
+        if t.starts_with(prefix) { return .Some(t) }
+        i += 1
+    }
+    .None
+}
+
+pub fn parse_measure(text: str, round: str) -> Parsed {
+    let p = empty_parsed()
+    let lines = std.text.lines(text)
+    if lines.len() > 0 {
+        let head = lines[0].trim()
+        if head.contains("== measure_clay_p3_rena") && head.contains(" round ${round};") {
+            p.header_round_ok = true
+        }
+    }
+    let i: u64 = 0
+    while i < lines.len() {
+        let t = lines[i].trim()
+        if t.starts_with("file=") {
+            p.has_file_line = true
+            p.glb_path = token_after_n(t, "file=", 0) ?? ""
+            p.glb_bytes = parse_u64_opt(token_after_n(t, "bytes=", 0) ?? "") ?? 0
+            p.glb_md5 = token_after_n(t, "md5=", 0) ?? ""
+        } else if t.starts_with("structure:") {
+            p.has_structure = true
+            p.prims = parse_u64_opt(token_after_n(t, "prims=", 0) ?? "") ?? 0
+            p.materials = parse_u64_opt(token_after_n(t, "materials=", 0) ?? "") ?? 0
+            p.images = parse_u64_opt(token_after_n(t, "images=", 0) ?? "") ?? 0
+            p.textures = parse_u64_opt(token_after_n(t, "textures=", 0) ?? "") ?? 0
+            // value contains a space ("OK(15 pairs)") and is the last field: take the rest of the line
+            let mg_at = find_opt(t, "metaPrimGate=") ?? 0
+            p.meta_gate = slice(t, mg_at + 13, t.len()).trim()
+        } else if t.starts_with("neutral palette:") {
+            p.gate_kind = "neutral"
+            let mats = parse_u64_opt(token_after_n(t, "materials=", 0) ?? "") ?? 0
+            let spread = token_after_n(t, "channelSpreadMax=", 0) ?? ""
+            let gray = token_after_n(t, "sRGB8gray=", 0) ?? ""
+            let ratio = token_after_n(t, "valueRatio=", 0) ?? ""
+            p.gate_fields.push(Slot { name: "materials", value: "${mats}" })
+            p.gate_fields.push(Slot { name: "channelSpreadMax", value: spread.clone() })
+            p.gate_fields.push(Slot { name: "sRGB8gray", value: gray.clone() })
+            p.gate_fields.push(Slot { name: "valueRatio", value: ratio.clone() })
+            p.gate_ok = mats == COLOR_EXPECTED && spread == "0.00e+0"
+        } else if t.starts_with("colorContract:") {
+            p.gate_kind = "colorContract"
+            let mats = parse_u64_opt(token_after_n(t, "materials=", 0) ?? "") ?? 0
+            let diff = token_after_n(t, "maxChannelDiff=", 0) ?? ""
+            let mm = token_after_n(t, "mismatches=", 0) ?? ""
+            let exact = token_after_n(t, "all15Exact=", 0) ?? ""
+            p.gate_fields.push(Slot { name: "materials", value: "${mats}" })
+            p.gate_fields.push(Slot { name: "maxChannelDiff", value: diff.clone() })
+            p.gate_fields.push(Slot { name: "mismatches", value: mm.clone() })
+            p.gate_fields.push(Slot { name: "all15Exact", value: exact.clone() })
+            p.gate_ok = mats == COLOR_EXPECTED && mm == "0" && exact == "true"
+        } else if t.starts_with("paletteHex(") {
+            p.has_palette = true
+            let rest = match find_opt(t, "): ") {
+                .Some(k) => slice(t, k + 3, t.len()),
+                .None => "",
+            }
+            let toks = std.text.split(rest, " ")
+            let j: u64 = 0
+            while j < toks.len() {
+                let kv = toks[j]
+                if kv.contains("=") {
+                    let k = find_opt(kv, "=") ?? 0
+                    p.palette.push(Slot { name: slice(kv, 0, k), value: slice(kv, k + 1, kv.len()) })
+                }
+                j += 1
+            }
+            p.palette_count = p.palette.len()
+        } else if t.starts_with("[") {
+            let close = find_opt(t, "]") ?? 0
+            let after = slice(t, close + 1, t.len()).trim()
+            p.prim_names.push(token_at(after, 0))
+            p.prim_count += 1
+        } else if t.starts_with("primPosMd5_list=") {
+            p.has_prim_pos = true
+            let rest = token_after_n(t, "primPosMd5_list=", 0) ?? ""
+            let parts = std.text.split(rest, ",")
+            let j: u64 = 0
+            while j < parts.len() {
+                p.prim_pos_md5.push(parts[j].clone())
+                j += 1
+            }
+        }
+        i += 1
+    }
+    let rules = metric_rules()
+    let r: u64 = 0
+    while r < rules.len() {
+        match find_line(text, rules[r].prefix) {
+            .Some(line) => {
+                match token_after_n(line, rules[r].anchor, rules[r].occ) {
+                    .Some(v) => p.metrics.push(Slot { name: rules[r].key.clone(), value: v }),
+                    .None => p.missing_metrics.push(rules[r].key.clone()),
+                }
+            },
+            .None => p.missing_metrics.push(rules[r].key.clone()),
+        }
+        r += 1
+    }
+    p
+}
+
+// ---------------------------------------------------------------- measure run
+
+pub struct MeasureRun {
+    pub spawn_ok: bool,
+    pub exit_code: i64,
+    pub stdout: str,
+    pub stderr: str,
+    pub timed_out: bool,
+}
+
+pub fn measure_args(root: str, spec: RoundSpec) -> Vec<str> {
+    let a = Vec.new<str>()
+    a.push("run")
+    a.push("${spec.measure_ns}.main")
+    a.push("--")
+    a.push(root.clone())
+    a.push(spec.round.clone())
+    a
+}
+
+pub fn blood_program(home: str, home_bin_exists: bool) -> str {
+    if home.len() > 0 && home_bin_exists { return "${home}/.blood/bin/blood" }
+    "blood"
+}
+
+pub fn resolve_blood_program() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let p = "${home}/.blood/bin/blood"
+    let exists = std.sys.Fs.exists(p) ?? false
+    blood_program(home, exists)
+}
+
+pub fn run_measure(prog: str, root: str, spec: RoundSpec) -> MeasureRun needs { std.sys.Process } {
+    let res = MeasureRun { spawn_ok: false, exit_code: -1, stdout: "", stderr: "", timed_out: false }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: prog.clone(),
+            args: measure_args(root.clone(), spec),
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 0,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .Some(o) => {
+            res.spawn_ok = true
+            res.stdout = o.stdout.clone()
+            res.stderr = o.stderr.clone()
+            res.timed_out = o.timed_out
+            let ec = match o.status {
+                std.sys.Exit.Code { code } => code.to_i64(),
+                std.sys.Exit.Signal { number } => -1,
+                std.sys.Exit.Unknown => -1,
+            }
+            res.exit_code = ec
+        },
+        .None => (),
+    }
+    res
+}
+
+pub fn collect_measure_issues(p: Parsed, spec: RoundSpec, run: MeasureRun, mut issues: Vec<str>) {
+    let r = spec.round.clone()
+    if !run.spawn_ok { issues.push("${r}: measure spawn failed") }
+    if run.exit_code != 0 { issues.push("${r}: measure exit=${run.exit_code}") }
+    if !p.header_round_ok { issues.push("${r}: measure header round mismatch") }
+    if !p.has_file_line { issues.push("${r}: measure file line missing") }
+    if p.glb_md5.len() != 32 { issues.push("${r}: measure glb md5 missing or short") }
+    if !p.has_structure {
+        issues.push("${r}: measure structure line missing")
+    } else {
+        if p.prims != SHAPE_EXPECTED { issues.push("${r}: measure prims=${p.prims} expected ${SHAPE_EXPECTED}") }
+        if p.materials != COLOR_EXPECTED { issues.push("${r}: measure materials=${p.materials} expected ${COLOR_EXPECTED}") }
+        if p.meta_gate != "OK(15 pairs)" { issues.push("${r}: metaPrimGate=${p.meta_gate} expected OK(15 pairs)") }
+    }
+    if p.prim_count != SHAPE_EXPECTED { issues.push("${r}: measure prim rows=${p.prim_count} expected ${SHAPE_EXPECTED}") }
+    if !p.has_prim_pos || p.prim_pos_md5.len() != SHAPE_EXPECTED {
+        issues.push("${r}: measure primPosMd5 count=${p.prim_pos_md5.len()} expected ${SHAPE_EXPECTED}")
+    }
+    if !p.has_palette || p.palette_count != COLOR_EXPECTED {
+        issues.push("${r}: measure paletteHex count=${p.palette_count} expected ${COLOR_EXPECTED}")
+    }
+    let want_gate = if spec.is_color { "colorContract" } else { "neutral" }
+    if p.gate_kind != want_gate { issues.push("${r}: measure gate=${p.gate_kind} expected ${want_gate}") }
+    if !p.gate_ok { issues.push("${r}: measure ${want_gate} gate not ok") }
+    let i: u64 = 0
+    while i < p.missing_metrics.len() {
+        issues.push("${r}: measure metric missing: ${p.missing_metrics[i]}")
+        i += 1
+    }
+}
+
+// ---------------------------------------------------------------- artifacts
+
+pub struct ViewCheck {
+    pub view: str,
+    pub shot: str,
+    pub file: str,
+    pub exists: bool,
+    pub md5: str,
+    pub fixed_md5: str,
+    pub md5_match: bool,
+}
+
+pub fn check_views(round: str, root: str, spec: RoundSpec, mut issues: Vec<str>) -> Vec<ViewCheck> needs { std.sys.Fs } {
+    let out = Vec.new<ViewCheck>()
+    let views = view_specs()
+    let i: u64 = 0
+    while i < views.len() {
+        let view = views[i].view.clone()
+        let shot = views[i].shot.clone()
+        let file = views[i].file.clone()
+        let rel = "${spec.artifact_dir}/${file}"
+        let path = "${root}/${rel}"
+        let exists = std.sys.Fs.exists(path.clone()) ?? false
+        let fixed = fixed_md5(round.clone(), view.clone())
+        let md5 = ""
+        if exists {
+            let got: Option<str> = try { .Some(hwaro_tools.md5.file_hex(path.clone())?) } catch { std.sys.IoError { .. } => .None }
+            match got {
+                .Some(h) => md5 = h,
+                .None => (),
+            }
+        }
+        let ok = exists && md5.len() > 0 && md5 == fixed
+        if !exists {
+            issues.push("${round}: missing view file ${rel}")
+        } else if md5.len() == 0 {
+            issues.push("${round}: unreadable view file ${rel}")
+        } else if md5 != fixed {
+            issues.push("${round}: view md5 mismatch ${view} (${rel}) got=${md5} fixed=${fixed}")
+        }
+        out.push(ViewCheck { view: view.clone(), shot: shot.clone(), file: rel.clone(), exists: exists, md5: md5.clone(), fixed_md5: fixed.clone(), md5_match: ok })
+        i += 1
+    }
+    out
+}
+
+pub struct ResultInfo {
+    pub rel_path: str,
+    pub exists: bool,
+    pub parsed: bool,
+    pub job_id: Option<str>,
+    pub session_id: Option<str>,
+    pub seed: Option<u64>,
+    pub status: Option<str>,
+    pub width: Option<u64>,
+    pub height: Option<u64>,
+    pub params_frames: Option<u64>,
+    pub params_fps: Option<u64>,
+    pub frames: Option<u64>,
+    pub fps: Option<str>,
+    pub frame_pattern: Option<str>,
+    pub render_ms: Option<u64>,
+    pub encode_ms: Option<u64>,
+    pub elapsed_ms: Option<u64>,
+    pub texture_bytes: Option<u64>,
+    pub texture_cap_bytes: Option<u64>,
+    pub js_log: Vec<str>,
+    pub missing: Vec<str>,
+}
+
+pub fn empty_result(rel: str) -> ResultInfo {
+    ResultInfo {
+        rel_path: rel.clone(),
+        exists: false,
+        parsed: false,
+        job_id: Option.None,
+        session_id: Option.None,
+        seed: Option.None,
+        status: Option.None,
+        width: Option.None,
+        height: Option.None,
+        params_frames: Option.None,
+        params_fps: Option.None,
+        frames: Option.None,
+        fps: Option.None,
+        frame_pattern: Option.None,
+        render_ms: Option.None,
+        encode_ms: Option.None,
+        elapsed_ms: Option.None,
+        texture_bytes: Option.None,
+        texture_cap_bytes: Option.None,
+        js_log: Vec.new<str>(),
+        missing: Vec.new<str>(),
+    }
+}
+
+pub fn parse_result_info(text: str) -> Option<ResultInfo> {
+    let b = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<ResultInfo> = try { .Some(read_result_json(c)?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+fn read_result_json(c: std.json.Cursor) -> ResultInfo fails { std.json.Bad } {
+    let info = empty_result("result.json")
+    match c.opt_str("job_id")? {
+        .Some(v) => info.job_id = .Some(v),
+        .None => info.missing.push("job_id"),
+    }
+    match c.opt_str("session_id")? {
+        .Some(v) => info.session_id = .Some(v),
+        .None => info.missing.push("session_id"),
+    }
+    match c.opt_u64("seed")? {
+        .Some(v) => info.seed = .Some(v),
+        .None => info.missing.push("seed"),
+    }
+    match c.opt_str("status")? {
+        .Some(v) => info.status = .Some(v),
+        .None => info.missing.push("status"),
+    }
+    match c.opt_u64("frames")? {
+        .Some(v) => info.frames = .Some(v),
+        .None => info.missing.push("frames"),
+    }
+    match c.opt_str("fps")? {
+        .Some(v) => info.fps = .Some(v),
+        .None => info.missing.push("fps"),
+    }
+    match c.opt_str("frame_pattern")? {
+        .Some(v) => info.frame_pattern = .Some(v),
+        .None => info.missing.push("frame_pattern"),
+    }
+    match c.opt_u64("render_ms")? {
+        .Some(v) => info.render_ms = .Some(v),
+        .None => info.missing.push("render_ms"),
+    }
+    match c.opt_u64("encode_ms")? {
+        .Some(v) => info.encode_ms = .Some(v),
+        .None => info.missing.push("encode_ms"),
+    }
+    match c.opt_u64("elapsed_ms")? {
+        .Some(v) => info.elapsed_ms = .Some(v),
+        .None => info.missing.push("elapsed_ms"),
+    }
+    match c.opt_u64("texture_bytes")? {
+        .Some(v) => info.texture_bytes = .Some(v),
+        .None => info.missing.push("texture_bytes"),
+    }
+    match c.opt_u64("texture_cap_bytes")? {
+        .Some(v) => info.texture_cap_bytes = .Some(v),
+        .None => info.missing.push("texture_cap_bytes"),
+    }
+    match c.get_field("params")? {
+        .Some(p) => {
+            match p.opt_u64("width")? {
+                .Some(v) => info.width = .Some(v),
+                .None => info.missing.push("params.width"),
+            }
+            match p.opt_u64("height")? {
+                .Some(v) => info.height = .Some(v),
+                .None => info.missing.push("params.height"),
+            }
+            match p.opt_u64("frames")? {
+                .Some(v) => info.params_frames = .Some(v),
+                .None => info.missing.push("params.frames"),
+            }
+            match p.opt_u64("fps")? {
+                .Some(v) => info.params_fps = .Some(v),
+                .None => info.missing.push("params.fps"),
+            }
+        },
+        .None => info.missing.push("params"),
+    }
+    match c.get_field("js_log")? {
+        .Some(arr) => {
+            let it = arr.clone()
+            let go = true
+            while go {
+                match it.next_elem()? {
+                    .Some(e) => {
+                        info.js_log.push(e.as_str()?)
+                    },
+                    .None => go = false,
+                }
+            }
+        },
+        .None => info.missing.push("js_log"),
+    }
+    info
+}
+
+pub fn js_log_contains(xs: Vec<str>, needle: str) -> bool {
+    let i: u64 = 0
+    while i < xs.len() {
+        if xs[i].contains(needle) { return true }
+        i += 1
+    }
+    false
+}
+
+pub fn load_result_json(round: str, root: str, spec: RoundSpec, mut issues: Vec<str>) -> ResultInfo needs { std.sys.Fs } {
+    let rel = "${spec.artifact_dir}/result.json"
+    let path = "${root}/${rel}"
+    let info = empty_result(rel.clone())
+    let exists = std.sys.Fs.exists(path.clone()) ?? false
+    info.exists = exists
+    if !exists {
+        issues.push("${round}: missing result.json ${rel}")
+        return info
+    }
+    let txt_opt: Option<str> = try { .Some(std.sys.Fs.read_text(path.clone())?) } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    let txt = match txt_opt {
+        .Some(t) => t,
+        .None => {
+            issues.push("${round}: unreadable result.json ${rel}")
+            return info
+        },
+    }
+    match parse_result_info(txt) {
+        .None => {
+            issues.push("${round}: result.json parse failed")
+            return info
+        },
+        .Some(r) => {
+            info.parsed = true
+            info.job_id = r.job_id
+            info.session_id = r.session_id
+            info.seed = r.seed
+            info.status = r.status
+            info.width = r.width
+            info.height = r.height
+            info.params_frames = r.params_frames
+            info.params_fps = r.params_fps
+            info.frames = r.frames
+            info.fps = r.fps
+            info.frame_pattern = r.frame_pattern
+            info.render_ms = r.render_ms
+            info.encode_ms = r.encode_ms
+            info.elapsed_ms = r.elapsed_ms
+            info.texture_bytes = r.texture_bytes
+            info.texture_cap_bytes = r.texture_cap_bytes
+            info.js_log = r.js_log
+            info.missing = r.missing
+        },
+    }
+    if info.parsed {
+        let mi: u64 = 0
+        while mi < info.missing.len() {
+            issues.push("${round}: result.json missing field ${info.missing[mi]}")
+            mi += 1
+        }
+        match info.status {
+            .Some(st) => { if st != "done" { issues.push("${round}: result.json status=${st} expected done") } },
+            .None => (),
+        }
+        let frames_ok = match info.frames { .Some(v) => v == 4, .None => false }
+        let pf_ok = match info.params_frames { .Some(v) => v == 4, .None => false }
+        let w_ok = match info.width { .Some(v) => v == 1920, .None => false }
+        let h_ok = match info.height { .Some(v) => v == 1080, .None => false }
+        let fps_ok = match info.params_fps { .Some(v) => v == 24, .None => false }
+        if !frames_ok || !pf_ok { issues.push("${round}: result.json frames != 4 (frames=${info.frames ?? 0} params.frames=${info.params_frames ?? 0})") }
+        if !w_ok || !h_ok { issues.push("${round}: result.json params size != 1920x1080") }
+        if !fps_ok { issues.push("${round}: result.json params.fps != 24") }
+        let pat_ok = match info.frame_pattern { .Some(v) => v == "frame_%04d.png", .None => false }
+        if !pat_ok { issues.push("${round}: result.json frame_pattern != frame_%04d.png") }
+        match info.fps {
+            .Some(fp) => { if fp != "24/1" { issues.push("${round}: result.json fps=${fp} expected 24/1") } },
+            .None => (),
+        }
+        match info.texture_bytes {
+            .Some(tb) => {
+                let cap = info.texture_cap_bytes ?? 0
+                if cap > 0 && tb > cap { issues.push("${round}: texture_bytes ${tb} exceeds cap ${cap}") }
+            },
+            .None => (),
+        }
+        let load_pat = "TEASER P3 RENA LOAD path=assets/teaser/clay_p3/rena_${round}/rena_${round}.glb"
+        if !js_log_contains(info.js_log, load_pat) {
+            issues.push("${round}: result.json js_log missing load line for rena_${round}")
+        }
+        let views = view_specs()
+        let vi: u64 = 0
+        while vi < views.len() {
+            let pat = "TEASER P3 RENA FRAME t=${vi} shot=${views[vi].shot}"
+            if !js_log_contains(info.js_log, pat) {
+                issues.push("${round}: result.json js_log missing frame line t=${vi} shot=${views[vi].shot}")
+            }
+            vi += 1
+        }
+    }
+    info
+}
+
+// ---------------------------------------------------------------- comparisons
+
+pub fn count_identical(a: Vec<str>, b: Vec<str>) -> u64 {
+    let n = a.len()
+    if b.len() < n { n = b.len() }
+    let i: u64 = 0
+    let c: u64 = 0
+    while i < n {
+        if a[i] == b[i] { c += 1 }
+        i += 1
+    }
+    c
+}
+
+pub fn list_identical(a: Vec<str>, b: Vec<str>) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i] != b[i] { return false }
+        i += 1
+    }
+    true
+}
+
+pub fn lookup_slot(xs: Vec<Slot>, name: str) -> Option<str> {
+    let i: u64 = 0
+    while i < xs.len() {
+        if xs[i].name == name { return .Some(xs[i].value.clone()) }
+        i += 1
+    }
+    .None
+}
+
+pub fn count_metrics_same(a: Vec<Slot>, b: Vec<Slot>) -> u64 {
+    let c: u64 = 0
+    let i: u64 = 0
+    while i < a.len() {
+        match lookup_slot(b, a[i].name.clone()) {
+            .Some(v) => { if v == a[i].value { c += 1 } },
+            .None => (),
+        }
+        i += 1
+    }
+    c
+}
+
+pub fn verdict_for(issues_len: u64, shape_ok: bool, color_ok: bool, views_matched: u64, views_total: u64) -> str {
+    if issues_len == 0 && shape_ok && color_ok && views_total > 0 && views_matched == views_total {
+        "PASS"
+    } else {
+        "FAIL"
+    }
+}
+
+pub fn count_matches(a: Vec<ViewCheck>, b: Vec<ViewCheck>) -> u64 {
+    let c: u64 = 0
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i].md5_match { c += 1 }
+        i += 1
+    }
+    i = 0
+    while i < b.len() {
+        if b[i].md5_match { c += 1 }
+        i += 1
+    }
+    c
+}
+
+// ---------------------------------------------------------------- JSON writer
+
+pub struct KJ { pub k: str, pub v: J }
+
+pub enum J { Null, Bool(bool), Num(u64), Str(str), Arr(Vec<J>), Obj(Vec<KJ>) }
+
+pub fn j_str(x: str) -> J { J.Str(x.clone()) }
+pub fn j_bool(x: bool) -> J { J.Bool(x) }
+pub fn j_num(x: u64) -> J { J.Num(x) }
+pub fn j_kv(k: str, v: J) -> KJ { KJ { k: k.clone(), v: v.clone() } }
+
+pub fn j_opt_u64(o: Option<u64>) -> J {
+    match o {
+        .Some(v) => J.Num(v),
+        .None => J.Null,
+    }
+}
+
+pub fn j_opt_str(o: Option<str>) -> J {
+    match o {
+        .Some(v) => J.Str(v.clone()),
+        .None => J.Null,
+    }
+}
+
+pub fn j_strs(xs: Vec<str>) -> J {
+    let v = Vec.new<J>()
+    let i: u64 = 0
+    while i < xs.len() {
+        v.push(J.Str(xs[i].clone()))
+        i += 1
+    }
+    J.Arr(v)
+}
+
+pub fn j_slots(xs: Vec<Slot>) -> J {
+    let v = Vec.new<KJ>()
+    let i: u64 = 0
+    while i < xs.len() {
+        v.push(KJ { k: xs[i].name.clone(), v: J.Str(xs[i].value.clone()) })
+        i += 1
+    }
+    J.Obj(v)
+}
+
+pub fn j_write(mut out: str, j: J) {
+    match j {
+        J.Null => std.text.push(mut out, "null"),
+        J.Bool(v) => std.text.push(mut out, if v { "true" } else { "false" }),
+        J.Num(v) => std.text.push_u64(mut out, v),
+        J.Str(v) => std.text.push(mut out, json_quote(v)),
+        J.Arr(xs) => {
+            std.text.push(mut out, "[")
+            let i: u64 = 0
+            while i < xs.len() {
+                if i > 0 { std.text.push(mut out, ", ") }
+                j_write(mut out, xs[i])
+                i += 1
+            }
+            std.text.push(mut out, "]")
+        },
+        J.Obj(kvs) => {
+            std.text.push(mut out, "{")
+            let i: u64 = 0
+            while i < kvs.len() {
+                if i > 0 { std.text.push(mut out, ", ") }
+                std.text.push(mut out, json_quote(kvs[i].k))
+                std.text.push(mut out, ": ")
+                j_write(mut out, kvs[i].v)
+                i += 1
+            }
+            std.text.push(mut out, "}")
+        },
+    }
+}
+
+fn push_spaces(mut out: str, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        std.text.push(mut out, " ")
+        i += 1
+    }
+}
+
+pub fn j_write_pretty(mut out: str, j: J, ind: u64) {
+    match j {
+        J.Null => std.text.push(mut out, "null"),
+        J.Bool(v) => std.text.push(mut out, if v { "true" } else { "false" }),
+        J.Num(v) => std.text.push_u64(mut out, v),
+        J.Str(v) => std.text.push(mut out, json_quote(v)),
+        J.Arr(xs) => {
+            if xs.len() == 0 {
+                std.text.push(mut out, "[]")
+            } else {
+                std.text.push(mut out, "[\n")
+                let i: u64 = 0
+                while i < xs.len() {
+                    push_spaces(mut out, ind + 2)
+                    j_write_pretty(mut out, xs[i], ind + 2)
+                    if i + 1 < xs.len() { std.text.push(mut out, ",") }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "]")
+            }
+        },
+        J.Obj(kvs) => {
+            if kvs.len() == 0 {
+                std.text.push(mut out, "{}")
+            } else {
+                std.text.push(mut out, "{\n")
+                let i: u64 = 0
+                while i < kvs.len() {
+                    push_spaces(mut out, ind + 2)
+                    std.text.push(mut out, json_quote(kvs[i].k))
+                    std.text.push(mut out, ": ")
+                    j_write_pretty(mut out, kvs[i].v, ind + 2)
+                    if i + 1 < kvs.len() { std.text.push(mut out, ",") }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "}")
+            }
+        },
+    }
+}
+
+pub fn j_to_pretty(j: J) -> str {
+    let out = ""
+    j_write_pretty(mut out, j, 0)
+    out
+}
+
+// ---------------------------------------------------------------- report build
+
+pub fn views_j(vs: Vec<ViewCheck>, root: str) -> J {
+    let out = Vec.new<J>()
+    let i: u64 = 0
+    while i < vs.len() {
+        let o = Vec.new<KJ>()
+        o.push(j_kv("view", j_str(vs[i].view.clone())))
+        o.push(j_kv("shot", j_str(vs[i].shot.clone())))
+        o.push(j_kv("file", j_str(vs[i].file.clone())))
+        o.push(j_kv("path", j_str("${root}/${vs[i].file}")))
+        o.push(j_kv("exists", j_bool(vs[i].exists)))
+        o.push(j_kv("md5", j_str(vs[i].md5.clone())))
+        o.push(j_kv("fixed_md5", j_str(vs[i].fixed_md5.clone())))
+        o.push(j_kv("match", j_bool(vs[i].md5_match)))
+        out.push(J.Obj(o))
+        i += 1
+    }
+    J.Arr(out)
+}
+
+pub fn result_j(r: ResultInfo) -> J {
+    let o = Vec.new<KJ>()
+    o.push(j_kv("path", j_str(r.rel_path.clone())))
+    o.push(j_kv("exists", j_bool(r.exists)))
+    o.push(j_kv("parsed", j_bool(r.parsed)))
+    o.push(j_kv("missing_fields", j_strs(r.missing.clone())))
+    o.push(j_kv("job_id", j_opt_str(r.job_id.clone())))
+    o.push(j_kv("session_id", j_opt_str(r.session_id.clone())))
+    o.push(j_kv("seed", j_opt_u64(r.seed)))
+    o.push(j_kv("status", j_opt_str(r.status.clone())))
+    o.push(j_kv("width", j_opt_u64(r.width)))
+    o.push(j_kv("height", j_opt_u64(r.height)))
+    o.push(j_kv("params_frames", j_opt_u64(r.params_frames)))
+    o.push(j_kv("params_fps", j_opt_u64(r.params_fps)))
+    o.push(j_kv("frames", j_opt_u64(r.frames)))
+    o.push(j_kv("fps", j_opt_str(r.fps.clone())))
+    o.push(j_kv("frame_pattern", j_opt_str(r.frame_pattern.clone())))
+    o.push(j_kv("render_ms", j_opt_u64(r.render_ms)))
+    o.push(j_kv("encode_ms", j_opt_u64(r.encode_ms)))
+    o.push(j_kv("elapsed_ms", j_opt_u64(r.elapsed_ms)))
+    o.push(j_kv("texture_bytes", j_opt_u64(r.texture_bytes)))
+    o.push(j_kv("texture_cap_bytes", j_opt_u64(r.texture_cap_bytes)))
+    o.push(j_kv("js_log_lines", j_num(r.js_log.len())))
+    J.Obj(o)
+}
+
+pub fn round_j(round: str, root: str, spec: RoundSpec, run: MeasureRun, p: Parsed, views: Vec<ViewCheck>, rj: ResultInfo) -> J {
+    let o = Vec.new<KJ>()
+    o.push(j_kv("round", j_str(round)))
+    o.push(j_kv("role", j_str(if spec.is_color {
+        "color round: colored pass on frozen face3 geometry; regression sample, not a new design standard"
+    } else {
+        "shape round: neutral-gray geometry baseline"
+    })))
+    let m = Vec.new<KJ>()
+    m.push(j_kv("namespace", j_str(spec.measure_ns.clone())))
+    m.push(j_kv("args", j_strs(measure_args(root.clone(), spec))))
+    m.push(j_kv("spawn_ok", j_bool(run.spawn_ok)))
+    let ec: u64 = if run.exit_code < 0 { 0 } else { run.exit_code.to_u64() }
+    m.push(j_kv("exit", j_num(ec)))
+    m.push(j_kv("timed_out", j_bool(run.timed_out)))
+    m.push(j_kv("stdout_bytes", j_num(run.stdout.len())))
+    m.push(j_kv("stdout_md5", j_str(hwaro_tools.md5.hex_str(run.stdout))))
+    m.push(j_kv("stderr_bytes", j_num(run.stderr.len())))
+    m.push(j_kv("header_round_ok", j_bool(p.header_round_ok)))
+    o.push(j_kv("measure", J.Obj(m)))
+    let g = Vec.new<KJ>()
+    g.push(j_kv("path", j_str(p.glb_path.clone())))
+    g.push(j_kv("bytes", j_num(p.glb_bytes)))
+    g.push(j_kv("md5", j_str(p.glb_md5.clone())))
+    o.push(j_kv("glb", J.Obj(g)))
+    let st = Vec.new<KJ>()
+    st.push(j_kv("prims", j_num(p.prims)))
+    st.push(j_kv("materials", j_num(p.materials)))
+    st.push(j_kv("images", j_num(p.images)))
+    st.push(j_kv("textures", j_num(p.textures)))
+    st.push(j_kv("metaPrimGate", j_str(p.meta_gate.clone())))
+    o.push(j_kv("structure", J.Obj(st)))
+    let sh = Vec.new<KJ>()
+    sh.push(j_kv("count", j_num(p.prim_count)))
+    sh.push(j_kv("expected", j_num(SHAPE_EXPECTED)))
+    sh.push(j_kv("prims", j_strs(p.prim_names.clone())))
+    sh.push(j_kv("prim_pos_md5", j_strs(p.prim_pos_md5.clone())))
+    sh.push(j_kv("prim_pos_md5_count", j_num(p.prim_pos_md5.len())))
+    sh.push(j_kv("complete", j_bool(p.prim_count == SHAPE_EXPECTED && p.prim_pos_md5.len() == SHAPE_EXPECTED)))
+    o.push(j_kv("shape", J.Obj(sh)))
+    let co = Vec.new<KJ>()
+    co.push(j_kv("gate", j_str(p.gate_kind.clone())))
+    co.push(j_kv("palette_count", j_num(p.palette_count)))
+    co.push(j_kv("expected", j_num(COLOR_EXPECTED)))
+    co.push(j_kv("gate_ok", j_bool(p.gate_ok)))
+    co.push(j_kv("gate_fields", j_slots(p.gate_fields.clone())))
+    co.push(j_kv("slots", j_slots(p.palette.clone())))
+    co.push(j_kv("complete", j_bool(p.palette_count == COLOR_EXPECTED && p.gate_ok)))
+    o.push(j_kv("color", J.Obj(co)))
+    o.push(j_kv("metrics", j_slots(p.metrics.clone())))
+    o.push(j_kv("metrics_missing", j_strs(p.missing_metrics.clone())))
+    o.push(j_kv("views", views_j(views, root)))
+    o.push(j_kv("result_json", result_j(rj)))
+    J.Obj(o)
+}
+
+pub fn visual_history_j() -> J {
+    let o = Vec.new<KJ>()
+    o.push(j_kv("note", j_str("color1 is a regression sample (color pass on frozen face3 geometry), not a new design standard; this report automates technical comparison only and does not replace visual judgment.")))
+    o.push(j_kv("user_visual_approval", j_str("pending")))
+    o.push(j_kv("status_face3", j_str("independent reviewer visual verdict pending (docs/review/teaser-clay-p3-rena-face-2026-12-22.md)")))
+    o.push(j_kv("status_color1", j_str("color round 1 complete; pending user visual approval (docs/review/teaser-clay-p3-rena-color-2026-12-23.md)")))
+    let bl = Vec.new<KJ>()
+    bl.push(j_kv("keep_gaze", j_bool(true)))
+    bl.push(j_kv("keep_smile", j_bool(true)))
+    bl.push(j_kv("keep_surface", j_bool(true)))
+    bl.push(j_kv("nonworsen_nose_edge", j_bool(false)))
+    bl.push(j_kv("nonworsen_lip_contact", j_bool(false)))
+    bl.push(j_kv("nonworsen_nose_front", j_bool(false)))
+    bl.push(j_kv("color_harmony", j_bool(true)))
+    o.push(j_kv("color1_blind_review", J.Obj(bl)))
+    let rej = Vec.new<J>()
+    rej.push(j_num(4))
+    rej.push(j_num(5))
+    rej.push(j_num(6))
+    o.push(j_kv("prior_user_rejections", J.Arr(rej)))
+    o.push(j_kv("prior_rejection_source", j_str("docs/design/teaser-clay-rena-round7.md")))
+    o.push(j_kv("unchanged_by_report", j_bool(true)))
+    J.Obj(o)
+}
+
+pub struct Summary {
+    pub identical: u64,
+    pub metrics_same: u64,
+    pub metrics_total: u64,
+    pub views_matched: u64,
+    pub views_total: u64,
+    pub issues_len: u64,
+    pub shape_ok: bool,
+    pub color_ok: bool,
+    pub verdict: str,
+}
+
+pub fn summarize(pa: Parsed, pb: Parsed, va: Vec<ViewCheck>, vb: Vec<ViewCheck>, issues: Vec<str>) -> Summary {
+    let identical = count_identical(pa.prim_pos_md5.clone(), pb.prim_pos_md5.clone())
+    let names_identical = list_identical(pa.prim_names.clone(), pb.prim_names.clone())
+    let shape_ok = pa.prim_count == SHAPE_EXPECTED && pb.prim_count == SHAPE_EXPECTED && pa.prim_pos_md5.len() == SHAPE_EXPECTED && pb.prim_pos_md5.len() == SHAPE_EXPECTED && identical == SHAPE_EXPECTED && names_identical
+    let color_ok = pa.palette_count == COLOR_EXPECTED && pb.palette_count == COLOR_EXPECTED && pa.gate_ok && pb.gate_ok
+    let metrics_same = count_metrics_same(pa.metrics.clone(), pb.metrics.clone())
+    let views_matched = count_matches(va.clone(), vb.clone())
+    let views_total = va.len() + vb.len()
+    let verdict = verdict_for(issues.len(), shape_ok, color_ok, views_matched, views_total)
+    Summary {
+        identical: identical,
+        metrics_same: metrics_same,
+        metrics_total: pa.metrics.len(),
+        views_matched: views_matched,
+        views_total: views_total,
+        issues_len: issues.len(),
+        shape_ok: shape_ok,
+        color_ok: color_ok,
+        verdict: verdict,
+    }
+}
+
+pub fn build_report(root: str, round_a: str, round_b: str, spec_a: RoundSpec, spec_b: RoundSpec, run_a: MeasureRun, run_b: MeasureRun, pa: Parsed, pb: Parsed, va: Vec<ViewCheck>, vb: Vec<ViewCheck>, ra: ResultInfo, rb: ResultInfo, issues: Vec<str>, sum: Summary) -> J {
+    let root_kv = Vec.new<KJ>()
+    root_kv.push(j_kv("report", j_str("round_report")))
+    root_kv.push(j_kv("pilot", j_str("P0 round comparison report (pilot 5th batch)")))
+    root_kv.push(j_kv("command", j_str("blood run hwaro_tools.round_report.main -- ${root} ${round_a} ${round_b}")))
+    root_kv.push(j_kv("root", j_str(root)))
+    root_kv.push(j_kv("round_a", j_str(round_a)))
+    root_kv.push(j_kv("round_b", j_str(round_b)))
+
+    let rounds = Vec.new<KJ>()
+    rounds.push(KJ { k: round_a.clone(), v: round_j(round_a.clone(), root.clone(), spec_a, run_a, pa, va, ra) })
+    rounds.push(KJ { k: round_b.clone(), v: round_j(round_b.clone(), root.clone(), spec_b, run_b, pb, vb, rb) })
+    root_kv.push(j_kv("rounds", J.Obj(rounds)))
+
+    let cmp = Vec.new<KJ>()
+    cmp.push(j_kv("shape_15_of_15", j_bool(sum.shape_ok)))
+    cmp.push(j_kv("shape_expected", j_num(SHAPE_EXPECTED)))
+    let sp_rows = Vec.new<KJ>()
+    sp_rows.push(KJ { k: round_a.clone(), v: j_num(pa.prim_count) })
+    sp_rows.push(KJ { k: round_b.clone(), v: j_num(pb.prim_count) })
+    cmp.push(j_kv("shape_prim_rows", J.Obj(sp_rows)))
+    cmp.push(j_kv("shape_identical_prim_pos_md5", j_num(sum.identical)))
+    cmp.push(j_kv("shape_prim_names_identical", j_bool(list_identical(pa.prim_names.clone(), pb.prim_names.clone()))))
+    cmp.push(j_kv("color_15_of_15", j_bool(sum.color_ok)))
+    cmp.push(j_kv("color_expected", j_num(COLOR_EXPECTED)))
+    let co_slots = Vec.new<KJ>()
+    co_slots.push(KJ { k: round_a.clone(), v: j_num(pa.palette_count) })
+    co_slots.push(KJ { k: round_b.clone(), v: j_num(pb.palette_count) })
+    cmp.push(j_kv("color_palette_slots", J.Obj(co_slots)))
+    let co_gates = Vec.new<KJ>()
+    co_gates.push(KJ { k: round_a.clone(), v: j_bool(pa.gate_ok) })
+    co_gates.push(KJ { k: round_b.clone(), v: j_bool(pb.gate_ok) })
+    cmp.push(j_kv("color_gates_ok", J.Obj(co_gates)))
+    cmp.push(j_kv("metrics_total", j_num(sum.metrics_total)))
+    cmp.push(j_kv("metrics_identical", j_num(sum.metrics_same)))
+    cmp.push(j_kv("views_total", j_num(sum.views_total)))
+    cmp.push(j_kv("views_md5_match", j_num(sum.views_matched)))
+    cmp.push(j_kv("missing_count", j_num(sum.issues_len)))
+    cmp.push(j_kv("issues", j_strs(issues)))
+    cmp.push(j_kv("verdict", j_str(sum.verdict.clone())))
+    root_kv.push(j_kv("comparison", J.Obj(cmp)))
+    root_kv.push(j_kv("visual_history", visual_history_j()))
+    J.Obj(root_kv)
+}
+
+// ---------------------------------------------------------------- main
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? "../.."
+    let round_a = argv.get_cloned(1) ?? "face3"
+    let round_b = argv.get_cloned(2) ?? "color1"
+    let spec_a = match round_spec(round_a.clone()) {
+        .Some(s) => s,
+        .None => {
+            let msg = "usage: round_report.blood -- <root> <roundA> <roundB>\n  rounds: face3 color1\nROUND_REPORT FAIL unknown round ${round_a}\n"
+            std.sys.Stdio.write_out(msg) ?? ()
+            return 2
+        },
+    }
+    let spec_b = match round_spec(round_b.clone()) {
+        .Some(s) => s,
+        .None => {
+            let msg = "usage: round_report.blood -- <root> <roundA> <roundB>\n  rounds: face3 color1\nROUND_REPORT FAIL unknown round ${round_b}\n"
+            std.sys.Stdio.write_out(msg) ?? ()
+            return 2
+        },
+    }
+    let prog = resolve_blood_program()
+    let run_a = run_measure(prog.clone(), root.clone(), spec_a)
+    let run_b = run_measure(prog.clone(), root.clone(), spec_b)
+    let pa = parse_measure(run_a.stdout.clone(), round_a.clone())
+    let pb = parse_measure(run_b.stdout.clone(), round_b.clone())
+
+    let issues = Vec.new<str>()
+    collect_measure_issues(pa, spec_a, run_a, mut issues)
+    collect_measure_issues(pb, spec_b, run_b, mut issues)
+    let va = check_views(round_a.clone(), root.clone(), spec_a, mut issues)
+    let vb = check_views(round_b.clone(), root.clone(), spec_b, mut issues)
+    let ra = load_result_json(round_a.clone(), root.clone(), spec_a, mut issues)
+    let rb = load_result_json(round_b.clone(), root.clone(), spec_b, mut issues)
+    let sum = summarize(pa, pb, va, vb, issues)
+
+    let j = build_report(root.clone(), round_a.clone(), round_b.clone(), spec_a, spec_b, run_a, run_b, pa, pb, va, vb, ra, rb, issues, sum)
+    let text = j_to_pretty(j)
+    let out_dir = "${root}/artifacts/rounds"
+    let _ = try { std.sys.Fs.make_dir_all(out_dir.clone())?; true } catch { std.sys.IoError { .. } => false }
+    let out_path = "${out_dir}/${round_a}-${round_b}.json"
+    let wrote = try { std.sys.Fs.write(out_path.clone(), std.bytes.of_str(text.clone()))?; true } catch { std.sys.IoError { .. } => false }
+    let out = ""
+    std.text.push(mut out, "ROUND ${round_a} measure_exit=${run_a.exit_code} glb_md5=${pa.glb_md5} prims=${pa.prim_count}/${SHAPE_EXPECTED} palette=${pa.palette_count}/${COLOR_EXPECTED} gate=${pa.gate_kind}:ok=${pa.gate_ok} primPosMd5=${pa.prim_pos_md5.len()}/15\n")
+    std.text.push(mut out, "ROUND ${round_b} measure_exit=${run_b.exit_code} glb_md5=${pb.glb_md5} prims=${pb.prim_count}/${SHAPE_EXPECTED} palette=${pb.palette_count}/${COLOR_EXPECTED} gate=${pb.gate_kind}:ok=${pb.gate_ok} primPosMd5=${pb.prim_pos_md5.len()}/15\n")
+    std.text.push(mut out, "COMPARE shape_identical_primPosMd5=${sum.identical}/${SHAPE_EXPECTED} metrics_identical=${sum.metrics_same}/${sum.metrics_total} views_md5_match=${sum.views_matched}/${sum.views_total} missing=${sum.issues_len}\n")
+    if wrote {
+        std.text.push(mut out, "ROUND_REPORT ${if sum.verdict == "PASS" { "OK" } else { "FAIL" }} report=${out_path} verdict=${sum.verdict} issues=${sum.issues_len}\n")
+    } else {
+        std.text.push(mut out, "ROUND_REPORT FAIL cannot write ${out_path}\n")
+    }
+    std.sys.Stdio.write_out(out) ?? ()
+    if wrote && sum.verdict == "PASS" { 0 } else { 1 }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "view specs are 4 with fixed names and shots" {
+    let v = view_specs()
+    assert v.len() == 4
+    assert v[0].view == "front" && v[0].shot == "faceFront" && v[0].file == "front_1080p.png"
+    assert v[1].view == "view34" && v[1].shot == "face34" && v[1].file == "view34_1080p.png"
+    assert v[2].view == "side" && v[2].shot == "faceSide" && v[2].file == "side_1080p.png"
+    assert v[3].view == "back" && v[3].shot == "faceFrontLower" && v[3].file == "back_1080p.png"
+}
+
+test "fixed md5 table covers face3 and color1 smoke FIXED_MD5 arrays" {
+    assert fixed_md5("face3", "front") == "030b103bc7c19e199af39bfc26d136b2"
+    assert fixed_md5("face3", "view34") == "49323a82938c8dfe787cb7850b656b15"
+    assert fixed_md5("face3", "side") == "de2acc7ff12ef3ec6dfde2254d679a03"
+    assert fixed_md5("face3", "back") == "3173f2223339ac55197446e405689bb5"
+    assert fixed_md5("color1", "front") == "81d3f2aa50d38221cb43da3edd73f5ab"
+    assert fixed_md5("color1", "view34") == "0f59f9bd534b77742277ee79377c4fac"
+    assert fixed_md5("color1", "side") == "fcd68b471245fa91a9cf60d65e2cd6dc"
+    assert fixed_md5("color1", "back") == "2f660eaf0502ff11f71603c4e6568535"
+    let vs = view_specs()
+    let r: u64 = 0
+    while r < vs.len() {
+        assert fixed_md5("face3", vs[r].view.clone()).len() == 32
+        assert fixed_md5("color1", vs[r].view.clone()).len() == 32
+        r += 1
+    }
+    assert fixed_md5("color1", "nope") == ""
+}
+
+test "round specs map face3 and color1 and reject unknown" {
+    match round_spec("face3") {
+        .Some(s) => {
+            assert s.measure_ns == "hwaro_tools.measure_clay_p3_rena_face3"
+            assert s.artifact_dir == "artifacts/clay_p3/rena_face3"
+            assert !s.is_color
+        },
+        .None => assert false,
+    }
+    match round_spec("color1") {
+        .Some(s) => {
+            assert s.measure_ns == "hwaro_tools.measure_clay_p3_rena_color1"
+            assert s.artifact_dir == "artifacts/clay_p3/rena_color1"
+            assert s.is_color
+        },
+        .None => assert false,
+    }
+    match round_spec("loop1") {
+        .Some(_) => assert false,
+        .None => (),
+    }
+    let m = round_spec("face3") ?? RoundSpec { round: "", measure_ns: "", artifact_dir: "", is_color: false }
+    let args = measure_args("../..", m)
+    assert args.len() == 5
+    assert args[0] == "run"
+    assert args[1] == "hwaro_tools.measure_clay_p3_rena_face3.main"
+    assert args[2] == "--"
+    assert args[3] == "../.."
+    assert args[4] == "face3"
+}
+
+test "token helpers pick nth occurrence" {
+    let s = "grain(normal map stats): clay_normal meanB=250.21 p50Tilt=14.54 | fiber_normal meanB=243.4 p50Tilt=22.61"
+    assert token_after_n(s, "clay_normal meanB=", 0) == .Some("250.21")
+    assert token_after_n(s, "fiber_normal meanB=", 0) == .Some("243.4")
+    assert token_after_n(s, "p50Tilt=", 0) == .Some("14.54")
+    assert token_after_n(s, "p50Tilt=", 1) == .Some("22.61")
+    assert token_after_n(s, "p50Tilt=", 2) == .None
+    let eye = "eye2Spans: irisRimW=0.0316 m (left=0.0316, right=0.0316) irisW=0.0259 m (per-eye x-span)"
+    assert token_after_n(eye, "irisRimW=", 0) == .Some("0.0316")
+    assert token_after_n(eye, " irisW=", 0) == .Some("0.0259")
+    let nose = "nose(head integrated sculpt, midline vertices |x|<0.0015, front): count=20 tip y=0.7938 frontZ=0.2075 faceRefZ(side max)=0.1638 protrusion=0.0436 maxStepBetweenMidlineVerts=0.0115"
+    assert token_after_n(nose, "protrusion=", 0) == .Some("0.0436")
+    assert parse_u64_opt("47280") == .Some(47280)
+    assert parse_u64_opt("") == .None
+    assert parse_u64_opt("abc") == .None
+    assert blood_program("/h", true) == "/h/.blood/bin/blood"
+    assert blood_program("/h", false) == "blood"
+    assert blood_program("", false) == "blood"
+}
+
+test "metric rules cover 27 unique keys" {
+    let rules = metric_rules()
+    assert rules.len() == 27
+    let seen = Map.new<str, u64>()
+    let i: u64 = 0
+    while i < rules.len() {
+        assert !seen.contains_str(rules[i].key.clone())
+        seen.insert(rules[i].key.clone(), 1)
+        i += 1
+    }
+    assert lookup_slot(Vec.new<Slot>(), "x") == .None
+}
+
+fn sample_measure(round: str, color_gate: bool, drop_palette: bool, drop_primpos: bool, drop_metrics: bool) -> str {
+    let s = ""
+    std.text.push(mut s, "== measure_clay_p3_rena_b (P3 rena prototype round B; A reference: x) round ${round}; glTF Y-up, front +Z, x = left-right) ==\n")
+    std.text.push(mut s, " file=assets/teaser/clay_p3/rena_${round}/rena_${round}.glb bytes=6685092 md5=46c38f2b13361ae5c290b522cea80f6d\n")
+    std.text.push(mut s, " structure: nodes=1 meshes=1 prims=15 materials=15 images=2 textures=2 pbr_prims=10 metaPrimGate=OK(15 pairs)\n")
+    if color_gate {
+        std.text.push(mut s, " colorContract: materials=15 maxChannelDiff=0 mismatches=0 all15Exact=true (expected map)\n")
+    } else {
+        std.text.push(mut s, " neutral palette: materials=15 channelSpreadMax=0.00e+0 sRGB8gray=[150..200] valueRatio=1.333\n")
+    }
+    let names = ["head", "ear_left", "ear_right", "neck", "eye_sclera", "eye_iris", "eye_pupil", "lid", "brow", "lips", "hair_cap", "hair_fine", "earring", "collar", "coat"]
+    let i: u64 = 0
+    while i < 15 {
+        std.text.push(mut s, "  [ ${i}] ${names[i]} mat=clay_p3_${names[i]} tris=100 verts=50 bbox x[0,1] y[0,1] z[0,1]\n")
+        i += 1
+    }
+    if !drop_palette {
+        let pal = " paletteHex(15):"
+        i = 0
+        while i < 15 {
+            std.text.push(mut pal, " ${names[i]}=#bebebe")
+            i += 1
+        }
+        std.text.push(mut s, pal)
+        std.text.push(mut s, "\n")
+    }
+    if !drop_primpos {
+        let pp = " primPosMd5_list="
+        i = 0
+        while i < 15 {
+            if i > 0 { std.text.push(mut pp, ",") }
+            std.text.push(mut pp, "0000000000000000000000000000000${i}")
+            i += 1
+        }
+        std.text.push(mut s, pp)
+        std.text.push(mut s, "\n")
+    }
+    std.text.push(mut s, " bust bbox: x[-0.371,0.371] y[0,1.0951] z[-0.3057,0.2075] height=1.0951 totalTris=47280\n")
+    if !drop_metrics {
+        std.text.push(mut s, " proportion: faceW(head x)=0.3222 headH(head y)=0.423 coatShoulderW(coat prim x)=0.742 | faceW/coatShoulderW=0.434 (P2 baseline x)\n")
+        std.text.push(mut s, " eye: eyeW=0.0658 eyeH=0.0399 IPD(iris mean x)=0.1447 eyeY=0.8586 | eyeW/faceW=0.204 IPD/faceW=0.449 gap/eyeW=1.199\n")
+        std.text.push(mut s, " mouth: mouthW=0.083 lipH=0.0172 | mouthW/faceW=0.258\n")
+        std.text.push(mut s, " ear: earH=0.0875 earW(X)=0.0296 earDepth(Z)=0.039 earTopY=0.8749 earTopAboveEye=0.0163 earMaxAbsX=0.1739 headHalfAtEar=0.1606 protrusion=0.0133 | earH/faceW=0.272\n")
+        std.text.push(mut s, " earGap(ear inner |x| min - head |x| max in ear band y[0.7712,0.8912]): gap=-0.0169 m (earInnerMinAbsX=0.1442 headMaxAbsXband=0.1611; x)\n")
+        std.text.push(mut s, " neck: rings y=[0.545,0.59,0.64,0.69,0.72] midRing y=0.615 diam=0.1292 neckW/faceW=0.401 | chinY=0.647 collarTopY=0.6072 exposed=0.0398 exposed/lowerFace=0.188\n")
+        std.text.push(mut s, " nose(head integrated sculpt, midline vertices |x|<0.0015, front): count=20 tip y=0.7938 frontZ=0.2075 faceRefZ(side max)=0.1638 protrusion=0.0436 maxStepBetweenMidlineVerts=0.0115 m at y=0.774 | protrusion/faceW=0.135\n")
+        std.text.push(mut s, " eye2: eyeOpening=0.0217 m (splitLid at scleraCenterY=0.8586; left:upperMinY=0.868,lowerMaxY=0.8463,open=0.0217; right:upperMinY=0.868,lowerMaxY=0.8463,open=0.0217)\n")
+        std.text.push(mut s, " eye2Spans: irisRimW=0.0316 m (per-eye x-span mean of eye_pupil prim; left=0.0316, right=0.0316) irisW=0.0259 m (per-eye x-span mean of eye_iris prim; left=0.0259, right=0.0259)\n")
+        std.text.push(mut s, " lip3: lipProtrusion=0.004 m (lipsMaxZ=0.1824 - headFrontAtLips=0.1784 @|x|<0.005,y in lips bbox) lipDepth(lips bbox z range)=0.0213 m lipH=0.0172 mouthW=0.083\n")
+        std.text.push(mut s, " mouthLine3: mouthLineRecess=0.0012 m (lipsMaxZ 0.1824 - mouth_line max z 0.1812; mouth_line verts=346)\n")
+        std.text.push(mut s, " noseFront3: alarProminence=0.0031 m alarPeakX=0.0164 m (2mm x-profile raycast y=0.7862, chord x=0..0.036, residual window 0.010..0.030, weighted centroid)\n")
+        std.text.push(mut s, " nostrilDepth3=0.0029 m (vertical linear y-interp at nostril column minus center-row z; R:0.0029@y[0.7645,0.774,0.7838] L:0.0029@y[0.7645,0.774,0.7838])\n")
+        std.text.push(mut s, " brow3: browGap=0.0439 m (mean y of brow verts y>0.84 minus eyeY=0.8586) browThickness=0.0084 m (per-side middle-x 40..70% band y-range; L/R=0.0084/0.0084)\n")
+        std.text.push(mut s, " grain(normal map stats): clay_normal meanB=250.21 p50Tilt=14.54 | fiber_normal meanB=243.4 p50Tilt=22.61\n")
+        std.text.push(mut s, " normalScaleGate: head=0.650 pbrNormalSlots=10 othersAt1orAbsent=true headOnlySelected=true nonHeadDeviation=[]\n")
+        std.text.push(mut s, " effP50Tilt(head): baseP50Tilt(clay_normal)=14.54 deg headNormalScale=0.650 effP50Tilt=9.57 deg gate(8..12deg)=true\n")
+        std.text.push(mut s, " hairTail clip: unique curtain verts(y<=0.70)=2844 minDistToCoat=0.038 m (<2mm=0,<5mm=0) minDistToCollar=0.031 m (<2mm=0,<5mm=0) | clipFree(>=2mm)=true\n")
+        std.text.push(mut s, " hairFine hugcheck: uniqueFineVerts=3846 yRange=[0.468,1.032] distToHairSurface(nearest unique hair vert) mean=0.005 m max=0.022 m | hugOK(max<=0.025)=true\n")
+    }
+    std.text.push(mut s, "== done ==\n")
+    s
+}
+
+test "parse_measure extracts 15 shape rows, 15 palette slots, 15 primPosMd5 and gate" {
+    let text = sample_measure("face3", false, false, false, false)
+    let p = parse_measure(text, "face3")
+    assert p.header_round_ok
+    assert p.has_file_line && p.glb_md5 == "46c38f2b13361ae5c290b522cea80f6d" && p.glb_bytes == 6685092
+    assert p.has_structure && p.prims == 15 && p.materials == 15 && p.images == 2 && p.textures == 2
+    assert p.meta_gate == "OK(15 pairs)"
+    assert p.gate_kind == "neutral" && p.gate_ok
+    assert p.prim_count == 15 && p.prim_names.len() == 15 && p.prim_names[0] == "head" && p.prim_names[14] == "coat"
+    assert p.has_palette && p.palette_count == 15 && p.palette.len() == 15
+    assert p.palette[0].name == "head" && p.palette[0].value == "#bebebe"
+    assert p.has_prim_pos && p.prim_pos_md5.len() == 15
+    assert p.missing_metrics.len() == 0
+    assert p.metrics.len() == 27
+    assert lookup_slot(p.metrics, "nose.protrusion") == .Some("0.0436")
+    assert lookup_slot(p.metrics, "grain.fiber_normal.p50Tilt") == .Some("22.61")
+    assert lookup_slot(p.metrics, "effP50Tilt.gate") == .Some("true")
+    assert lookup_slot(p.metrics, "hairTail.clipFree") == .Some("true")
+    let c = parse_measure(sample_measure("color1", true, false, false, false), "color1")
+    assert c.header_round_ok
+    assert c.gate_kind == "colorContract" && c.gate_ok
+    assert c.prim_count == 15 && c.palette_count == 15 && c.prim_pos_md5.len() == 15
+    let issues = Vec.new<str>()
+    let run = MeasureRun { spawn_ok: true, exit_code: 0, stdout: "", stderr: "", timed_out: false }
+    collect_measure_issues(p, round_spec("face3") ?? RoundSpec { round: "face3", measure_ns: "", artifact_dir: "", is_color: false }, run, mut issues)
+    assert issues.len() == 0
+    let cspec = round_spec("color1") ?? RoundSpec { round: "color1", measure_ns: "", artifact_dir: "", is_color: true }
+    collect_measure_issues(c, cspec, run, mut issues)
+    assert issues.len() == 0
+}
+
+test "parse_measure flags missing palette, primPosMd5 and metrics; verdict FAIL" {
+    let bad = parse_measure(sample_measure("face3", false, true, true, true), "face3")
+    assert !bad.has_palette && bad.palette_count == 0
+    assert !bad.has_prim_pos && bad.prim_pos_md5.len() == 0
+    assert bad.missing_metrics.len() > 0
+    let issues = Vec.new<str>()
+    let run = MeasureRun { spawn_ok: true, exit_code: 0, stdout: "", stderr: "", timed_out: false }
+    let spec = round_spec("face3") ?? RoundSpec { round: "face3", measure_ns: "", artifact_dir: "", is_color: false }
+    collect_measure_issues(bad, spec, run, mut issues)
+    assert issues.len() > 0
+    let v = verdict_for(issues.len(), false, false, 0, 8)
+    assert v == "FAIL"
+    let wrong = parse_measure(sample_measure("color1", false, false, false, false), "face3")
+    assert !wrong.header_round_ok
+    let issues2 = Vec.new<str>()
+    collect_measure_issues(wrong, spec, run, mut issues2)
+    assert issues2.len() > 0
+    let run_fail = MeasureRun { spawn_ok: true, exit_code: 1, stdout: "", stderr: "e", timed_out: false }
+    let issues3 = Vec.new<str>()
+    collect_measure_issues(bad, spec, run_fail, mut issues3)
+    assert issues3.len() > issues.len()
+}
+
+test "parse_result_info reads core fields and reports missing fields" {
+    let ok_json = "{\"job_id\": \"j1\", \"session_id\": \"s1\", \"seed\": 20261222, \"status\": \"done\", \"params\": {\"width\": 1920, \"height\": 1080, \"frames\": 4, \"fps\": 24}, \"frames\": 4, \"fps\": \"24/1\", \"frame_pattern\": \"frame_%04d.png\", \"render_ms\": 1401, \"encode_ms\": 854, \"elapsed_ms\": 2456, \"texture_bytes\": 44362408, \"texture_cap_bytes\": 134217728, \"js_log\": [\"a\", \"b\"]}"
+    match parse_result_info(ok_json) {
+        .Some(r) => {
+            assert r.missing.len() == 0
+            assert r.job_id == .Some("j1")
+            assert r.seed == .Some(20261222)
+            assert r.status == .Some("done")
+            assert r.width == .Some(1920) && r.height == .Some(1080)
+            assert r.params_frames == .Some(4) && r.params_fps == .Some(24)
+            assert r.frames == .Some(4) && r.fps == .Some("24/1")
+            assert r.frame_pattern == .Some("frame_%04d.png")
+            assert r.render_ms == .Some(1401)
+            assert r.texture_bytes == .Some(44362408) && r.texture_cap_bytes == .Some(134217728)
+            assert r.js_log.len() == 2
+        },
+        .None => assert false,
+    }
+    let bad_json = "{\"job_id\": \"j1\", \"params\": {\"width\": 1920}, \"js_log\": []}"
+    match parse_result_info(bad_json) {
+        .Some(r) => {
+            assert r.job_id == .Some("j1")
+            assert r.missing.len() > 0
+            assert r.status == .None
+            assert r.missing[0].len() > 0
+        },
+        .None => assert false,
+    }
+    match parse_result_info("not json") {
+        .Some(_) => assert false,
+        .None => (),
+    }
+}
+
+test "comparison helpers count identical primPosMd5 and metrics" {
+    let a = Vec.new<str>()
+    let b = Vec.new<str>()
+    a.push("x")
+    a.push("y")
+    b.push("x")
+    b.push("y")
+    assert count_identical(a, b) == 2
+    assert list_identical(a, b)
+    b[1] = "z"
+    assert count_identical(a, b) == 1
+    assert !list_identical(a, b)
+    let ma = Vec.new<Slot>()
+    let mb = Vec.new<Slot>()
+    ma.push(Slot { name: "k1", value: "1" })
+    ma.push(Slot { name: "k2", value: "2" })
+    mb.push(Slot { name: "k2", value: "2" })
+    mb.push(Slot { name: "k1", value: "9" })
+    assert count_metrics_same(ma, mb) == 1
+    assert lookup_slot(mb, "k2") == .Some("2")
+    assert verdict_for(0, true, true, 8, 8) == "PASS"
+    assert verdict_for(1, true, true, 8, 8) == "FAIL"
+    assert verdict_for(0, false, true, 8, 8) == "FAIL"
+    assert verdict_for(0, true, false, 8, 8) == "FAIL"
+    assert verdict_for(0, true, true, 7, 8) == "FAIL"
+}
+
+test "json writer quotes strings and pretty prints objects" {
+    assert json_quote("a\"b") == "\"a\\\"b\""
+    let o = Vec.new<KJ>()
+    o.push(j_kv("a", j_num(1)))
+    o.push(j_kv("b", j_str("x")))
+    o.push(j_kv("c", j_bool(true)))
+    o.push(j_kv("d", j_opt_u64(Option.None)))
+    let t = j_to_pretty(J.Obj(o))
+    assert t.contains("\"a\": 1")
+    assert t.contains("\"b\": \"x\"")
+    assert t.contains("\"c\": true")
+    assert t.contains("\"d\": null")
+    assert j_to_pretty(j_strs(Vec.new<str>())) == "[]"
+    let slots = Vec.new<Slot>()
+    slots.push(Slot { name: "head", value: "#bebebe" })
+    assert j_to_pretty(j_slots(slots)) == "{\n  \"head\": \"#bebebe\"\n}"
+}

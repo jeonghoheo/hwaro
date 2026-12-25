@@ -1,0 +1,1158 @@
+namespace hwaro_tools.measure_clay_couple
+
+// Blood port of stage3/tools/measure_clay_couple.mjs: deterministic neck/placement measurement
+// for the teaser clay couple (Stage 12 G1). Reads the four existing GLBs + body build_meta.json:
+//   - bust neck base ring from the clay_skin primitive (bottom-most ring, y == min y)
+//   - body neck seam validation from the *_skin_mat primitive top ring vs build_meta seam contract
+//   - placement translation = body seam point - bust neck-base point (scale 1, yaw 0 = both face +Z)
+// stdout only; output text is byte-compatible with the Node original.
+//
+//   cd tools/blood && blood run hwaro_tools.measure_clay_couple.main -- <root>
+//     root  directory holding assets/ (pass ../.. from tools/blood)
+//   (blood run <FILE.blood> cannot resolve sibling namespaces, so use the symbol entry above.)
+
+pub enum MeasureError { Msg(str) }
+
+@derive(Copy)
+pub struct P3 { x: f64, y: f64, z: f64 }
+
+@derive(Copy)
+struct Box { mnx: f64, mny: f64, mnz: f64, mxx: f64, mxy: f64, mxz: f64 }
+
+priv fn Box.sx(b: Box) -> f64 { b.mxx - b.mnx }
+priv fn Box.sy(b: Box) -> f64 { b.mxy - b.mny }
+priv fn Box.sz(b: Box) -> f64 { b.mxz - b.mnz }
+priv fn Box.cx(b: Box) -> f64 { (b.mnx + b.mxx) / 2.0 }
+priv fn Box.cy(b: Box) -> f64 { (b.mny + b.mxy) / 2.0 }
+priv fn Box.cz(b: Box) -> f64 { (b.mnz + b.mxz) / 2.0 }
+
+// ---------------------------------------------------------------- formatting
+
+/// JS `Number(v.toFixed(decimals))` printed back: fixed rounding, trailing zeros trimmed, -0 -> "0".
+priv fn push_trimmed(mut out: str, v: f64, decimals: u8) {
+    let t = ""
+    std.text.push_f64(mut t, v, decimals)
+    let n = t.len()
+    while n > 0 && t.byte(n - 1) == '0' { n -= 1 }
+    if n > 0 && t.byte(n - 1) == '.' { n -= 1 }
+    if n == 2 && t.byte(0) == '-' && t.byte(1) == '0' {
+        std.text.push_byte(mut out, '0')
+    } else {
+        for i in 0..n {
+            std.text.push_byte(mut out, t.byte(i))
+        }
+    }
+}
+
+priv fn f4(v: f64) -> str {
+    let s = ""
+    push_trimmed(mut s, v, 4)
+    s
+}
+
+priv fn f6(v: f64) -> str {
+    let s = ""
+    push_trimmed(mut s, v, 6)
+    s
+}
+
+/// JS `v.toFixed(decimals)`: fixed digits, trailing zeros kept.
+priv fn fixed(v: f64, decimals: u8) -> str {
+    let s = ""
+    std.text.push_f64(mut s, v, decimals)
+    s
+}
+
+// ---------------------------------------------------------------- math helpers
+
+priv fn mean_of(v: [f64]) -> f64 {
+    let s: f64 = 0.0
+    for x in v { s += x }
+    let n = if v.len() > 0 { v.len() } else { 1 }
+    s / n.to_f64()
+}
+
+priv fn bbox(pts: [P3]) -> Box {
+    let mnx: f64 = 1e9
+    let mny: f64 = 1e9
+    let mnz: f64 = 1e9
+    let mxx: f64 = -1e9
+    let mxy: f64 = -1e9
+    let mxz: f64 = -1e9
+    for p in pts {
+        if p.x < mnx { mnx = p.x }
+        if p.x > mxx { mxx = p.x }
+        if p.y < mny { mny = p.y }
+        if p.y > mxy { mxy = p.y }
+        if p.z < mnz { mnz = p.z }
+        if p.z > mxz { mxz = p.z }
+    }
+    Box { mnx: mnx, mny: mny, mnz: mnz, mxx: mxx, mxy: mxy, mxz: mxz }
+}
+
+priv fn band_pts(pts: [P3], ylo: f64, yhi: f64) -> Vec<P3> {
+    let out = Vec.new<P3>()
+    for p in pts {
+        if p.y >= ylo && p.y <= yhi { out.push(p) }
+    }
+    out
+}
+
+priv fn sort_f64(move v: Vec<f64>) -> Vec<f64> {
+    let n = v.len()
+    if n < 2 { return v }
+    let mid = n / 2
+    let lv = Vec.new<f64>()
+    let i: u64 = 0
+    while i < mid {
+        lv.push(v[i])
+        i += 1
+    }
+    let rv = Vec.new<f64>()
+    while i < n {
+        rv.push(v[i])
+        i += 1
+    }
+    let l = sort_f64(lv)
+    let r = sort_f64(rv)
+    let out = Vec.new<f64>()
+    let a: u64 = 0
+    let b: u64 = 0
+    while a < l.len() && b < r.len() {
+        if l[a] <= r[b] {
+            out.push(l[a])
+            a += 1
+        } else {
+            out.push(r[b])
+            b += 1
+        }
+    }
+    while a < l.len() {
+        out.push(l[a])
+        a += 1
+    }
+    while b < r.len() {
+        out.push(r[b])
+        b += 1
+    }
+    out
+}
+
+priv fn cmp_f64(a: f64, b: f64) -> Ordering {
+    if a < b {
+        .Less
+    } else if a > b {
+        .Greater
+    } else {
+        .Equal
+    }
+}
+
+/// Least-squares circle fit in the XZ plane (Kasa): center (cx, cz) and radius.
+priv fn circle_fit_xz(pts: [P3]) -> Circle {
+    let sxx: f64 = 0.0
+    let sxz: f64 = 0.0
+    let szz: f64 = 0.0
+    let sx: f64 = 0.0
+    let sz: f64 = 0.0
+    let sr2x: f64 = 0.0
+    let sr2z: f64 = 0.0
+    let sr2: f64 = 0.0
+    for p in pts {
+        let x = p.x
+        let z = p.z
+        let r2 = x * x + z * z
+        sxx += x * x
+        sxz += x * z
+        szz += z * z
+        sx += x
+        sz += z
+        sr2x += r2 * x
+        sr2z += r2 * z
+        sr2 += r2
+    }
+    let n = pts.len().to_f64()
+    let m = Vec.new<f64>()
+    m.push(sxx)
+    m.push(sxz)
+    m.push(sx)
+    m.push(-sr2x)
+    m.push(sxz)
+    m.push(szz)
+    m.push(sz)
+    m.push(-sr2z)
+    m.push(sx)
+    m.push(sz)
+    m.push(n)
+    m.push(-sr2)
+    let i: u64 = 0
+    while i < 3 {
+        let piv = i
+        let r: u64 = i + 1
+        while r < 3 {
+            if std.f64.abs(m[r * 4 + i]) > std.f64.abs(m[piv * 4 + i]) { piv = r }
+            r += 1
+        }
+        for c in 0..4 {
+            let t = m[i * 4 + c]
+            m[i * 4 + c] = m[piv * 4 + c]
+            m[piv * 4 + c] = t
+        }
+        let r2: u64 = 0
+        while r2 < 3 {
+            if r2 != i {
+                let f = m[r2 * 4 + i] / m[i * 4 + i]
+                let c: u64 = i
+                while c < 4 {
+                    m[r2 * 4 + c] -= f * m[i * 4 + c]
+                    c += 1
+                }
+            }
+            r2 += 1
+        }
+        i += 1
+    }
+    let a = m[0 * 4 + 3] / m[0 * 4 + 0]
+    let b = m[1 * 4 + 3] / m[1 * 4 + 1]
+    let cc = m[2 * 4 + 3] / m[2 * 4 + 2]
+    let cx = -a / 2.0
+    let cz = -b / 2.0
+    let r = std.f64.sqrt(std.f64.max(0.0, cx * cx + cz * cz - cc))
+    Circle { cx: cx, cz: cz, r: r }
+}
+
+/// Ring analysis: vertices in a thin y band. Center = least-squares circle fit in XZ after
+/// dropping any center-cap vertex (r < 0.5 * median r about the initial fit center);
+/// perimeter = angularly sorted closed polygon length (true 3D distances).
+priv fn ring_stats(pts: [P3]) -> Ring {
+    let fit0 = circle_fit_xz(pts)
+    let r0 = Vec.new<f64>()
+    for p in pts { r0.push(std.f64.hypot(p.x - fit0.cx, p.z - fit0.cz)) }
+    let r0s = sort_f64(r0)
+    let rmed = r0s[r0s.len() / 2]
+    let outer = Vec.new<P3>()
+    for p in pts {
+        if std.f64.hypot(p.x - fit0.cx, p.z - fit0.cz) >= 0.5 * rmed { outer.push(p) }
+    }
+    let fit = circle_fit_xz(outer.view_of())
+    let sy: f64 = 0.0
+    for p in outer { sy += p.y }
+    let cy = sy / outer.len().to_f64()
+    let cx = fit.cx
+    let cz = fit.cz
+    let ang = Vec.new<(f64, u64)>()
+    let oi: u64 = 0
+    while oi < outer.len() {
+        ang.push((std.f64.atan2(outer[oi].z - cz, outer[oi].x - cx), oi))
+        oi += 1
+    }
+    ang.sort_by { a, b => cmp_f64(a.0, b.0) }
+    let perim: f64 = 0.0
+    let n_ang = ang.len()
+    let ai: u64 = 0
+    while ai < n_ang {
+        let pa = outer[ang[ai].1]
+        let pb = outer[ang[(ai + 1) % n_ang].1]
+        perim += std.f64.hypot(std.f64.hypot(pb.x - pa.x, pb.y - pa.y), pb.z - pa.z)
+        ai += 1
+    }
+    let ors = Vec.new<f64>()
+    for p in outer { ors.push(std.f64.hypot(p.x - cx, p.z - cz)) }
+    let r_min = ors[0]
+    let r_max = ors[0]
+    let r_sum: f64 = 0.0
+    for v in ors {
+        if v < r_min { r_min = v }
+        if v > r_max { r_max = v }
+        r_sum += v
+    }
+    Ring {
+        band_y: cy, count: pts.len(), ring_count: outer.len(),
+        cx: cx, cy: cy, cz: cz,
+        r_min: r_min, r_mean: r_sum / ors.len().to_f64(), r_max: r_max,
+        perimeter: perim, equiv_r: perim / (2.0 * std.f64.PI),
+    }
+}
+
+// ---------------------------------------------------------------- JSON helpers
+
+priv fn jfield(c: std.json.Cursor, key: str) -> std.json.Cursor fails { MeasureError } {
+    let got: Option<std.json.Cursor> = try {
+        .Some(c.field(key)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("missing json field ${key}"),
+    }
+}
+
+priv fn jidx(c: std.json.Cursor, i: u64) -> std.json.Cursor fails { MeasureError } {
+    let got: Option<std.json.Cursor> = try {
+        .Some(c.index(i)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("missing json index ${i}"),
+    }
+}
+
+priv fn jopt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let r: Option<std.json.Cursor> = c.get_field(key) ?? .None
+    r
+}
+
+priv fn opt_str(c: std.json.Cursor, key: str) -> Option<str> {
+    let r: Option<str> = c.opt_str(key) ?? .None
+    r
+}
+
+priv fn opt_u64(c: std.json.Cursor, key: str) -> Option<u64> {
+    let r: Option<u64> = c.opt_u64(key) ?? .None
+    r
+}
+
+priv fn ju64(c: std.json.Cursor) -> u64 fails { MeasureError } {
+    let got: Option<u64> = try { .Some(c.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected u64 in json"),
+    }
+}
+
+priv fn jf64(c: std.json.Cursor) -> f64 fails { MeasureError } {
+    let got: Option<f64> = try { .Some(c.as_f64()?) } catch { std.json.Bad { .. } => .None }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected f64 in json"),
+    }
+}
+
+priv fn jstr(c: std.json.Cursor) -> str fails { MeasureError } {
+    let got: Option<str> = try { .Some(c.as_str()?) } catch { std.json.Bad { .. } => .None }
+    match got {
+        .Some(v) => v,
+        .None => fail .Msg("expected str in json"),
+    }
+}
+
+priv fn arr_len(c: std.json.Cursor) -> u64 {
+    let it = c
+    let n: u64 = 0
+    let more = true
+    while more {
+        let nx: Option<std.json.Cursor> = it.next_elem() ?? .None
+        if nx is .Some(_) { n += 1 } else { more = false }
+    }
+    n
+}
+
+// ---------------------------------------------------------------- GLB
+
+priv struct GlbParts { json: Vec<u8>, bin: Vec<u8>, total: u64 }
+
+priv fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { MeasureError } {
+    let got: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match got {
+        .Some(b) => b,
+        .None => fail .Msg("cannot read ${path}"),
+    }
+}
+
+priv fn glb_split(all: [u8]) -> GlbParts fails { MeasureError } {
+    let total = all.len()
+    if total < 20 { fail .Msg("glb too small") }
+    let jl: u64 = std.bytes.load_u32_le(all, 12).to_u64()
+    let json_bytes: [u8] = all[20 .. 20 + jl]
+    let off = 20 + jl
+    let bl: u64 = std.bytes.load_u32_le(all, off).to_u64()
+    let bin: [u8] = all[off + 8 .. off + 8 + bl]
+    let jv = Vec.new<u8>()
+    for b in json_bytes { jv.push(b) }
+    let bv = Vec.new<u8>()
+    for b in bin { bv.push(b) }
+    GlbParts { json: jv, bin: bv, total: total }
+}
+
+priv fn load_glb(path: str) -> GlbParts needs { std.sys.Fs } fails { MeasureError } {
+    let raw = read_file(path)?
+    glb_split(raw.view_of())?
+}
+
+priv fn comps_of(t: str) -> u64 fails { MeasureError } {
+    if t == "SCALAR" {
+        1
+    } else if t == "VEC2" {
+        2
+    } else if t == "VEC3" {
+        3
+    } else if t == "VEC4" {
+        4
+    } else {
+        fail .Msg("bad accessor type ${t}")
+    }
+}
+
+priv fn ct_size(ct: u64) -> u64 fails { MeasureError } {
+    if ct == 5126 || ct == 5125 {
+        4
+    } else if ct == 5123 {
+        2
+    } else if ct == 5121 || ct == 5120 {
+        1
+    } else {
+        fail .Msg("bad componentType ${ct}")
+    }
+}
+
+priv fn read_comp(bin: [u8], off: u64, ct: u64) -> f64 fails { MeasureError } {
+    if ct == 5126 {
+        std.f32.to_f64(std.f32.from_bits(std.bytes.load_u32_le(bin, off)))
+    } else if ct == 5125 {
+        std.bytes.load_u32_le(bin, off).to_f64()
+    } else if ct == 5123 {
+        std.bytes.load_u16_le(bin, off).to_f64()
+    } else if ct == 5121 || ct == 5120 {
+        bin[off].to_f64()
+    } else {
+        fail .Msg("unsupported componentType ${ct}")
+    }
+}
+
+/// Accessor read for VEC3 positions (returns P3 rows).
+priv fn read_positions(json_bytes: [u8], bin: [u8], acc_index: u64) -> Vec<P3> fails { MeasureError } {
+    let jr = std.json.Cursor.new(json_bytes)
+    let accs = jfield(jr, "accessors")?
+    let a = jidx(accs, acc_index)?
+    let bvs = jfield(jr, "bufferViews")?
+    let bv = jidx(bvs, ju64(jfield(a, "bufferView")?)?)?
+    let comp_type = ju64(jfield(a, "componentType")?)?
+    let count = ju64(jfield(a, "count")?)?
+    let a_type = jstr(jfield(a, "type")?)?
+    let a_off = opt_u64(a, "byteOffset") ?? 0
+    let bv_off = opt_u64(bv, "byteOffset") ?? 0
+    let comps = comps_of(a_type)?
+    let ct = ct_size(comp_type)?
+    if comps != 3 { fail .Msg("unsupported accessor type ${a_type} for POSITION") }
+    let stride = opt_u64(bv, "byteStride") ?? (comps * ct)
+    let base = bv_off + a_off
+    let out = Vec.new<P3>()
+    let n: u64 = 0
+    while n < count {
+        let o = base + n * stride
+        let x = read_comp(bin, o, comp_type)?
+        let y = read_comp(bin, o + ct, comp_type)?
+        let z = read_comp(bin, o + ct * 2, comp_type)?
+        out.push(P3 { x: x, y: y, z: z })
+        n += 1
+    }
+    out
+}
+
+/// First primitive (mesh order, primitive order) whose material name equals mat_name.
+priv fn prim_by_material(gp: GlbParts, mat_name: str) -> PrimMat fails { MeasureError } {
+    let jr = std.json.Cursor.new(gp.json.view_of())
+    let meshes = jfield(jr, "meshes")?
+    let mats = jfield(jr, "materials")?
+    let nodes = jfield(jr, "nodes")?
+    let mut_node = "mesh"
+    if arr_len(nodes) > 0 {
+        let n0 = jidx(nodes, 0)?
+        let nm0 = opt_str(n0, "name") ?? ""
+        if nm0.len() > 0 { mut_node = nm0 }
+    }
+    let n_meshes = arr_len(meshes)
+    let mi: u64 = 0
+    while mi < n_meshes {
+        let mesh = jidx(meshes, mi)?
+        let prims = jfield(mesh, "primitives")?
+        let n_prims = arr_len(prims)
+        let pi: u64 = 0
+        while pi < n_prims {
+            let prim = jidx(prims, pi)?
+            let mat_i = ju64(jfield(prim, "material")?)? 
+            let mc = jidx(mats, mat_i)?
+            let mname = jstr(jfield(mc, "name")?)?
+            if mname == mat_name {
+                let attrs = jfield(prim, "attributes")?
+                let pos = read_positions(gp.json.view_of(), gp.bin.view_of(), ju64(jfield(attrs, "POSITION")?)?)?
+                let nn = ""
+                nn.push(mut_node)
+                nn.push("/")
+                std.text.push_u64(mut nn, pi)
+                return PrimMat { pos: pos, prim_index: pi, node_name: nn }
+            }
+            pi += 1
+        }
+        mi += 1
+    }
+    fail .Msg("material not found: ${mat_name}")
+}@derive(Copy)
+struct Circle { cx: f64, cz: f64, r: f64 }
+
+struct Ring {
+    band_y: f64,
+    count: u64,
+    ring_count: u64,
+    cx: f64,
+    cy: f64,
+    cz: f64,
+    r_min: f64,
+    r_mean: f64,
+    r_max: f64,
+    perimeter: f64,
+    equiv_r: f64,
+}
+
+struct PrimMat { pos: Vec<P3>, prim_index: u64, node_name: str }
+
+@derive(Copy)
+struct Seam { y: f64, cx: f64, cz: f64, perim: f64, ring_verts: u64 }
+
+struct BustRes {
+    prim: u64,
+    node: str,
+    skin_mny: f64,
+    skin_mxy: f64,
+    nb_y: f64,
+    nb_cx: f64,
+    nb_cy: f64,
+    nb_cz: f64,
+    nb_ring: u64,
+    nb_rmin: f64,
+    nb_rmean: f64,
+    nb_rmax: f64,
+    nb_perim: f64,
+    nb_equiv: f64,
+    hb_cx: f64,
+    hb_cy: f64,
+    hb_cz: f64,
+    hb_sx: f64,
+    hb_sy: f64,
+    hb_sz: f64,
+    full_max_y: f64,
+    has_hair: bool,
+    hair_sx: f64,
+}
+
+struct BodyRes {
+    prim: u64,
+    skin_top_y: f64,
+    ring_y: f64,
+    ring_cx: f64,
+    ring_cy: f64,
+    ring_cz: f64,
+    ring_verts: u64,
+    ring_rmin: f64,
+    ring_rmax: f64,
+    ring_perim: f64,
+    sb: Box,
+    sh_mny: f64,
+    sh_mxy: f64,
+    sh_w: f64,
+    sh_mnx: f64,
+    sh_mxx: f64,
+    outfit_top: f64,
+    collar_rmax: f64,
+    band_n: u64,
+}
+
+priv fn push_u64(mut out: str, v: u64) {
+    std.text.push_u64(mut out, v)
+}
+
+priv fn seam_of(c: std.json.Cursor) -> Seam fails { MeasureError } {
+    Seam {
+        y: jf64(jfield(c, "body_seam_y_m")?)?,
+        cx: jf64(jfield(c, "center_x_m")?)?,
+        cz: jf64(jfield(c, "center_z_m")?)?,
+        perim: jf64(jfield(c, "body_perimeter_m")?)?,
+        ring_verts: ju64(jfield(c, "ring_vertices")?)?,
+    }
+}
+
+priv fn run(root: str) -> str needs { std.sys.Fs } fails { MeasureError } {
+    let out = ""
+    out.push("== measure_clay_couple (scale=1, yaw=0, both assets front +Z) ==\n")
+    let clay_rels = Vec.new<str>()
+    clay_rels.push("assets/teaser/clay/jeongho/jeongho_clay.glb")
+    clay_rels.push("assets/teaser/clay/rena_clay.glb")
+    let body_rels = Vec.new<str>()
+    body_rels.push("assets/teaser/body/jeongho_body.glb")
+    body_rels.push("assets/teaser/body/lena_body.glb")
+    // ASSET lines (clay jeongho, clay rena, body jeongho, body rena)
+    let ai: u64 = 0
+    while ai < 4 {
+        let rel = if ai < 2 { clay_rels[ai] } else { body_rels[ai - 2] }
+        let an = if ai == 0 {
+            "clay_jeongho"
+        } else if ai == 1 {
+            "clay_rena"
+        } else if ai == 2 {
+            "body_jeongho"
+        } else {
+            "body_rena"
+        }
+        let ab = read_file("${root}/${rel}")?
+        out.push("ASSET ")
+        out.push(an)
+        out.push(" md5=")
+        out.push(hwaro_tools.md5.hex(ab.view_of()))
+        out.push(" bytes=")
+        push_u64(mut out, ab.len())
+        out.push(" path=")
+        out.push(rel)
+        out.push("\n")
+        ai += 1
+    }
+    // body seam contract
+    let bm_bytes = read_file("${root}/assets/teaser/body/build_meta.json")?
+    let br = std.json.Cursor.new(bm_bytes.view_of())
+    let chars = jfield(br, "characters")?
+    let seam_j = seam_of(jfield(jfield(chars, "jeongho")?, "seam")?)?
+    let seam_r = seam_of(jfield(jfield(chars, "lena")?, "seam")?)?
+    out.push("BODY_SEAM_CONTRACT jeongho seamY=")
+    out.push(fixed(seam_j.y, 5))
+    out.push(" centerX=")
+    out.push(fixed(seam_j.cx, 5))
+    out.push(" centerZ=")
+    out.push(fixed(seam_j.cz, 5))
+    out.push(" perim=")
+    out.push(fixed(seam_j.perim, 4))
+    out.push(" ringVerts=")
+    push_u64(mut out, seam_j.ring_verts)
+    out.push("\n")
+    out.push("BODY_SEAM_CONTRACT rena seamY=")
+    out.push(fixed(seam_r.y, 5))
+    out.push(" centerX=")
+    out.push(fixed(seam_r.cx, 5))
+    out.push(" centerZ=")
+    out.push(fixed(seam_r.cz, 5))
+    out.push(" perim=")
+    out.push(fixed(seam_r.perim, 4))
+    out.push(" ringVerts=")
+    push_u64(mut out, seam_r.ring_verts)
+    out.push("\n")
+
+    // BUST loop
+    let busts = Vec.new<BustRes>()
+    let bi: u64 = 0
+    while bi < 2 {
+        let who = if bi == 0 { "jeongho" } else { "rena" }
+        let gp = load_glb("${root}/${clay_rels[bi]}")?
+        let skin = prim_by_material(gp, "clay_skin")?
+        let bb = bbox(skin.pos.view_of())
+        let ymin = bb.mny
+        let eps = 1e-4
+        let bottom = band_pts(skin.pos.view_of(), ymin - eps, ymin + eps)
+        let rs = ring_stats(bottom.view_of())
+        let head_band = band_pts(skin.pos.view_of(), 0.66, 1.18)
+        let hb = bbox(head_band.view_of())
+        let jr = std.json.Cursor.new(gp.json.view_of())
+        let meshes = jfield(jr, "meshes")?
+        let accs = jfield(jr, "accessors")?
+        let mats = jfield(jr, "materials")?
+        let nmesh = arr_len(meshes)
+        let fminx: f64 = 1e9
+        let fminy: f64 = 1e9
+        let fminz: f64 = 1e9
+        let fmaxx: f64 = -1e9
+        let fmaxy: f64 = -1e9
+        let fmaxz: f64 = -1e9
+        let mi: u64 = 0
+        while mi < nmesh {
+            let mesh = jidx(meshes, mi)?
+            let prims_c = jfield(mesh, "primitives")?
+            let np = arr_len(prims_c)
+            let pi: u64 = 0
+            while pi < np {
+                let prim = jidx(prims_c, pi)?
+                let attrs = jfield(prim, "attributes")?
+                let acc = jidx(accs, ju64(jfield(attrs, "POSITION")?)?)?
+                let mnc = jfield(acc, "min")?
+                let mxc = jfield(acc, "max")?
+                let m0 = jf64(jidx(mnc, 0)?)?
+                let m1 = jf64(jidx(mnc, 1)?)?
+                let m2 = jf64(jidx(mnc, 2)?)?
+                let x0 = jf64(jidx(mxc, 0)?)?
+                let x1 = jf64(jidx(mxc, 1)?)?
+                let x2 = jf64(jidx(mxc, 2)?)?
+                if m0 < fminx { fminx = m0 }
+                if m1 < fminy { fminy = m1 }
+                if m2 < fminz { fminz = m2 }
+                if x0 > fmaxx { fmaxx = x0 }
+                if x1 > fmaxy { fmaxy = x1 }
+                if x2 > fmaxz { fmaxz = x2 }
+                pi += 1
+            }
+            mi += 1
+        }
+        let hair_pts = Vec.new<P3>()
+        let mi2: u64 = 0
+        while mi2 < nmesh {
+            let mesh = jidx(meshes, mi2)?
+            let prims_c = jfield(mesh, "primitives")?
+            let np = arr_len(prims_c)
+            let pi2: u64 = 0
+            while pi2 < np {
+                let prim = jidx(prims_c, pi2)?
+                let mc = jidx(mats, ju64(jfield(prim, "material")?)?)?
+                let mname = jstr(jfield(mc, "name")?)?
+                if mname.contains("hair") {
+                    let attrs = jfield(prim, "attributes")?
+                    let ppos = read_positions(gp.json.view_of(), gp.bin.view_of(), ju64(jfield(attrs, "POSITION")?)?)?
+                    for q in ppos { hair_pts.push(q) }
+                }
+                pi2 += 1
+            }
+            mi2 += 1
+        }
+        let has_hair = hair_pts.len() > 0
+        let hair_sx: f64 = if has_hair { bbox(hair_pts.view_of()).sx() } else { 0.0 }
+        out.push("BUST ")
+        out.push(who)
+        out.push(" prim=")
+        push_u64(mut out, skin.prim_index)
+        out.push(" node=")
+        out.push(skin.node_name)
+        out.push(" skinY=[")
+        out.push(f4(bb.mny))
+        out.push(",")
+        out.push(f4(bb.mxy))
+        out.push("]\n")
+        out.push("  neckBase y=")
+        out.push(f6(rs.band_y))
+        out.push(" center=(")
+        out.push(f6(rs.cx))
+        out.push(",")
+        out.push(f6(rs.cy))
+        out.push(",")
+        out.push(f6(rs.cz))
+        out.push(") ringVerts=")
+        push_u64(mut out, rs.ring_count)
+        out.push(" rMin=")
+        out.push(f6(rs.r_min))
+        out.push(" rMean=")
+        out.push(f6(rs.r_mean))
+        out.push(" rMax=")
+        out.push(f6(rs.r_max))
+        out.push(" perim=")
+        out.push(f6(rs.perimeter))
+        out.push(" equivR=")
+        out.push(f6(rs.equiv_r))
+        out.push("\n")
+        out.push("  headShell y[0.66,1.18] bboxCenter=(")
+        out.push(f4(hb.cx()))
+        out.push(",")
+        out.push(f4(hb.cy()))
+        out.push(",")
+        out.push(f4(hb.cz()))
+        out.push(") size=(")
+        out.push(f4(hb.sx()))
+        out.push(",")
+        out.push(f4(hb.sy()))
+        out.push(",")
+        out.push(f4(hb.sz()))
+        out.push(")\n")
+        out.push("  fullBounds min=[")
+        out.push(f4(fminx))
+        out.push(",")
+        out.push(f4(fminy))
+        out.push(",")
+        out.push(f4(fminz))
+        out.push("] max=[")
+        out.push(f4(fmaxx))
+        out.push(",")
+        out.push(f4(fmaxy))
+        out.push(",")
+        out.push(f4(fmaxz))
+        out.push("]\n")
+        if has_hair {
+            let hbx = bbox(hair_pts.view_of())
+            out.push("  hairBox x=[")
+            out.push(f4(hbx.mnx))
+            out.push(",")
+            out.push(f4(hbx.mxx))
+            out.push("] y=[")
+            out.push(f4(hbx.mny))
+            out.push(",")
+            out.push(f4(hbx.mxy))
+            out.push("] z=[")
+            out.push(f4(hbx.mnz))
+            out.push(",")
+            out.push(f4(hbx.mxz))
+            out.push("] width=")
+            out.push(f4(hbx.sx()))
+            out.push("\n")
+        }
+        busts.push(BustRes {
+            prim: skin.prim_index,
+            node: skin.node_name,
+            skin_mny: bb.mny,
+            skin_mxy: bb.mxy,
+            nb_y: rs.band_y,
+            nb_cx: rs.cx,
+            nb_cy: rs.cy,
+            nb_cz: rs.cz,
+            nb_ring: rs.ring_count,
+            nb_rmin: rs.r_min,
+            nb_rmean: rs.r_mean,
+            nb_rmax: rs.r_max,
+            nb_perim: rs.perimeter,
+            nb_equiv: rs.equiv_r,
+            hb_cx: hb.cx(),
+            hb_cy: hb.cy(),
+            hb_cz: hb.cz(),
+            hb_sx: hb.sx(),
+            hb_sy: hb.sy(),
+            hb_sz: hb.sz(),
+            full_max_y: fmaxy,
+            has_hair: has_hair,
+            hair_sx: hair_sx,
+        })
+        bi += 1
+    }
+
+    // BODY loop
+    let bodies = Vec.new<BodyRes>()
+    let body_i: u64 = 0
+    while body_i < 2 {
+        let who = if body_i == 0 { "jeongho" } else { "rena" }
+        let seam = if body_i == 0 { seam_j } else { seam_r }
+        let skin_mat = if body_i == 0 { "jeongho_skin_mat" } else { "lena_skin_mat" }
+        let outfit_mat = if body_i == 0 { "jeongho_outfit_mat" } else { "lena_outfit_mat" }
+        let gp = load_glb("${root}/${body_rels[body_i]}")?
+        let skin = prim_by_material(gp, skin_mat)?
+        let top = band_pts(skin.pos.view_of(), seam.y - 1e-4, seam.y + 1e-4)
+        let rs = ring_stats(top.view_of())
+        let bb = bbox(skin.pos.view_of())
+        let outfit = prim_by_material(gp, outfit_mat)?
+        let sh_band = band_pts(outfit.pos.view_of(), seam.y - 0.12, seam.y - 0.08)
+        let sh_box = bbox(sh_band.view_of())
+        let collar_band = band_pts(outfit.pos.view_of(), seam.y - 0.02, seam.y + 1e-4)
+        let collar_rmax: f64 = 0.0
+        for p in collar_band {
+            let r = std.f64.hypot(p.x, p.z - seam.cz)
+            if r > collar_rmax { collar_rmax = r }
+        }
+        let outfit_top: f64 = -1e9
+        let ot_found = false
+        for p in outfit.pos {
+            if !ot_found || p.y > outfit_top {
+                outfit_top = p.y
+                ot_found = true
+            }
+        }
+        out.push("BODY ")
+        out.push(who)
+        out.push(" prim=")
+        push_u64(mut out, skin.prim_index)
+        out.push(" skinTopY=")
+        out.push(f6(bb.mxy))
+        out.push(" contractSeamY=")
+        out.push(f6(seam.y))
+        out.push(" dy=")
+        out.push(f6(std.f64.abs(bb.mxy - seam.y)))
+        out.push("\n")
+        out.push("  topRing y=")
+        out.push(f6(rs.band_y))
+        out.push(" center=(")
+        out.push(f6(rs.cx))
+        out.push(",")
+        out.push(f6(rs.cy))
+        out.push(",")
+        out.push(f6(rs.cz))
+        out.push(") ringVerts=")
+        push_u64(mut out, rs.ring_count)
+        out.push(" rMin=")
+        out.push(f6(rs.r_min))
+        out.push(" rMax=")
+        out.push(f6(rs.r_max))
+        out.push(" perim=")
+        out.push(f6(rs.perimeter))
+        out.push(" (contract perim=")
+        out.push(f6(seam.perim))
+        out.push(" d=")
+        out.push(f6(std.f64.abs(rs.perimeter - seam.perim)))
+        out.push(", dCenterZ=")
+        out.push(f6(std.f64.abs(rs.cz - seam.cz)))
+        out.push(")\n")
+        out.push("  skinBounds x=[")
+        out.push(f4(bb.mnx))
+        out.push(",")
+        out.push(f4(bb.mxx))
+        out.push("] y=[")
+        out.push(f4(bb.mny))
+        out.push(",")
+        out.push(f4(bb.mxy))
+        out.push("] z=[")
+        out.push(f4(bb.mnz))
+        out.push(",")
+        out.push(f4(bb.mxz))
+        out.push("]\n")
+        out.push("  shoulderProxy slice=[")
+        out.push(f4(sh_box.mny))
+        out.push(",")
+        out.push(f4(sh_box.mxy))
+        out.push("] width=")
+        out.push(f4(sh_box.sx()))
+        out.push(" x=[")
+        out.push(f4(sh_box.mnx))
+        out.push(",")
+        out.push(f4(sh_box.mxx))
+        out.push("]\n")
+        out.push("  collarTop outfitMaxY=")
+        out.push(f6(outfit_top))
+        out.push(" gapToSeam=")
+        out.push(f6(seam.y - outfit_top))
+        out.push(" outerRmax(rel seamZ, top 2cm)=")
+        out.push(f6(collar_rmax))
+        out.push(" bandVerts=")
+        push_u64(mut out, collar_band.len())
+        out.push("\n")
+        bodies.push(BodyRes {
+            prim: skin.prim_index,
+            skin_top_y: bb.mxy,
+            ring_y: rs.band_y,
+            ring_cx: rs.cx,
+            ring_cy: rs.cy,
+            ring_cz: rs.cz,
+            ring_verts: rs.ring_count,
+            ring_rmin: rs.r_min,
+            ring_rmax: rs.r_max,
+            ring_perim: rs.perimeter,
+            sb: bb,
+            sh_mny: sh_box.mny,
+            sh_mxy: sh_box.mxy,
+            sh_w: sh_box.sx(),
+            sh_mnx: sh_box.mnx,
+            sh_mxx: sh_box.mxx,
+            outfit_top: outfit_top,
+            collar_rmax: collar_rmax,
+            band_n: collar_band.len(),
+        })
+        body_i += 1
+    }
+
+    // PLACE constants
+    out.push("== PLACE constants: translation = bodySeamPoint - bustNeckBasePoint (scale 1, yaw 0) ==\n")
+    let t0: f64 = 0.0
+    let t1: f64 = 0.0
+    let t2: f64 = 0.0
+    let r0t: f64 = 0.0
+    let r1t: f64 = 0.0
+    let r2t: f64 = 0.0
+    let pi: u64 = 0
+    while pi < 2 {
+        let who = if pi == 0 { "jeongho" } else { "rena" }
+        let seam = if pi == 0 { seam_j } else { seam_r }
+        let b = busts[pi]
+        let tx = seam.cx - b.nb_cx
+        let ty = seam.y - b.nb_cy
+        let tz = seam.cz - b.nb_cz
+        if pi == 0 {
+            t0 = tx
+            t1 = ty
+            t2 = tz
+        } else {
+            r0t = tx
+            r1t = ty
+            r2t = tz
+        }
+        out.push("  ")
+        out.push(who)
+        out.push(": bustRef=(")
+        out.push(f6(b.nb_cx))
+        out.push(",")
+        out.push(f6(b.nb_cy))
+        out.push(",")
+        out.push(f6(b.nb_cz))
+        out.push(") bodyRef=(")
+        out.push(f6(seam.cx))
+        out.push(",")
+        out.push(f6(seam.y))
+        out.push(",")
+        out.push(f6(seam.cz))
+        out.push(") => translate=(")
+        out.push(f6(tx))
+        out.push(",")
+        out.push(f6(ty))
+        out.push(",")
+        out.push(f6(tz))
+        out.push(")\n")
+        pi += 1
+    }
+    let jb = busts[0]
+    let rb = busts[1]
+    let jbody = bodies[0]
+    let rbody = bodies[1]
+    let head_above_j = jb.full_max_y - jb.nb_cy
+    let head_above_r = rb.full_max_y - rb.nb_cy
+    let total_top_j = t1 + jb.full_max_y
+    let total_top_r = r1t + rb.full_max_y
+    out.push("== PROPORTIONS (diagnostic only; old 15cm+/-3cm height rule is discarded) ==\n")
+    out.push("  bustHeightAboveSeam jeongho=")
+    out.push(f4(head_above_j))
+    out.push(" rena=")
+    out.push(f4(head_above_r))
+    out.push("\n")
+    out.push("  assembledTopY jeongho=")
+    out.push(f4(total_top_j))
+    out.push(" rena=")
+    out.push(f4(total_top_r))
+    out.push(" diff=")
+    out.push(f4(total_top_j - total_top_r))
+    out.push("\n")
+    out.push("  headShellWidth jeongho=")
+    out.push(f4(jb.hb_sx))
+    out.push(" rena=")
+    out.push(f4(rb.hb_sx))
+    out.push("\n")
+    out.push("  headShellCenterZ jeongho=")
+    out.push(f4(jb.hb_cz))
+    out.push(" rena=")
+    out.push(f4(rb.hb_cz))
+    out.push(" (neckBaseZ jeongho=")
+    out.push(f4(jb.nb_cz))
+    out.push(" rena=")
+    out.push(f4(rb.nb_cz))
+    out.push(")\n")
+    out.push("  neckCircumferenceRatio bust/body: jeongho=")
+    out.push(f4(jb.nb_perim / seam_j.perim))
+    out.push(" rena=")
+    out.push(f4(rb.nb_perim / seam_r.perim))
+    out.push("\n")
+    out.push("  headShellWidth/shoulderWidth: jeongho=")
+    out.push(f4(jb.hb_sx / jbody.sh_w))
+    out.push(" rena(skin)=")
+    out.push(f4(rb.hb_sx / rbody.sh_w))
+    out.push(" rena(hair)=")
+    out.push(f4(rb.hair_sx / rbody.sh_w))
+    out.push("\n")
+    out.push("  headsTall(assembledTop/bustHeightAboveSeam): jeongho=")
+    out.push(f4(total_top_j / head_above_j))
+    out.push(" rena=")
+    out.push(f4(total_top_r / head_above_r))
+    out.push("\n")
+    out.push("  collarTop gapToSeam: jeongho=")
+    out.push(f6(seam_j.y - jbody.outfit_top))
+    out.push(" rena=")
+    out.push(f6(seam_r.y - rbody.outfit_top))
+    out.push(" outerRmax jeongho=")
+    out.push(f6(jbody.collar_rmax))
+    out.push(" rena=")
+    out.push(f6(rbody.collar_rmax))
+    out.push("\n")
+    out.push("  neckRadius/collarRmax margin: jeongho=")
+    out.push(f6(jbody.collar_rmax - jb.nb_rmax))
+    out.push(" rena=")
+    out.push(f6(rbody.collar_rmax - rb.nb_rmax))
+    out.push("\n")
+    out.push("  headCenterZ - bodySeamZ (after placement, forward offset): jeongho=")
+    out.push(f4(jb.hb_cz + t2 - seam_j.cz))
+    out.push(" rena=")
+    out.push(f4(rb.hb_cz + r2t - seam_r.cz))
+    out.push("\n")
+    out.push("PLACE_JS\n")
+    out.push("const PLACE = {\n")
+    out.push("  jeongho: { pos: [")
+    out.push(f6(t0))
+    out.push(", ")
+    out.push(f6(t1))
+    out.push(", ")
+    out.push(f6(t2))
+    out.push("], yaw: 0.0, scale: 1.0 },\n")
+    out.push("  rena: { pos: [")
+    out.push(f6(r0t))
+    out.push(", ")
+    out.push(f6(r1t))
+    out.push(", ")
+    out.push(f6(r2t))
+    out.push("], yaw: 0.0, scale: 1.0 },\n")
+    out.push("};\n")
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? "."
+    let outcome: Result<str, str> = try {
+        .Ok(run(root)?)
+    } catch {
+        MeasureError.Msg(msg) => .Err(msg),
+    }
+    match outcome {
+        .Ok(text) => {
+            let wrote: bool = try {
+                std.sys.Stdio.write_out(text)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            if wrote { 0 } else { 1 }
+        },
+        .Err(msg) => {
+            std.sys.Stdio.eprintln("measure_clay_couple: ${msg}")
+            1
+        },
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "f4 and f6 trim trailing zeros like Number(toFixed(n))" {
+    assert f4(0.67337) == "0.6734"
+    assert f4(0.545) == "0.545"
+    assert f4(0.0) == "0"
+    assert f6(0.594969) == "0.594969"
+    assert f6(-0.005) == "-0.005"
+    assert fixed(1.476097, 5) == "1.47610"
+    assert fixed(0.4021, 4) == "0.4021"
+}
+
+test "circle_fit_xz and ring_stats on a unit circle" {
+    let pts = Vec.new<P3>()
+    let i: u64 = 0
+    while i < 8 {
+        let ang = i.to_f64() * std.f64.PI / 4.0
+        pts.push(P3 { x: std.f64.cos(ang), y: 0.5, z: std.f64.sin(ang) })
+        i += 1
+    }
+    let c = circle_fit_xz(pts.view_of())
+    assert std.f64.abs(c.cx) < 1e-9
+    assert std.f64.abs(c.cz) < 1e-6
+    assert std.f64.abs(c.r - 1.0) < 1e-6
+    let rs = ring_stats(pts.view_of())
+    assert rs.ring_count == 8
+    assert rs.count == 8
+    assert std.f64.abs(rs.band_y - 0.5) < 1e-9
+    assert std.f64.abs(rs.equiv_r - rs.perimeter / (2.0 * std.f64.PI)) < 1e-12
+    assert rs.r_min <= rs.r_mean && rs.r_mean <= rs.r_max
+}
+
+test "bbox and band_pts" {
+    let pts: Vec<P3> = [P3 { x: 1.0, y: 2.0, z: -1.0 }, P3 { x: -3.0, y: 0.5, z: 4.0 }]
+    let bb = bbox(pts.view_of())
+    assert bb.mnx == -3.0
+    assert bb.mxx == 1.0
+    assert bb.sy() == 1.5
+    assert bb.cy() == 1.25
+    let b = band_pts(pts.view_of(), 1.0, 2.5)
+    assert b.len() == 1
+}
+
+test "sort_f64 orders and keeps duplicates" {
+    let v: Vec<f64> = [3.0, -1.0, 2.0, -1.0]
+    let s = sort_f64(v)
+    assert s[0] == -1.0
+    assert s[1] == -1.0
+    assert s[2] == 2.0
+    assert s[3] == 3.0
+}

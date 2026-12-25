@@ -1,0 +1,4 @@
+Package {
+    name: "hwaro_control"
+    version: "0.1.0"
+}

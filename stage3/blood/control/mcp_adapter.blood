@@ -1,0 +1,1087 @@
+namespace hwaro_control.mcp_adapter
+
+// Blood control-plane adapter for hwaro: MCP stdio server (JSON-RPC 2.0, one JSON
+// object per line) that proxies tool calls to the hwarod unix socket (same JSON-lines
+// protocol as stage3/src/main.rs dispatch). Scope maps to the 10-step smoke_mcp.sh
+// contract (initialize / notifications/initialized / tools/list / hwaro_render /
+// hwaro_status / hwaro_result / hwaro_snapshot / hwaro_cancel / hwaro_wait):
+//   implemented here: initialize, notifications/*, ping, tools/list (6 tools),
+//     tools/call hwaro_status, hwaro_result (basic job fields), hwaro_render
+//     (create_session + submit), hwaro_cancel, hwaro_wait (poll until terminal or
+//     timeout_ms), hwaro_snapshot mode=load, hwaro_snapshot mode=save (data-only
+//     session file fingerprint, mcp.rs tool_snapshot parity), daemon auto-spawn
+//     (spawn HWARO_BIN / hwarod daemon detached, poll the socket up to 30 s).
+//   not in this adapter yet: result.json enrichment (bytes/frames/attach preview),
+//     progress notifications.
+//
+// Run: blood run hwaro_control.mcp_adapter.main -- <sock> [root]
+//   sock   argv[0] ?? HWARO_SOCK env ?? "run/hwaro.sock" (daemon unix socket path)
+//   root   argv[1] ?? HWARO_ROOT env ?? "." (hwarod --root: sessions/ and run/ live here)
+//   bin    HWARO_BIN env ?? "hwarod" on PATH (only used when the daemon must be spawned)
+// If no daemon answers the socket, the adapter spawns `<bin> daemon --root <root>
+// --sock <sock>` detached (stdout/stderr -> <root>/run/daemon.log) and polls ping.
+
+const SERVER_NAME: str = "hwaro"
+const SERVER_VERSION: str = "0.1.0-draft"
+const DEFAULT_PROTOCOL: str = "2024-11-05"
+const WAIT_POLL_MS: i64 = 25
+
+// ------------------------------------------------------------------ socket helpers
+
+priv fn send_all(raw: i32, data: [u8]) needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        std.sys.Net.send(f, data)?
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => (),
+    }
+}
+
+priv fn recv_line(raw: i32, mut buf: std.bytes.Bytes, max_bytes: u64) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        let more = true
+        while more {
+            let n = std.sys.Net.recv_upto(f, mut buf, max_bytes)?
+            if n == 0 {
+                more = false
+            } else {
+                let nl = std.bytes.find_byte(buf.view_of(), 0, buf.len(), '\n')
+                if nl < buf.len() { more = false }
+            }
+        }
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => buf.len(),
+    }
+}
+
+priv fn close_raw(raw: i32) needs { std.sys.Net } {
+    let f = std.os.from_raw(raw)
+    std.sys.Net.close_quiet(move f)
+}
+
+/// One request line to the daemon socket; returns the reply line (without newline).
+priv fn sock_call(sock: str, req: str) -> Result<str, str> needs { std.sys.Unix, std.sys.Net } {
+    let fd: Option<std.os.Fd> = try {
+        .Some(std.sys.Unix.connect(sock)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match fd {
+        .None => .Err("connect failed: ${sock}"),
+        .Some(c) => {
+            let raw = std.os.into_raw(move c)
+            let body = ""
+            body.push(req)
+            body.push("\n")
+            let bytes = std.bytes.of_str(body)
+            let buf = std.bytes.Bytes.with_capacity(65536)
+            let out: Result<str, str> = try {
+                send_all(raw, bytes.view_of())?
+                let _ = recv_line(raw, mut buf, 65536)?
+                .Ok((buf.to_str() ?? "").trim())
+            } catch {
+                std.sys.IoError { .. } => .Err("io error on ${sock}"),
+            }
+            close_raw(raw)
+            out
+        },
+    }
+}
+
+// ------------------------------------------------------------------ daemon auto-spawn (mcp.rs parity)
+
+priv fn is_daemon_up(sock: str) -> bool needs { std.sys.Unix, std.sys.Net } {
+    match sock_call(sock, "{\"op\":\"ping\"}") {
+        .Ok(reply) => reply_ok(reply),
+        .Err(_) => false,
+    }
+}
+
+/// Spawn `<bin> daemon --root <root> --sock <sock>` in its own session, detached, with
+/// stdout/stderr appended to <root>/run/daemon.log (mirrors mcp.rs spawn_daemon, which
+/// starts current_exe with the same two flags and the same log path).
+priv fn spawn_daemon(sock: str, root: str, bin: str) -> Result<(), str> needs { std.sys.Fs, std.sys.Process } {
+    let log_path = "${root}/run/daemon.log"
+    let _: bool = try {
+        std.sys.Fs.make_dir_all("${root}/run")?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    let args = Vec.new<str>()
+    args.push("daemon")
+    args.push("--root")
+    args.push(root.clone())
+    args.push("--sock")
+    args.push(sock.clone())
+    let cmd = std.sys.Command {
+        program: bin.clone(),
+        args: args,
+        cwd: "",
+        stdout: std.sys.Stream.Null,
+        stderr: std.sys.Stream.Null,
+        timeout_ns: 0,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Null,
+        stdout: std.sys.Stream.File { path: log_path, append: true },
+        stderr: std.sys.Stream.MergeStdout,
+        own_group: true,
+        reset_sigpipe: false,
+        detached: true,
+    }
+    let child_opt: Option<std.sys.IoChild> = try {
+        .Some(std.sys.spawn_io(cmd, opts)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let child = match child_opt {
+        .Some(c) => c,
+        .None => return .Err("spawn ${bin} daemon failed"),
+    }
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_pid) => .Ok(()),
+        .Err(std.sys.IoDetachError { child, error }) => {
+            let _e = error
+            std.sys.IoChild.abort(move child)
+            .Err("detach failed")
+        },
+    }
+}
+
+/// If the socket does not answer ping, remove a stale socket file, spawn the daemon once
+/// and poll every 25 ms up to 1200 times (30 s), like mcp.rs ensure_daemon.
+priv fn ensure_daemon(sock: str, root: str) -> Result<(), str> needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if is_daemon_up(sock) { return .Ok(()) }
+    let stale: bool = try { std.sys.Fs.exists(sock)? } catch { std.sys.IoError { .. } => false }
+    if stale {
+        let _: bool = try {
+            std.sys.Fs.remove(sock)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+    }
+    let bin = std.sys.Env.var("HWARO_BIN") ?? "hwarod"
+    spawn_daemon(sock, root, bin)?
+    let i: u64 = 0
+    while i < 1200 {
+        std.sys.Clock.sleep(std.time.millis(25))
+        if is_daemon_up(sock) { return .Ok(()) }
+        i += 1
+    }
+    .Err("daemon did not come up at ${sock} within 30s")
+}
+
+/// Auto-spawn on demand, then forward one request line (mcp.rs daemon_call parity).
+priv fn daemon_call(sock: str, root: str, req: str) -> Result<str, str> needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    ensure_daemon(sock, root)?
+    sock_call(sock, req)
+}
+
+// ------------------------------------------------------------------ json helpers
+
+priv fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+priv fn jopt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    c.get_field(key) ?? .None
+}
+
+priv fn opt_str(c: std.json.Cursor, key: str) -> Option<str> {
+    c.opt_str(key) ?? .None
+}
+
+priv fn opt_u64(c: std.json.Cursor, key: str) -> Option<u64> {
+    c.opt_u64(key) ?? .None
+}
+
+priv fn opt_bool(c: std.json.Cursor, key: str) -> Option<bool> {
+    c.opt_bool(key) ?? .None
+}
+
+priv fn jraw(c: std.json.Cursor) -> str {
+    let r: Option<str> = try {
+        let b = c.raw()?
+        .Some(std.bytes.to_str(b)?)
+    } catch {
+        std.json.Bad { .. } | std.Malformed { .. } => .None,
+    }
+    r ?? "null"
+}
+
+priv fn jstr_value(c: std.json.Cursor) -> Option<str> {
+    let r: Option<str> = try { .Some(c.as_str()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn opt_raw(c: std.json.Cursor, key: str) -> Option<str> {
+    match jopt(c, key) {
+        .Some(v) => .Some(jraw(v)),
+        .None => .None,
+    }
+}
+
+priv fn raw_or_null(c: std.json.Cursor, key: str) -> str {
+    opt_raw(c, key) ?? "null"
+}
+
+priv fn reply_ok(reply: str) -> bool {
+    let rb = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(rb.view_of())
+    c.bool_or("ok", false) ?? false
+}
+
+// ------------------------------------------------------------------ json-rpc envelopes
+
+priv fn response_error(id_raw: str, code: i64, message: str) -> str {
+    let out = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push(id_raw)
+    out.push(",\"error\":{\"code\":")
+    std.text.push_i64(mut out, code)
+    out.push(",\"message\":")
+    out.push(json_quote(message))
+    out.push("}}")
+    out
+}
+
+priv fn response_result_raw(id_raw: str, result_json: str) -> str {
+    let out = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push(id_raw)
+    out.push(",\"result\":")
+    out.push(result_json)
+    out.push("}")
+    out
+}
+
+priv fn response_result_empty(id_raw: str) -> str {
+    response_result_raw(id_raw, "{}")
+}
+
+priv fn tool_content(id_raw: str, structured_json: str, is_error: bool) -> str {
+    let inner = ""
+    inner.push("{\"content\":[{\"type\":\"text\",\"text\":")
+    inner.push(json_quote(structured_json))
+    inner.push("}],\"structuredContent\":")
+    inner.push(structured_json)
+    inner.push(",\"isError\":")
+    inner.push(if is_error { "true" } else { "false" })
+    inner.push("}")
+    response_result_raw(id_raw, inner)
+}
+
+priv fn response_initialize(id_raw: str, pv: Option<str>) -> str {
+    let pv_json = match pv {
+        .Some(v) => json_quote(v),
+        .None => json_quote(DEFAULT_PROTOCOL),
+    }
+    let inner = "{\"protocolVersion\":"
+    inner.push(pv_json)
+    inner.push(",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":")
+    inner.push(json_quote(SERVER_NAME))
+    inner.push(",\"version\":")
+    inner.push(json_quote(SERVER_VERSION))
+    inner.push("}}")
+    response_result_raw(id_raw, inner)
+}
+
+priv fn tools_list_json() -> str {
+    // One line: MCP stdio JSON-RPC is line-delimited, so no literal newlines inside the object.
+    r#"{"tools":[{"name":"hwaro_render","description":"Run a Psychoscript scene on the warm WebGPU daemon, or submit into an existing session. Returns job/session ids and the queued job status.","inputSchema":{"type":"object","properties":{"script":{"type":"string"},"session":{"type":"string"},"seed":{"type":"integer"},"frames":{"type":"integer"},"fps":{"type":"integer"},"width":{"type":"integer"},"height":{"type":"integer"},"typescript":{"type":"boolean"},"script_timeout_ms":{"type":"integer"}},"additionalProperties":false}},{"name":"hwaro_status","description":"Progress of one render job (status, frames_done/frames_total, progress_pct, elapsed_ms, error).","inputSchema":{"type":"object","properties":{"job":{"type":"string"}},"required":["job"],"additionalProperties":false}},{"name":"hwaro_result","description":"Result payload of one render job (status, frames, mp4 path, error; draft omits result.json enrichment and image attach preview).","inputSchema":{"type":"object","properties":{"job":{"type":"string"},"attach":{"type":"string"}},"required":["job"],"additionalProperties":false}},{"name":"hwaro_wait","description":"Wait for one job to reach a terminal status (done|failed|canceled); optional timeout_ms returns timed_out=true with the current status.","inputSchema":{"type":"object","properties":{"job":{"type":"string"},"timeout_ms":{"type":"integer"}},"required":["job"],"additionalProperties":false}},{"name":"hwaro_snapshot","description":"Data-only session snapshot: mode=save (default) returns the snapshot file with fingerprint/bytes/seed/params/typescript/script_bytes; mode=load restores a snapshot into the daemon session store.","inputSchema":{"type":"object","properties":{"session":{"type":"string"},"mode":{"type":"string","enum":["save","load"]}},"required":["session"],"additionalProperties":false}},{"name":"hwaro_cancel","description":"Cancel a queued or running job (queued -> canceled immediately; running stops at a frame boundary).","inputSchema":{"type":"object","properties":{"job":{"type":"string"}},"required":["job"],"additionalProperties":false}}]}"#
+}
+
+// ------------------------------------------------------------------ tool payloads
+
+/// {"ok":true,"job":..,"status":..,"frames_done":N,"frames_total":N,"progress_pct":P,
+///  "elapsed_ms":..,"queue_depth":..,"error":..,"texture_bytes":..}
+pub fn status_payload(job_id: str, reply: str) -> str {
+    let rb = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(rb.view_of())
+    let status_s: str = "unknown"
+    let frames_done: u64 = 0
+    let frames_total: u64 = 0
+    let elapsed = "null"
+    let queue_depth = "null"
+    let err_v = "null"
+    let texture_bytes = "null"
+    if jopt(c, "job") is .Some(job_c) {
+        status_s = opt_str(job_c, "status") ?? "unknown"
+        frames_done = opt_u64(job_c, "frames_done") ?? 0
+        elapsed = raw_or_null(job_c, "elapsed_ms")
+        queue_depth = raw_or_null(job_c, "queue_depth")
+        err_v = raw_or_null(job_c, "error")
+        texture_bytes = raw_or_null(job_c, "texture_bytes")
+        if jopt(job_c, "params") is .Some(pc) {
+            frames_total = opt_u64(pc, "frames") ?? 0
+        }
+    }
+    let pct: f64 = 0.0
+    if frames_total > 0 {
+        pct = std.f64.floor(frames_done.to_f64() / frames_total.to_f64() * 1000.0 + 0.5) / 10.0
+    }
+    let out = "{\"ok\":true,\"job\":"
+    out.push(json_quote(job_id))
+    out.push(",\"status\":")
+    out.push(json_quote(status_s))
+    out.push(",\"frames_done\":")
+    std.text.push_u64(mut out, frames_done)
+    out.push(",\"frames_total\":")
+    std.text.push_u64(mut out, frames_total)
+    out.push(",\"progress_pct\":")
+    std.text.push_f64(mut out, pct, 1)
+    out.push(",\"elapsed_ms\":")
+    out.push(elapsed)
+    out.push(",\"queue_depth\":")
+    out.push(queue_depth)
+    out.push(",\"error\":")
+    out.push(err_v)
+    out.push(",\"texture_bytes\":")
+    out.push(texture_bytes)
+    out.push("}")
+    out
+}
+
+/// Basic result payload: {"ok":<status==done>,"job":..,"status":..,"frames_done":N,
+/// "frames_total":N,"mp4":<quoted|"null">,"error":..}
+pub fn result_payload(job_id: str, reply: str) -> str {
+    let rb = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(rb.view_of())
+    let status_s: str = "unknown"
+    let frames_done: u64 = 0
+    let frames_total: u64 = 0
+    let mp4_json = "null"
+    let err_v = "null"
+    if jopt(c, "job") is .Some(job_c) {
+        status_s = opt_str(job_c, "status") ?? "unknown"
+        frames_done = opt_u64(job_c, "frames_done") ?? 0
+        err_v = raw_or_null(job_c, "error")
+        if jopt(job_c, "params") is .Some(pc) {
+            frames_total = opt_u64(pc, "frames") ?? 0
+        }
+        match opt_str(job_c, "mp4") {
+            .Some(p) => mp4_json = json_quote(p),
+            .None => mp4_json = "null",
+        }
+    }
+    let done = status_s == "done"
+    let out = "{\"ok\":"
+    out.push(if done { "true" } else { "false" })
+    out.push(",\"job\":")
+    out.push(json_quote(job_id))
+    out.push(",\"status\":")
+    out.push(json_quote(status_s))
+    out.push(",\"frames_done\":")
+    std.text.push_u64(mut out, frames_done)
+    out.push(",\"frames_total\":")
+    std.text.push_u64(mut out, frames_total)
+    out.push(",\"mp4\":")
+    out.push(mp4_json)
+    out.push(",\"error\":")
+    out.push(err_v)
+    out.push("}")
+    out
+}
+
+priv fn cancel_payload(job_id: str, reply: str) -> str {
+    let rb = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(rb.view_of())
+    let phase = raw_or_null(c, "phase")
+    let canceled = raw_or_null(c, "canceled")
+    let cancel_requested = raw_or_null(c, "cancel_requested")
+    let detail = raw_or_null(c, "detail")
+    let status_s: str = "unknown"
+    let frames_done: u64 = 0
+    let frames_total: u64 = 0
+    if jopt(c, "job") is .Some(job_c) {
+        status_s = opt_str(job_c, "status") ?? "unknown"
+        frames_done = opt_u64(job_c, "frames_done") ?? 0
+        if jopt(job_c, "params") is .Some(pc) {
+            frames_total = opt_u64(pc, "frames") ?? 0
+        }
+    }
+    let out = "{\"ok\":true,\"job\":"
+    out.push(json_quote(job_id))
+    out.push(",\"phase\":")
+    out.push(phase)
+    out.push(",\"status\":")
+    out.push(json_quote(status_s))
+    out.push(",\"canceled\":")
+    out.push(canceled)
+    out.push(",\"cancel_requested\":")
+    out.push(cancel_requested)
+    out.push(",\"frames_done\":")
+    std.text.push_u64(mut out, frames_done)
+    out.push(",\"frames_total\":")
+    std.text.push_u64(mut out, frames_total)
+    out.push(",\"detail\":")
+    out.push(detail)
+    out.push("}")
+    out
+}
+
+// ------------------------------------------------------------------ tool handlers
+
+priv fn append_u64_field(mut s: str, is_first: bool, key: str, v: Option<u64>) -> bool {
+    match v {
+        .Some(n) => {
+            if !is_first { s.push(",") }
+            s.push("\"")
+            s.push(key)
+            s.push("\":")
+            std.text.push_u64(mut s, n)
+            false
+        },
+        .None => is_first,
+    }
+}
+
+priv fn build_params(ac: std.json.Cursor) -> str {
+    let p = "{"
+    let first = true
+    first = append_u64_field(mut p, first, "width", opt_u64(ac, "width"))
+    first = append_u64_field(mut p, first, "height", opt_u64(ac, "height"))
+    first = append_u64_field(mut p, first, "frames", opt_u64(ac, "frames"))
+    first = append_u64_field(mut p, first, "fps", opt_u64(ac, "fps"))
+    let _ = append_u64_field(mut p, first, "script_timeout_ms", opt_u64(ac, "script_timeout_ms"))
+    p.push("}")
+    p
+}
+
+priv fn handle_status(id_raw: str, ac: std.json.Cursor, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let job = match opt_str(ac, "job") {
+        .Some(j) => j,
+        .None => return response_error(id_raw, -32602, "Invalid params: missing `job`"),
+    }
+    let req = "{\"op\":\"status\",\"job_id\":"
+    req.push(json_quote(job))
+    req.push("}")
+    match daemon_call(sock, root, req) {
+        .Err(msg) => response_error(id_raw, -32603, "daemon status failed: ${msg}"),
+        .Ok(reply) => {
+            if !reply_ok(reply) { return response_error(id_raw, -32603, "daemon status failed: ${reply}") }
+            tool_content(id_raw, status_payload(job, reply), false)
+        },
+    }
+}
+
+priv fn handle_result(id_raw: str, ac: std.json.Cursor, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let job = match opt_str(ac, "job") {
+        .Some(j) => j,
+        .None => return response_error(id_raw, -32602, "Invalid params: missing `job`"),
+    }
+    let req = "{\"op\":\"result\",\"job_id\":"
+    req.push(json_quote(job))
+    req.push("}")
+    match daemon_call(sock, root, req) {
+        .Err(msg) => response_error(id_raw, -32603, "daemon result failed: ${msg}"),
+        .Ok(reply) => {
+            if !reply_ok(reply) { return response_error(id_raw, -32603, "daemon result failed: ${reply}") }
+            let payload = result_payload(job, reply)
+            let failed = payload.contains("\"status\":\"failed\"") || payload.contains("\"status\":\"canceled\"")
+            tool_content(id_raw, payload, failed)
+        },
+    }
+}
+
+priv fn handle_cancel(id_raw: str, ac: std.json.Cursor, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let job = match opt_str(ac, "job") {
+        .Some(j) => j,
+        .None => return response_error(id_raw, -32602, "Invalid params: missing `job`"),
+    }
+    let req = "{\"op\":\"cancel\",\"job_id\":"
+    req.push(json_quote(job))
+    req.push("}")
+    match daemon_call(sock, root, req) {
+        .Err(msg) => response_error(id_raw, -32603, "daemon cancel failed: ${msg}"),
+        .Ok(reply) => {
+            if !reply_ok(reply) { return response_error(id_raw, -32603, "daemon rejected cancel: ${reply}") }
+            tool_content(id_raw, cancel_payload(job, reply), false)
+        },
+    }
+}
+
+priv fn handle_render(id_raw: str, ac: std.json.Cursor, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let reuse = opt_str(ac, "session")
+    let params = build_params(ac)
+    let seed = opt_u64(ac, "seed") ?? 0
+    let session: str = ""
+    if reuse is .Some(sid) {
+        session = sid
+    } else {
+        let script_raw = match opt_raw(ac, "script") {
+            .Some(v) => v,
+            .None => return response_error(id_raw, -32602, "hwaro_render requires a non-empty `script` string (or an existing `session`)"),
+        }
+        let ts = opt_bool(ac, "typescript") ?? false
+        let creq = "{\"op\":\"create_session\",\"script\":"
+        creq.push(script_raw)
+        creq.push(",\"seed\":")
+        std.text.push_u64(mut creq, seed)
+        creq.push(",\"typescript\":")
+        creq.push(if ts { "true" } else { "false" })
+        creq.push(",\"params\":")
+        creq.push(params)
+        creq.push("}")
+        match daemon_call(sock, root, creq) {
+            .Err(msg) => return response_error(id_raw, -32603, "daemon create_session failed: ${msg}"),
+            .Ok(reply) => {
+                if !reply_ok(reply) { return response_error(id_raw, -32603, "daemon rejected create_session: ${reply}") }
+                let rb = std.bytes.of_str(reply)
+                let rc = std.json.Cursor.new(rb.view_of())
+                match opt_str(rc, "session_id") {
+                    .Some(v) => session = v,
+                    .None => return response_error(id_raw, -32603, "daemon create_session returned no session_id: ${reply}"),
+                }
+            },
+        }
+    }
+    let sq = "{\"op\":\"submit\",\"session_id\":"
+    sq.push(json_quote(session))
+    sq.push(",\"params\":")
+    sq.push(params)
+    sq.push("}")
+    match daemon_call(sock, root, sq) {
+        .Err(msg) => response_error(id_raw, -32603, "daemon submit failed: ${msg}"),
+        .Ok(reply) => {
+            if !reply_ok(reply) { return response_error(id_raw, -32603, "daemon rejected submit: ${reply}") }
+            let rb = std.bytes.of_str(reply)
+            let rc = std.json.Cursor.new(rb.view_of())
+            let job_id = opt_str(rc, "job_id") ?? ""
+            let status_s: str = "queued"
+            if jopt(rc, "job") is .Some(job_c) {
+                status_s = opt_str(job_c, "status") ?? "queued"
+            }
+            let payload = "{\"ok\":true,\"job\":"
+            payload.push(json_quote(job_id))
+            payload.push(",\"session\":")
+            payload.push(json_quote(session))
+            payload.push(",\"status\":")
+            payload.push(json_quote(status_s))
+            payload.push(",\"queue_depth\":")
+            payload.push(raw_or_null(rc, "queue_depth"))
+            payload.push("}")
+            tool_content(id_raw, payload, false)
+        },
+    }
+}
+
+/// load_session reply -> MCP shape: adds mode="load" and loaded_session (mcp.rs parity).
+pub fn load_snapshot_payload(reply: str) -> str {
+    let rb = std.bytes.of_str(reply)
+    let rc = std.json.Cursor.new(rb.view_of())
+    let loaded = opt_str(rc, "session") ?? ""
+    let out = "{\"ok\":true,\"mode\":\"load\",\"session\":"
+    out.push(json_quote(loaded))
+    out.push(",\"loaded_session\":")
+    out.push(json_quote(loaded))
+    out.push(",\"typescript\":")
+    out.push(raw_or_null(rc, "typescript"))
+    out.push(",\"script_bytes\":")
+    out.push(raw_or_null(rc, "script_bytes"))
+    out.push(",\"daemon_reply\":")
+    out.push(reply)
+    out.push("}")
+    out
+}
+
+/// FNV-1a 64 hex fingerprint of the snapshot text (mcp.rs fnv1a64 parity).
+pub fn fnv1a64(text: str) -> str {
+    let h: u64 = 0xcbf29ce484222325
+    let b = std.bytes.of_str(text)
+    let data = b.view_of()
+    let i: u64 = 0
+    while i < data.len() {
+        h = h ^ data[i].to_u64()
+        h = h.wrapping_mul(0x100000001b3)
+        i += 1
+    }
+    hex16(h)
+}
+
+priv fn hex16(v: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    let idx: u64 = 0
+    while idx < 16 {
+        let shift: u64 = (15 - idx) * 4
+        let nib = (v >> shift) & 15
+        out.push_byte(digits.byte(nib))
+        idx += 1
+    }
+    out
+}
+
+/// Strips JSON whitespace outside string literals so a pretty-printed value token can be
+/// embedded into a one-line NDJSON response (serde re-serializes tokens compactly).
+pub fn compact_json(raw: str) -> str {
+    let out = ""
+    let in_str = false
+    let esc = false
+    let b = std.bytes.of_str(raw)
+    let data = b.view_of()
+    let i: u64 = 0
+    while i < data.len() {
+        let c = data[i]
+        if in_str {
+            out.push_byte(c)
+            if esc {
+                esc = false
+            } else if c == '\\' {
+                esc = true
+            } else if c == '"' {
+                in_str = false
+            }
+        } else if c == '"' {
+            in_str = true
+            out.push_byte(c)
+        } else if c != ' ' && c != '\n' && c != '\r' && c != '\t' {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out
+}
+
+/// hwaro_snapshot mode=save payload (mcp.rs tool_snapshot save branch parity): reads the
+/// data-only session file <root>/sessions/<session>.json from disk (no daemon call) and
+/// reports {ok:exists, session, snapshot_file, exists}, plus when the file parses as JSON:
+/// bytes, fingerprint (FNV-1a 64 hex), seed, params, typescript (default false),
+/// script_bytes and kind. Missing/invalid files still return the base payload (ok=false).
+pub fn save_snapshot_payload(root: str, session: str) -> str needs { std.sys.Fs } {
+    let file = "${root}/sessions/${session}.json"
+    let exists: bool = try { std.sys.Fs.exists(file)? } catch { std.sys.IoError { .. } => false }
+    let out = "{\"ok\":"
+    out.push(if exists { "true" } else { "false" })
+    out.push(",\"session\":")
+    out.push(json_quote(session))
+    out.push(",\"snapshot_file\":")
+    out.push(json_quote(file))
+    out.push(",\"exists\":")
+    out.push(if exists { "true" } else { "false" })
+    let text_opt: Option<str> = try {
+        .Some(std.sys.Fs.read_text(file)?)
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => .None,
+    }
+    if text_opt is .Some(text) {
+        let tb = std.bytes.of_str(text)
+        let parsed: bool = try {
+            let _ = std.json.Value.parse_bytes(tb.view_of())?
+            true
+        } catch {
+            std.json.Bad { .. } => false,
+        }
+        if parsed {
+            let tc = std.json.Cursor.new(tb.view_of())
+            let ts = match jopt(tc, "typescript") {
+                .Some(v) => jraw(v),
+                .None => "false",
+            }
+            let script_len: u64 = match opt_str(tc, "script") {
+                .Some(v) => v.len(),
+                .None => 0,
+            }
+            out.push(",\"bytes\":")
+            std.text.push_u64(mut out, text.len())
+            out.push(",\"fingerprint\":")
+            out.push(json_quote(fnv1a64(text)))
+            out.push(",\"seed\":")
+            out.push(compact_json(raw_or_null(tc, "seed")))
+            out.push(",\"params\":")
+            out.push(compact_json(raw_or_null(tc, "params")))
+            out.push(",\"typescript\":")
+            out.push(compact_json(ts))
+            out.push(",\"script_bytes\":")
+            std.text.push_u64(mut out, script_len)
+            out.push(",\"kind\":\"data_only (script + seed + params; no live VM tokens)\"")
+        }
+    }
+    out.push("}")
+    out
+}
+
+priv fn handle_snapshot(id_raw: str, ac: std.json.Cursor, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let session = match opt_str(ac, "session") {
+        .Some(s) => s,
+        .None => return response_error(id_raw, -32602, "Invalid params: missing `session`"),
+    }
+    let mode = opt_str(ac, "mode") ?? "save"
+    if mode == "load" {
+        let req = "{\"op\":\"load_session\",\"session_id\":"
+        req.push(json_quote(session))
+        req.push("}")
+        return match daemon_call(sock, root, req) {
+            .Err(msg) => response_error(id_raw, -32603, "daemon load_session failed: ${msg}"),
+            .Ok(reply) => {
+                if !reply_ok(reply) { return response_error(id_raw, -32603, "daemon rejected load_session: ${reply}") }
+                tool_content(id_raw, load_snapshot_payload(reply), false)
+            },
+        }
+    }
+    if mode != "save" {
+        return response_error(id_raw, -32603, "hwaro_snapshot mode must be save or load (got ${mode})")
+    }
+    tool_content(id_raw, save_snapshot_payload(root, session), false)
+}
+
+priv fn handle_wait(id_raw: str, ac: std.json.Cursor, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let job = match opt_str(ac, "job") {
+        .Some(j) => j,
+        .None => return response_error(id_raw, -32602, "Invalid params: missing `job`"),
+    }
+    let timeout_ms = opt_u64(ac, "timeout_ms")
+    let t0 = std.sys.Clock.now()
+    let status_s: str = "unknown"
+    let done = false
+    let timed_out = false
+    let polling = true
+    while polling {
+        let req = "{\"op\":\"status\",\"job_id\":"
+        req.push(json_quote(job))
+        req.push("}")
+        match daemon_call(sock, root, req) {
+            .Err(msg) => return response_error(id_raw, -32603, "daemon status failed: ${msg}"),
+            .Ok(reply) => {
+                if !reply_ok(reply) { return response_error(id_raw, -32603, "daemon status failed: ${reply}") }
+                let rb = std.bytes.of_str(reply)
+                let rc = std.json.Cursor.new(rb.view_of())
+                status_s = "unknown"
+                if jopt(rc, "job") is .Some(job_c) {
+                    status_s = opt_str(job_c, "status") ?? "unknown"
+                }
+                if status_s == "done" || status_s == "failed" || status_s == "canceled" {
+                    done = true
+                    polling = false
+                } else if timeout_ms is .Some(tmo) {
+                    let spent = std.sys.Clock.now() - t0
+                    if spent >= tmo * 1000000 {
+                        timed_out = true
+                        polling = false
+                    }
+                }
+            },
+        }
+        if polling {
+            std.sys.Clock.sleep(std.time.millis(WAIT_POLL_MS))
+        }
+    }
+    if status_s == "done" {
+        return handle_result(id_raw, ac, sock, root)
+    }
+    if status_s == "failed" || status_s == "canceled" {
+        return handle_result(id_raw, ac, sock, root)
+    }
+    // timeout before terminal: report current status with timed_out=true
+    let req = "{\"op\":\"status\",\"job_id\":"
+    req.push(json_quote(job))
+    req.push("}")
+    let payload = match daemon_call(sock, root, req) {
+        .Ok(reply) => {
+            let p = status_payload(job, reply)
+            let p2 = p[0..p.len() - 1]
+            let out = ""
+            out.push(p2)
+            out.push(",\"timed_out\":")
+            out.push(if timed_out { "true" } else { "false" })
+            out.push("}")
+            out
+        },
+        .Err(msg) => return response_error(id_raw, -32603, "daemon status failed: ${msg}"),
+    }
+    tool_content(id_raw, payload, false)
+}
+
+// ------------------------------------------------------------------ dispatch
+
+priv fn handle_tools_call(id_raw: str, pc: std.json.Cursor, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let name = match opt_str(pc, "name") {
+        .Some(n) => n,
+        .None => return response_error(id_raw, -32602, "Invalid params: missing `name`"),
+    }
+    let empty = "{}"
+    let eb = std.bytes.of_str(empty)
+    let ac_default = std.json.Cursor.new(eb.view_of())
+    let ac = match jopt(pc, "arguments") {
+        .Some(c) => c,
+        .None => ac_default,
+    }
+    if name == "hwaro_status" { return handle_status(id_raw, ac, sock, root) }
+    if name == "hwaro_result" { return handle_result(id_raw, ac, sock, root) }
+    if name == "hwaro_cancel" { return handle_cancel(id_raw, ac, sock, root) }
+    if name == "hwaro_render" { return handle_render(id_raw, ac, sock, root) }
+    if name == "hwaro_snapshot" { return handle_snapshot(id_raw, ac, sock, root) }
+    if name == "hwaro_wait" { return handle_wait(id_raw, ac, sock, root) }
+    response_error(id_raw, -32602, "Unknown tool: ${name}")
+}
+
+/// Handles one NDJSON-RPC line. Returns "" when the message is a notification (no reply).
+pub fn handle_line(line: str, sock: str, root: str) -> str needs { std.sys.Unix, std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let valid = std.bytes.of_str(line)
+    let kind_ok: bool = try {
+        let _ = std.json.Value.parse_bytes(valid.view_of())?
+        true
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    if !kind_ok {
+        return response_error("null", -32700, "Parse error")
+    }
+    let lb = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(lb.view_of())
+    let method = match opt_str(c, "method") {
+        .Some(m) => m,
+        .None => {
+            if jopt(c, "id") is .Some(_) {
+                return response_error(jraw(jopt(c, "id") ?? c), -32600, "Invalid Request")
+            }
+            return ""
+        },
+    }
+    if method.starts_with("notifications/") {
+        return ""
+    }
+    let id_raw = match jopt(c, "id") {
+        .Some(idc) => jraw(idc),
+        .None => return "",
+    }
+    if method == "initialize" {
+        let pv: Option<str> = match jopt(c, "params") {
+            .Some(pc) => opt_str(pc, "protocolVersion"),
+            .None => .None,
+        }
+        return response_initialize(id_raw, pv)
+    }
+    if method == "ping" {
+        return response_result_empty(id_raw)
+    }
+    if method == "tools/list" {
+        return response_result_raw(id_raw, tools_list_json())
+    }
+    if method == "tools/call" {
+        let pc = match jopt(c, "params") {
+            .Some(p) => p,
+            .None => return response_error(id_raw, -32602, "Invalid params: params required"),
+        }
+        return handle_tools_call(id_raw, pc, sock, root)
+    }
+    response_error(id_raw, -32601, "Method not found: ${method}")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Net, std.sys.Unix, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let argv = std.os.args()
+    let env_sock = std.sys.Env.var("HWARO_SOCK") ?? "run/hwaro.sock"
+    let sock = argv.get_cloned(0) ?? env_sock
+    let root = match argv.get_cloned(1) {
+        .Some(r) => r,
+        .None => std.sys.Env.var("HWARO_ROOT") ?? ".",
+    }
+    let pending = std.bytes.Bytes.new()
+    let eof = false
+    while !eof {
+        let nl = std.bytes.find_byte(pending.view_of(), 0, pending.len(), '\n')
+        if nl < pending.len() {
+            let line_vec = std.slice.to_vec(pending.view_of()[0..nl])
+            pending.consume(nl + 1)
+            let line_s = std.bytes.to_str(line_vec.view_of()) ?? ""
+            let reply = handle_line(line_s.trim(), sock, root)
+            if reply.len() > 0 {
+                let out = ""
+                out.push(reply)
+                out.push("\n")
+                std.sys.Stdio.write_out(out) ?? ()
+            }
+        } else {
+            let got = std.sys.Stdio.read_in(mut pending) ?? 0
+            if got == 0 {
+                if pending.len() > 0 {
+                    let rest = std.slice.to_vec(pending.view_of())
+                    pending.clear()
+                    let line_s = std.bytes.to_str(rest.view_of()) ?? ""
+                    let reply = handle_line(line_s.trim(), sock, root)
+                    if reply.len() > 0 {
+                        let out = ""
+                        out.push(reply)
+                        out.push("\n")
+                        std.sys.Stdio.write_out(out) ?? ()
+                    }
+                }
+                eof = true
+            }
+        }
+    }
+    0
+}
+
+// ------------------------------------------------------------------ tests
+
+test "json_quote escapes quotes and backslashes" {
+    assert json_quote("a\"b") == "\"a\\\"b\""
+    assert json_quote("x") == "\"x\""
+}
+
+test "status_payload maps daemon job fields" {
+    let reply = "{\"ok\":true,\"job\":{\"job_id\":\"j3\",\"status\":\"running\",\"frames_done\":12,\"params\":{\"frames\":48},\"queue_depth\":1,\"error\":null}}"
+    let p = status_payload("j3", reply)
+    assert p.contains("\"job\":\"j3\"")
+    assert p.contains("\"status\":\"running\"")
+    assert p.contains("\"frames_done\":12")
+    assert p.contains("\"frames_total\":48")
+    assert p.contains("\"progress_pct\":25.0")
+    assert p.contains("\"queue_depth\":1")
+    assert p.contains("\"error\":null")
+    assert reply_ok(reply)
+}
+
+test "result_payload marks done and carries mp4" {
+    let reply = "{\"ok\":true,\"job\":{\"status\":\"done\",\"frames_done\":48,\"mp4\":\"/tmp/x/out.mp4\",\"params\":{\"frames\":48}}}"
+    let p = result_payload("j7", reply)
+    assert p.contains("\"ok\":true")
+    assert p.contains("\"mp4\":\"/tmp/x/out.mp4\"")
+    assert p.contains("\"frames_done\":48")
+}
+
+test "load_snapshot_payload wraps mode and loaded_session" {
+    let p = load_snapshot_payload("{\"ok\":true,\"session\":\"s2\",\"typescript\":false,\"script_bytes\":123}")
+    assert p.contains("\"mode\":\"load\"")
+    assert p.contains("\"loaded_session\":\"s2\"")
+    assert p.contains("\"script_bytes\":123")
+    assert p.contains("\"daemon_reply\":")
+  }
+
+test "append_u64_field and build_params" {
+    let s = "{"
+    let first = true
+    first = append_u64_field(mut s, first, "frames", .Some(6))
+    first = append_u64_field(mut s, first, "fps", .None)
+    let _ = append_u64_field(mut s, first, "width", .Some(64))
+    s.push("}")
+    assert s == "{\"frames\":6,\"width\":64}"
+}
+
+test "handle_line serves initialize and tools/list without a daemon" {
+    provide { std.sys.Host } {
+        let init = handle_line("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}", "none.sock", ".")
+        assert init.contains("\"id\":1")
+        assert init.contains("\"protocolVersion\":\"2025-06-18\"")
+        assert init.contains("\"name\":\"hwaro\"")
+        let note = handle_line("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", "none.sock", ".")
+        assert note == ""
+        let list = handle_line("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\",\"params\":{}}", "none.sock", ".")
+        assert list.contains("\"name\":\"hwaro_render\"")
+        assert list.contains("\"name\":\"hwaro_wait\"")
+        assert list.contains("\"name\":\"hwaro_snapshot\"")
+        let unk = handle_line("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"nope\"}", "none.sock", ".")
+        assert unk.contains("-32601")
+        let bad = handle_line("{not json", "none.sock", ".")
+        assert bad.contains("-32700")
+    }
+}
+
+test "fnv1a64 matches the rust mcp fingerprint vectors" {
+    assert fnv1a64("") == "cbf29ce484222325"
+    assert fnv1a64("hello") == "a430d84680aabd0b"
+}
+
+test "save_snapshot_payload reports a missing session file" {
+    provide { std.sys.Host } {
+        let p = save_snapshot_payload("/nonexistent-hwaro-root-xyz", "s1")
+        assert p == "{\"ok\":false,\"session\":\"s1\",\"snapshot_file\":\"/nonexistent-hwaro-root-xyz/sessions/s1.json\",\"exists\":false}"
+    }
+}
+
+test "compact_json strips whitespace outside strings" {
+    assert compact_json("{ \"a\" : [ 1 , 2 ] , \"b\" : \"x y\" }") == "{\"a\":[1,2],\"b\":\"x y\"}"
+    assert compact_json("false") == "false"
+}
+
+test "save_snapshot_payload fingerprints a data-only session file" {
+    provide { std.sys.Host } {
+        let topt: Option<std.r#test.TempDir> = try { .Some(std.r#test.TempDir.with_prefix("mcp-snap")?) } catch { std.sys.IoError { .. } => .None }
+        let t = match topt {
+            .Some(v) => v,
+            .None => { assert false; return },
+        }
+        let root = t.path()
+        let made: bool = try {
+            std.sys.Fs.make_dir_all("${root}/sessions")?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        assert made
+        let text = "{\"id\":\"s9\",\"script\":\"hw.frame()\",\"seed\":7,\"params\":{\"frames\":6},\"typescript\":false}"
+        let wrote: bool = try {
+            std.sys.write_text("${root}/sessions/s9.json", text)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        assert wrote
+        let p = save_snapshot_payload(root, "s9")
+        assert p.contains("\"ok\":true")
+        assert p.contains("\"exists\":true")
+        assert p.contains("\"bytes\":${text.len()}")
+        assert p.contains("\"fingerprint\":\"${fnv1a64(text)}\"")
+        assert p.contains("\"seed\":7")
+        assert p.contains("\"params\":{\"frames\":6}")
+        assert p.contains("\"typescript\":false")
+        assert p.contains("\"script_bytes\":10")
+        assert p.contains("\"kind\":\"data_only (script + seed + params; no live VM tokens)\"")
+        let closed: bool = try {
+            t.close()?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        assert closed
+    }
+}
+
+test "tools/call hwaro_snapshot mode=save serves the payload without a daemon" {
+    provide { std.sys.Host } {
+    let snap = handle_line("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"hwaro_snapshot\",\"arguments\":{\"session\":\"nope\",\"mode\":\"save\"}}}", "none.sock", "/nonexistent-hwaro-root-xyz")
+    assert snap.contains("\"id\":4")
+    assert snap.contains("\"ok\":false")
+    assert snap.contains("\"isError\":false")
+    }
+}
+
+test "spawn_daemon returns Err for a missing daemon binary" {
+    provide { std.sys.Host } {
+        let topt: Option<std.r#test.TempDir> = try { .Some(std.r#test.TempDir.with_prefix("mcp-spawn")?) } catch { std.sys.IoError { .. } => .None }
+        let t = match topt {
+            .Some(v) => v,
+            .None => { assert false; return },
+        }
+        let root = t.path()
+        let r = spawn_daemon("${root}/run/hwaro.sock", root, "/nonexistent-hwarod-binary-xyz")
+        let bad = match r {
+            .Err(_) => true,
+            .Ok(_) => false,
+        }
+        assert bad
+        let closed: bool = try {
+            t.close()?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        assert closed
+    }
+}

@@ -1,0 +1,155 @@
+namespace hwaro_tools.run_blender
+
+// Blood wrapper for the pinned Blender binary (/opt/homebrew/bin/blender): runs one builder
+// script in background mode and reports its exit status.
+//
+//   blood run tools/blood/run_blender.blood -- <builder.py> [outdir]
+//
+//   builder.py  path passed to `--python` (run from the stage3 cwd, e.g.
+//               tools/blender/build_clay_p3_rena_face3.py)
+//   outdir      optional, forwarded as `-- <outdir>` (Blender builder convention; the
+//               face3 builder writes rena_face3.glb/build_meta.json/README.md there instead
+//               of the default tracked assets/teaser/clay_p3/rena_face3 folder)
+//
+// Command: /opt/homebrew/bin/blender -b --factory-startup --python <builder.py> [-- <outdir>]
+// Exit 0 when Blender exits 0 ("RUN_BLENDER OK"), 1 otherwise (or when spawning fails).
+
+pub const BLENDER: str = "/opt/homebrew/bin/blender"
+
+/// argv after `--`: [builder.py, outdir?]. Empty -> usage error.
+pub fn parse_args(argv: Vec<str>) -> Result<BlenderArgs, str> {
+    let script = match argv.get_cloned(0) {
+        .Some(s) => s,
+        .None => return .Err("usage: run_blender.blood -- <builder.py> [outdir]"),
+    }
+    if script.trim().len() == 0 { return .Err("empty builder script path") }
+    let outdir: Option<str> = argv.get_cloned(1)
+    .Ok(BlenderArgs { script: script, outdir: outdir })
+}
+
+pub struct BlenderArgs { script: str, outdir: Option<str> }
+
+/// Command args after the program name.
+pub fn blender_args(script: str, outdir: Option<str>) -> Vec<str> {
+    let args = Vec.new<str>()
+    args.push("-b")
+    args.push("--factory-startup")
+    args.push("--python")
+    args.push(script.clone())
+    match outdir {
+        .Some(o) => {
+            if o.len() > 0 {
+                args.push("--")
+                args.push(o.clone())
+            }
+        },
+        .None => (),
+    }
+    args
+}
+
+pub fn build_command(script: str, outdir: Option<str>) -> std.sys.Command {
+    std.sys.Command {
+        program: BLENDER,
+        args: blender_args(script, outdir),
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+}
+
+/// Human-readable exit status ("code=N" / "signal=N" / "unknown").
+pub fn exit_text(e: std.sys.Exit) -> str {
+    match e {
+        std.sys.Exit.Code { code } => "code=${code}",
+        std.sys.Exit.Signal { number } => "signal=${number}",
+        std.sys.Exit.Unknown => "unknown",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let argv = std.os.args()
+    let ba = match parse_args(argv) {
+        .Ok(v) => v,
+        .Err(msg) => {
+            std.sys.Stdio.eprintln("RUN_BLENDER FAIL ${msg}")
+            return 1
+        },
+    }
+    let outdir_txt = match ba.outdir {
+        .Some(o) => o.clone(),
+        .None => "(default tracked assets dir)",
+    }
+    let cmd = build_command(ba.script.clone(), ba.outdir)
+    let line = "run_blender: ${BLENDER} -b --factory-startup --python ${ba.script} outdir=${outdir_txt}\n"
+    std.sys.Stdio.write_out(line) ?? ()
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(cmd)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let out = match out_opt {
+        .Some(o) => o,
+        .None => {
+            std.sys.Stdio.eprintln("RUN_BLENDER FAIL spawn ${BLENDER} failed")
+            return 1
+        },
+    }
+    let status_txt = exit_text(out.status)
+    let ok = match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        std.sys.Exit.Signal { number } => { let _n = number; false },
+        std.sys.Exit.Unknown => false,
+    }
+    let tail = ""
+    tail.push(out.stdout)
+    if out.stderr.len() > 0 {
+        tail.push("\n[stderr]\n")
+        tail.push(out.stderr)
+    }
+    std.sys.Stdio.write_out(tail) ?? ()
+    let verdict = if ok { "OK" } else { "FAIL" }
+    let summary = "RUN_BLENDER ${verdict} status=${status_txt} elapsed_ms=${out.elapsed_ms} script=${ba.script} outdir=${outdir_txt}\n"
+    std.sys.Stdio.write_out(summary) ?? ()
+    if ok { 0 } else { 1 }
+}
+
+test "blender_args places the builder and optional outdir after --" {
+    let a = blender_args("tools/blender/build_clay_p3_rena_face3.py", .Some("/tmp/out"))
+    assert a.len() == 6
+    assert a[0] == "-b"
+    assert a[1] == "--factory-startup"
+    assert a[2] == "--python"
+    assert a[3] == "tools/blender/build_clay_p3_rena_face3.py"
+    assert a[4] == "--"
+    assert a[5] == "/tmp/out"
+    let b = blender_args("x.py", .None)
+    assert b.len() == 4
+}
+
+test "parse_args requires a builder path" {
+    let none = Vec.new<str>()
+    let r = parse_args(none)
+    let bad = match r {
+        .Err(_) => true,
+        .Ok(_) => false,
+    }
+    assert bad
+    let v = Vec.new<str>()
+    v.push("tools/blender/build_clay_p3_rena_face3.py")
+    match parse_args(v) {
+        .Ok(ba) => {
+            assert ba.script == "tools/blender/build_clay_p3_rena_face3.py"
+            assert ba.outdir.is_none()
+        },
+        .Err(_) => assert false,
+    }
+}
+
+test "build_command targets the pinned blender and captures output" {
+    let cmd = build_command("x.py", .None)
+    assert cmd.program == "/opt/homebrew/bin/blender"
+    assert exit_text(std.sys.Exit.Code { code: 3 }) == "code=3"
+    assert exit_text(std.sys.Exit.Signal { number: 9 }) == "signal=9"
+}

@@ -1,0 +1,692 @@
+namespace hwaro_tools.measure_clay_ref
+
+// Blood port of stage3/tools/measure_clay_ref.mjs: X/style reference 2D measurements from the
+// 19 style-ref JPGs (public style-refs folder only). JPEG dimensions are parsed from SOF
+// markers; hair-patch HSV sampling decodes pixels with /opt/homebrew/bin/ffmpeg rawvideo rgb24
+// (to a private temp file, then read/removed). stdout only; byte-compatible with Node original.
+
+const REFROOT: str = "/Users/heojeongho/.local/share/opencode/files/references/hwaro-teaser/style-refs"
+const FFMPEG: str = "/opt/homebrew/bin/ffmpeg"
+
+pub enum MeasureError { Msg(str) }
+
+// ---------------------------------------------------------------- formatting
+
+priv fn fixed(v: f64, decimals: u8) -> str {
+    let s = ""
+    std.text.push_f64(mut s, v, decimals)
+    s
+}
+
+priv fn push_trimmed(mut out: str, v: f64, decimals: u8) {
+    let t = ""
+    std.text.push_f64(mut t, v, decimals)
+    let n = t.len()
+    while n > 0 && t.byte(n - 1) == '0' { n -= 1 }
+    if n > 0 && t.byte(n - 1) == '.' { n -= 1 }
+    if n == 2 && t.byte(0) == '-' && t.byte(1) == '0' {
+        std.text.push_byte(mut out, '0')
+    } else {
+        for i in 0..n { std.text.push_byte(mut out, t.byte(i)) }
+    }
+}
+
+priv fn f3(v: f64) -> str {
+    let s = ""
+    push_trimmed(mut s, v, 3)
+    s
+}
+
+pub fn pad_end(s: str, width: u64) -> str {
+    let o = ""
+    o.push(s)
+    let n = s.len()
+    while n < width { o.push_byte(' '); n += 1 }
+    o
+}
+
+pub fn pad_start(s: str, width: u64) -> str {
+    let o = ""
+    let n = s.len()
+    while n < width { o.push_byte(' '); n += 1 }
+    o.push(s)
+    o
+}
+
+priv fn fmt(v: Option<f64>, digits: u8) -> str {
+    match v {
+        .Some(x) => fixed(x, digits),
+        .None => "-",
+    }
+}
+
+// ---------------------------------------------------------------- math
+
+priv struct Hsv { h: f64, s: f64, v: f64 }
+
+pub fn rgb_to_hsv(r0: f64, g0: f64, b0: f64) -> Hsv {
+    let r = r0 / 255.0
+    let g = g0 / 255.0
+    let b = b0 / 255.0
+    let mx = std.f64.max(r, std.f64.max(g, b))
+    let mn = std.f64.min(r, std.f64.min(g, b))
+    let d = mx - mn
+    let h: f64 = 0.0
+    if d > 0.0 {
+        if mx == r {
+            h = ((g - b) / d) * 60.0
+        } else if mx == g {
+            h = ((b - r) / d + 2.0) * 60.0
+        } else {
+            h = ((r - g) / d + 4.0) * 60.0
+        }
+        if h < 0.0 { h += 360.0 }
+    }
+    let s: f64 = if mx == 0.0 { 0.0 } else { d / mx }
+    Hsv { h: h, s: s, v: mx }
+}
+
+priv fn umin(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+pub fn sort_f64(move v: Vec<f64>) -> Vec<f64> {
+    let n = v.len()
+    if n < 2 { return v }
+    let mid = n / 2
+    let lv = Vec.new<f64>()
+    let i: u64 = 0
+    while i < mid { lv.push(v[i]); i += 1 }
+    let rv = Vec.new<f64>()
+    while i < n { rv.push(v[i]); i += 1 }
+    let l = sort_f64(lv)
+    let r = sort_f64(rv)
+    let out = Vec.new<f64>()
+    let a: u64 = 0
+    let b: u64 = 0
+    while a < l.len() && b < r.len() {
+        if l[a] <= r[b] {
+            out.push(l[a])
+            a += 1
+        } else {
+            out.push(r[b])
+            b += 1
+        }
+    }
+    while a < l.len() { out.push(l[a]); a += 1 }
+    while b < r.len() { out.push(r[b]); b += 1 }
+    out
+}
+
+pub fn median(move a: Vec<f64>) -> f64 {
+    let s = sort_f64(move a)
+    s[s.len() / 2]
+}
+
+// ---------------------------------------------------------------- JPEG / ffmpeg
+
+@derive(Copy)
+pub struct Dim { w: u64, h: u64 }
+
+priv fn umin_or(a: u64) -> u64 { a }
+
+pub fn jpeg_dims(buf: [u8]) -> Option<Dim> {
+    let i: u64 = 2
+    let n = buf.len()
+    let more = true
+    while more && i + 1 < n {
+        if buf[i] != 0xff {
+            i += 1
+        } else {
+            let m = buf[i + 1]
+            if m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc {
+                if i + 8 >= n { return .None }
+                let h = (buf[i + 5].to_u64() << 8) | buf[i + 6].to_u64()
+                let w = (buf[i + 7].to_u64() << 8) | buf[i + 8].to_u64()
+                return .Some(Dim { w: w, h: h })
+            }
+            if i + 3 >= n { return .None }
+            i += 2 + ((buf[i + 2].to_u64() << 8) | buf[i + 3].to_u64())
+        }
+    }
+    .None
+}
+
+priv fn decode_rgb(root: str, file: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { MeasureError } {
+    let tmp = "${root}/hwaro_measure_clay_ref.${std.sys.Process.pid()}.rgb"
+    let args = Vec.new<str>()
+    args.push("-v")
+    args.push("error")
+    args.push("-y")
+    args.push("-i")
+    args.push(file.clone())
+    args.push("-f")
+    args.push("rawvideo")
+    args.push("-pix_fmt")
+    args.push("rgb24")
+    args.push(tmp.clone())
+    let cmd = std.sys.Command {
+        program: FFMPEG,
+        args: args,
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(cmd)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let out = match out_opt {
+        .Some(o) => o,
+        .None => fail .Msg("ffmpeg decode failed: ${file} spawn failed"),
+    }
+    let ok = match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        _ => false,
+    }
+    if !ok { fail .Msg("ffmpeg decode failed: ${file} ${out.stderr}") }
+    let got: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(tmp)?) } catch { std.sys.IoError { .. } => .None }
+    let rm_ok: bool = try {
+        std.sys.Fs.remove(tmp)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let _rm = rm_ok
+    match got {
+        .Some(b) => b,
+        .None => fail .Msg("ffmpeg output unreadable: ${tmp}"),
+    }
+}
+
+// ---------------------------------------------------------------- reference data
+
+@derive(Copy)
+priv struct Patch { x: i64, y: i64, w: i64, h: i64 }
+
+priv struct RefRec {
+    rel: str,
+    face_w: Option<i64>,
+    eye_y: Option<i64>,
+    eye_l: Option<i64>,
+    eye_r: Option<i64>,
+    eye_wl: Option<i64>,
+    eye_wr: Option<i64>,
+    nose_w: Option<i64>,
+    nose_base_y: Option<i64>,
+    chin_y: Option<i64>,
+    mouth_w: Option<i64>,
+    ear_h: Option<i64>,
+    ear_w: Option<i64>,
+    ear_top_above_eye: Option<i64>,
+    neck_w: Option<i64>,
+    collar_y: Option<i64>,
+    shoulder_w: Option<i64>,
+    slope: Option<i64>,
+    patch: Option<Patch>,
+}
+
+priv fn oi(v: i64) -> Option<i64> { .Some(v) }
+priv fn nop() -> Option<i64> { .None }
+
+priv fn refs() -> Vec<RefRec> {
+    let v = Vec.new<RefRec>()
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_01.jpg",
+        face_w: oi(327), eye_y: oi(456), eye_l: oi(270), eye_r: oi(460), eye_wl: oi(108), eye_wr: oi(100),
+        nose_w: oi(36), nose_base_y: oi(552), chin_y: oi(706), mouth_w: oi(84),
+        ear_h: nop(), ear_w: nop(), ear_top_above_eye: nop(),
+        neck_w: oi(138), collar_y: oi(862), shoulder_w: oi(707), slope: oi(17),
+        patch: .Some(Patch { x: 380, y: 90, w: 140, h: 110 }),
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_04.jpg",
+        face_w: oi(260), eye_y: oi(290), eye_l: nop(), eye_r: nop(), eye_wl: nop(), eye_wr: nop(),
+        nose_w: nop(), nose_base_y: oi(350), chin_y: oi(460), mouth_w: oi(45),
+        ear_h: oi(110), ear_w: oi(55), ear_top_above_eye: oi(45),
+        neck_w: oi(80), collar_y: oi(560), shoulder_w: nop(), slope: oi(18),
+        patch: .Some(Patch { x: 520, y: 350, w: 120, h: 150 }),
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_05.jpg",
+        face_w: oi(175), eye_y: oi(195), eye_l: nop(), eye_r: nop(), eye_wl: nop(), eye_wr: nop(),
+        nose_w: nop(), nose_base_y: oi(245), chin_y: oi(300), mouth_w: oi(60),
+        ear_h: oi(60), ear_w: oi(40), ear_top_above_eye: oi(25),
+        neck_w: oi(75), collar_y: oi(360), shoulder_w: oi(405), slope: oi(29),
+        patch: .None,
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_06.jpg",
+        face_w: oi(185), eye_y: oi(213), eye_l: oi(305), eye_r: oi(410), eye_wl: oi(75), eye_wr: oi(68),
+        nose_w: oi(14), nose_base_y: oi(268), chin_y: oi(367), mouth_w: oi(55),
+        ear_h: oi(110), ear_w: oi(35), ear_top_above_eye: oi(23),
+        neck_w: oi(72), collar_y: oi(420), shoulder_w: oi(560), slope: oi(12),
+        patch: .Some(Patch { x: 560, y: 360, w: 130, h: 160 }),
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_07.jpg",
+        face_w: oi(310), eye_y: oi(325), eye_l: oi(188), eye_r: oi(362), eye_wl: oi(98), eye_wr: oi(90),
+        nose_w: oi(52), nose_base_y: oi(420), chin_y: oi(558), mouth_w: oi(100),
+        ear_h: oi(128), ear_w: oi(55), ear_top_above_eye: oi(3),
+        neck_w: oi(130), collar_y: oi(640), shoulder_w: nop(), slope: nop(),
+        patch: .None,
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_08.jpg",
+        face_w: oi(305), eye_y: oi(390), eye_l: oi(298), eye_r: oi(428), eye_wl: oi(85), eye_wr: oi(85),
+        nose_w: oi(40), nose_base_y: oi(470), chin_y: oi(562), mouth_w: oi(78),
+        ear_h: oi(135), ear_w: oi(45), ear_top_above_eye: oi(25),
+        neck_w: nop(), collar_y: nop(), shoulder_w: oi(600), slope: oi(24),
+        patch: .None,
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_11.jpg",
+        face_w: oi(390), eye_y: oi(410), eye_l: oi(340), eye_r: oi(505), eye_wl: oi(110), eye_wr: oi(85),
+        nose_w: oi(35), nose_base_y: oi(470), chin_y: oi(620), mouth_w: oi(130),
+        ear_h: oi(140), ear_w: oi(100), ear_top_above_eye: oi(60),
+        neck_w: oi(135), collar_y: oi(720), shoulder_w: oi(730), slope: oi(12),
+        patch: .Some(Patch { x: 600, y: 170, w: 100, h: 130 }),
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_16.jpg",
+        face_w: oi(435), eye_y: oi(985), eye_l: oi(460), eye_r: oi(705), eye_wl: oi(145), eye_wr: oi(140),
+        nose_w: oi(35), nose_base_y: oi(1080), chin_y: oi(1215), mouth_w: oi(140),
+        ear_h: nop(), ear_w: nop(), ear_top_above_eye: nop(),
+        neck_w: oi(130), collar_y: oi(1380), shoulder_w: nop(), slope: nop(),
+        patch: .Some(Patch { x: 90, y: 850, w: 160, h: 150 }),
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_10.jpg",
+        face_w: nop(), eye_y: nop(), eye_l: nop(), eye_r: nop(), eye_wl: nop(), eye_wr: nop(),
+        nose_w: nop(), nose_base_y: nop(), chin_y: nop(), mouth_w: nop(),
+        ear_h: nop(), ear_w: nop(), ear_top_above_eye: nop(),
+        neck_w: nop(), collar_y: nop(), shoulder_w: nop(), slope: nop(),
+        patch: .Some(Patch { x: 110, y: 320, w: 80, h: 240 }),
+    })
+    v.push(RefRec {
+        rel: "anime-2026-12-16/anime_style_14.jpg",
+        face_w: oi(95), eye_y: oi(415), eye_l: nop(), eye_r: nop(), eye_wl: nop(), eye_wr: nop(),
+        nose_w: nop(), nose_base_y: nop(), chin_y: oi(480), mouth_w: nop(),
+        ear_h: nop(), ear_w: nop(), ear_top_above_eye: nop(),
+        neck_w: nop(), collar_y: nop(), shoulder_w: oi(305), slope: oi(25),
+        patch: .None,
+    })
+    v
+}
+
+priv struct LockSample { name: str, root_px: i64, tip_px: i64, note: str }
+
+priv fn hair_locks() -> Vec<LockSample> {
+    let v = Vec.new<LockSample>()
+    v.push(LockSample { name: "anime_style_01.jpg", root_px: 34, tip_px: 2, note: "front fringe lock root->pointed tip" })
+    v.push(LockSample { name: "anime_style_01.jpg", root_px: 8, tip_px: 1, note: "thin stray strand" })
+    v.push(LockSample { name: "anime_style_04.jpg", root_px: 22, tip_px: 2, note: "long right-side lock taper" })
+    v.push(LockSample { name: "anime_style_06.jpg", root_px: 42, tip_px: 3, note: "large wave lock root->tip" })
+    v.push(LockSample { name: "anime_style_11.jpg", root_px: 26, tip_px: 2, note: "fringe/side lock" })
+    v.push(LockSample { name: "anime_style_16.jpg", root_px: 32, tip_px: 3, note: "curl ribbon width root->tip" })
+    v.push(LockSample { name: "anime_style_16.jpg", root_px: 6, tip_px: 1, note: "fine curl line" })
+    v
+}
+
+// ---------------------------------------------------------------- metrics
+
+priv struct Metric { key: str, vals: Vec<f64> }
+
+priv fn push_metric(mut ms: Vec<Metric>, key: str, v: Option<f64>) {
+    match v {
+        .Some(x) => {
+            if x == x {
+                let i: u64 = 0
+                let found = false
+                while i < ms.len() {
+                    if ms[i].key == key {
+                        ms[i].vals.push(x)
+                        found = true
+                    }
+                    i += 1
+                }
+                if !found {
+                    let nv = Vec.new<f64>()
+                    nv.push(x)
+                    ms.push(Metric { key: key.clone(), vals: nv })
+                }
+            }
+        },
+        .None => (),
+    }
+}
+
+priv fn is_pos(v: Option<i64>) -> bool {
+    match v { .Some(x) => x > 0, .None => false }
+}
+
+priv fn val(v: Option<i64>) -> f64 {
+    match v { .Some(x) => x.to_f64(), .None => 0.0 }
+}
+
+priv fn opt_div(num: Option<i64>, den: Option<i64>) -> Option<f64> {
+    if is_pos(num) && is_pos(den) { .Some(val(num) / val(den)) } else { .None }
+}
+
+priv fn ratio2(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (.Some(x), .Some(y)) => if y != 0.0 { .Some(x / y) } else { .None },
+        _ => .None,
+    }
+}
+
+priv fn sub_pos(a: Option<i64>, b: Option<i64>) -> Option<f64> {
+    if is_pos(a) && is_pos(b) { .Some(val(a) - val(b)) } else { .None }
+}
+
+pub fn run(root: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { MeasureError } {
+    let out = ""
+    out.push("== measure_clay_ref (style-refs only; private folder untouched) ==\n")
+    out.push("REF             dims      faceW  eyeW/F  IPD/F  gap/E  noseW/F  noseL/LF  mouth/F  earH/F  earAboveEye/F  neckW/F  neckExp/LF  shW/F  slopeDeg  hairS(med) hairV(med) hairHue\n")
+    let rs = refs()
+    let metrics = Vec.new<Metric>()
+    let all_locks = hair_locks()
+    for d in rs {
+        let file = "${REFROOT}/${d.rel}"
+        let buf = match read_file_opt(file.clone()) {
+            .Some(b) => b,
+            .None => fail .Msg("cannot read ${file}"),
+        }
+        let dims = match jpeg_dims(buf.view_of()) {
+            .Some(v) => v,
+            .None => Dim { w: 0, h: 0 },
+        }
+        let eye_w: Option<f64> = if is_pos(d.eye_wl) && is_pos(d.eye_wr) { .Some((val(d.eye_wl) + val(d.eye_wr)) / 2.0) } else { .None }
+        let ipd: Option<f64> = if is_pos(d.eye_l) && is_pos(d.eye_r) { .Some(std.f64.abs(val(d.eye_r) - val(d.eye_l))) } else { .None }
+        let lower_face: Option<f64> = if is_pos(d.chin_y) && is_pos(d.eye_y) { .Some(val(d.chin_y) - val(d.eye_y)) } else { .None }
+        let fw: Option<f64> = if is_pos(d.face_w) { .Some(val(d.face_w)) } else { .None }
+        let eye_w_f = ratio2(eye_w, fw)
+        let ipd_f = ratio2(ipd, fw)
+        let gap_e: Option<f64> = match ratio2(ipd, eye_w) {
+            .Some(x) => .Some(x - 1.0),
+            .None => .None,
+        }
+        let nose_w_f = ratio2(if is_pos(d.nose_w) { .Some(val(d.nose_w)) } else { .None }, fw)
+        let nose_l_lf: Option<f64> = if is_pos(d.nose_base_y) && is_pos(d.eye_y) {
+            ratio2(.Some(val(d.nose_base_y) - val(d.eye_y)), lower_face)
+        } else { .None }
+        let mouth_f = ratio2(if is_pos(d.mouth_w) { .Some(val(d.mouth_w)) } else { .None }, fw)
+        let ear_h_f = ratio2(if is_pos(d.ear_h) { .Some(val(d.ear_h)) } else { .None }, fw)
+        let ear_w_f = ratio2(if is_pos(d.ear_w) { .Some(val(d.ear_w)) } else { .None }, fw)
+        let ear_above_f = ratio2(if is_pos(d.ear_top_above_eye) { .Some(val(d.ear_top_above_eye)) } else { .None }, fw)
+        let neck_w_f = ratio2(if is_pos(d.neck_w) { .Some(val(d.neck_w)) } else { .None }, fw)
+        let neck_exp_lf: Option<f64> = if is_pos(d.collar_y) && is_pos(d.chin_y) && is_pos(d.eye_y) {
+            let den = val(d.chin_y) - val(d.eye_y)
+            if den != 0.0 { .Some((val(d.collar_y) - val(d.chin_y)) / den) } else { .None }
+        } else { .None }
+        let sh_w_f: Option<f64> = if is_pos(d.shoulder_w) && is_pos(d.face_w) {
+            .Some(val(d.face_w) / val(d.shoulder_w))
+        } else { .None }
+        let slope_f: Option<f64> = match d.slope { .Some(x) => .Some(x.to_f64()), .None => .None }
+
+        let hs: Option<f64> = .None
+        let hv: Option<f64> = .None
+        let hh: Option<f64> = .None
+        if d.patch is .Some(p) {
+            let rgb = decode_rgb(root.clone(), file.clone())?
+            let W = dims.w
+            let H = dims.h
+            let S = Vec.new<f64>()
+            let V = Vec.new<f64>()
+            let Hu = Vec.new<f64>()
+            let py_u = p.y.to_u64()
+            let px_u = p.x.to_u64()
+            let y_end = umin(H, py_u + p.h.to_u64())
+            let x_end = umin(W, px_u + p.w.to_u64())
+            let y = py_u
+            while y < y_end {
+                let x = px_u
+                while x < x_end {
+                    let o = (y * W + x) * 3
+                    if o + 2 < rgb.len() {
+                        let hsv = rgb_to_hsv(rgb[o].to_f64(), rgb[o + 1].to_f64(), rgb[o + 2].to_f64())
+                        if !(hsv.s < 0.08 || hsv.v < 0.08) {
+                            S.push(hsv.s)
+                            V.push(hsv.v)
+                            Hu.push(hsv.h)
+                        }
+                    }
+                    x += 2
+                }
+                y += 2
+            }
+            if S.len() > 0 {
+                hs = .Some(median(move S))
+                hv = .Some(median(move V))
+                hh = .Some(median(move Hu))
+            }
+        }
+        // row
+        let seg = seg_after_slash(d.rel)
+        out.push(pad_end(seg, 15))
+        out.push(" ")
+        let dims_s = "${dims.w}x${dims.h}"
+        out.push(pad_end(dims_s, 9))
+        out.push(" ")
+        let fw_txt = match d.face_w { .Some(x) => "${x}", .None => "-" }
+        out.push(pad_start(fw_txt, 5))
+        out.push(" ")
+        out.push(pad_start(fmt(eye_w_f, 3), 6))
+        out.push(" ")
+        out.push(pad_start(fmt(ipd_f, 3), 5))
+        out.push(" ")
+        out.push(pad_start(fmt(gap_e, 2), 5))
+        out.push(" ")
+        out.push(pad_start(fmt(nose_w_f, 3), 7))
+        out.push(" ")
+        out.push(pad_start(fmt(nose_l_lf, 2), 8))
+        out.push(" ")
+        out.push(pad_start(fmt(mouth_f, 3), 7))
+        out.push(" ")
+        out.push(pad_start(fmt(ear_h_f, 3), 6))
+        out.push(" ")
+        out.push(pad_start(fmt(ear_w_f, 3), 6))
+        out.push(" ")
+        out.push(pad_start(fmt(ear_above_f, 3), 13))
+        out.push(" ")
+        out.push(pad_start(fmt(neck_w_f, 3), 11))
+        out.push(" ")
+        out.push(pad_start(fmt(neck_exp_lf, 2), 9))
+        out.push(" ")
+        out.push(pad_start(fmt(sh_w_f, 3), 5))
+        out.push(" ")
+        out.push(pad_start(fmt(slope_f, 0), 8))
+        out.push(" ")
+        out.push(pad_start(fmt(hs, 3), 10))
+        out.push(" ")
+        out.push(pad_start(fmt(hv, 3), 10))
+        out.push(" ")
+        out.push(pad_start(fmt(hh, 0), 8))
+        out.push("\n")
+        // aggregate
+        push_metric(mut metrics, "eyeW/faceW", eye_w_f)
+        push_metric(mut metrics, "IPD/faceW", ipd_f)
+        push_metric(mut metrics, "gap/eyeW", gap_e)
+        push_metric(mut metrics, "noseW/faceW", nose_w_f)
+        push_metric(mut metrics, "noseL/lowerFace", nose_l_lf)
+        push_metric(mut metrics, "mouthW/faceW", mouth_f)
+        push_metric(mut metrics, "earH/faceW", ear_h_f)
+        push_metric(mut metrics, "earW/faceW", ear_w_f)
+        push_metric(mut metrics, "earTopAboveEye/faceW", ear_above_f)
+        push_metric(mut metrics, "neckW/faceW", neck_w_f)
+        push_metric(mut metrics, "neckExposed/lowerFace", neck_exp_lf)
+        push_metric(mut metrics, "faceW/shoulderW", sh_w_f)
+        push_metric(mut metrics, "shoulderSlopeDeg", slope_f)
+        if hs is .Some(_) {
+            push_metric(mut metrics, "hairS_median", hs)
+            push_metric(mut metrics, "hairV_median", hv)
+            push_metric(mut metrics, "hairHue_median", hh)
+        }
+    }
+
+    out.push("== AGGREGATE (min / median / max; tolerance band = min*0.9 .. max*1.1 for ±10% reading error) ==\n")
+    for m in metrics {
+        let arr = m.vals.clone()
+        let n = arr.len()
+        let mn = arr[0]
+        let mx = arr[0]
+        for x in arr.view_of() {
+            if x < mn { mn = x }
+            if x > mx { mx = x }
+        }
+        let md = median(move arr)
+        out.push(pad_end(m.key, 26))
+        out.push(" n=")
+        std.text.push_u64(mut out, n)
+        out.push(" min=")
+        out.push(fixed(mn, 3))
+        out.push(" median=")
+        out.push(fixed(md, 3))
+        out.push(" max=")
+        out.push(fixed(mx, 3))
+        out.push("  tolBand=[")
+        out.push(fixed(mn * 0.9, 3))
+        out.push(", ")
+        out.push(fixed(mx * 1.1, 3))
+        out.push("]\n")
+    }
+
+    out.push("== HAIR LOCK SAMPLES (px; ratio to faceW; root/tip taper) ==\n")
+    let lr_root = Vec.new<f64>()
+    let lr_taper = Vec.new<f64>()
+    for lk in all_locks {
+        let rs_all = refs()
+        let mut_fw: Option<i64> = .None
+        for rr in rs_all {
+            if rr.rel.ends_with(lk.name) { mut_fw = rr.face_w }
+        }
+        let fw = val(mut_fw)
+        out.push(" ")
+        out.push(lk.name)
+        out.push(" root=")
+        std.text.push_i64(mut out, lk.root_px)
+        out.push("px tip=")
+        std.text.push_i64(mut out, lk.tip_px)
+        out.push("px root/faceW=")
+        out.push(fixed(lk.root_px.to_f64() / fw, 3))
+        out.push(" taper(root/tip)=")
+        out.push(fixed(lk.root_px.to_f64() / lk.tip_px.to_f64(), 1))
+        out.push("x  (")
+        out.push(lk.note)
+        out.push(")\n")
+        if is_pos(mut_fw) {
+            lr_root.push(lk.root_px.to_f64() / fw)
+            lr_taper.push(lk.root_px.to_f64() / lk.tip_px.to_f64())
+        }
+    }
+    let rr_min = lr_root[0]
+    let rr_max = lr_root[0]
+    for x in lr_root {
+        if x < rr_min { rr_min = x }
+        if x > rr_max { rr_max = x }
+    }
+    out.push(" hairLockRootWidth/faceW: min=")
+    out.push(fixed(rr_min, 3))
+    out.push(" median=")
+    out.push(fixed(median(move lr_root), 3))
+    out.push(" max=")
+    out.push(fixed(rr_max, 3))
+    out.push("\n")
+    let lt_min = lr_taper[0]
+    let lt_max = lr_taper[0]
+    for x in lr_taper {
+        if x < lt_min { lt_min = x }
+        if x > lt_max { lt_max = x }
+    }
+    out.push(" hairLockTaper(root/tip): min=")
+    out.push(fixed(lt_min, 1))
+    out.push(" median=")
+    out.push(fixed(median(move lr_taper), 1))
+    out.push(" max=")
+    out.push(fixed(lt_max, 1))
+    out.push("\n")
+    out.push("NOTE still images only (no video files/timestamps in the reference archive); private couple photos excluded (names only).\n")
+    out
+}
+
+priv fn seg_after_slash(rel: str) -> str {
+    let idx: Option<u64> = try { .Some(rel.find("/")?) } catch { std.NotFound { .. } => .None }
+    let out = ""
+    match idx {
+        .Some(i) => out.push(rel[i + 1 .. rel.len()]),
+        .None => out.push(rel),
+    }
+    out
+}
+
+priv fn read_file_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let got: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    got
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? (std.sys.Env.var("TMPDIR") ?? "/tmp")
+    let outcome: Result<str, str> = try {
+        .Ok(run(root)?)
+    } catch {
+        MeasureError.Msg(msg) => .Err(msg),
+    }
+    match outcome {
+        .Ok(text) => {
+            let wrote: bool = try {
+                std.sys.Stdio.write_out(text)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            if wrote { 0 } else { 1 }
+        },
+        .Err(msg) => {
+            std.sys.Stdio.eprintln("measure_clay_ref: ${msg}")
+            1
+        },
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "jpeg_dims reads SOF0 dimensions from a minimal header" {
+    let buf = Vec.new<u8>()
+    buf.push(0xff); buf.push(0xd8)
+    buf.push(0xff); buf.push(0xc0); buf.push(0x00); buf.push(0x11); buf.push(0x08)
+    buf.push(0x04); buf.push(0x50)  // H = 1104
+    buf.push(0x02); buf.push(0xe0)  // W = 736
+    let d = jpeg_dims(buf.view_of())
+    match d {
+        .Some(dim) => {
+            assert dim.w == 736
+            assert dim.h == 1104
+        },
+        .None => assert false,
+    }
+}
+
+test "sort_f64 and median" {
+    let v = Vec.new<f64>()
+    v.push(3.0); v.push(1.0); v.push(2.0); v.push(5.0); v.push(4.0)
+    let s = sort_f64(v)
+    assert s[0] == 1.0
+    assert s[4] == 5.0
+    let m = Vec.new<f64>()
+    m.push(3.0); m.push(1.0); m.push(2.0)
+    assert median(move m) == 2.0
+}
+
+test "pad helpers and fmt" {
+    assert pad_end("ab", 5) == "ab   "
+    assert pad_start("ab", 5) == "   ab"
+    assert fmt(.Some(1.0), 3) == "1.000"
+    assert fmt(.None, 3) == "-"
+}
+
+test "rgb_to_hsv red" {
+    let h = rgb_to_hsv(255.0, 0.0, 0.0)
+    assert fixed(h.h, 1) == "0.0"
+    assert fixed(h.s, 3) == "1.000"
+}

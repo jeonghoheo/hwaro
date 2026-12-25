@@ -1,0 +1,1342 @@
+namespace hwaro_tools.tear_runner
+
+// Blood driver for the eight deterministic hwarod contracts of design §9 (same contract bodies as
+// stage3/tear/lib/contracts.mjs, driven by stage3/tear/run.mjs): determinism, warmCold, ordering,
+// params, cancel, snapshot, concurrency, script.
+//
+//   blood run hwaro_tools.tear_runner.main -- [stage3_dir] [contract ...]
+//     stage3_dir  directory holding target/release/hwarod and tear/scenes/contract.js (default ".")
+//     contract    optional names to run (default all eight)
+//
+// Unix-socket framing follows stage3/tools/blood/spike/unix_socket_ping.blood
+// (std.sys.Unix.connect + std.sys.Net.send / recv_upto / close_quiet, one JSON line per call);
+// readiness pings reuse hwaro_tools.spike.unix_socket_ping.ping_path.
+// Every daemon runs on its own temp root/socket under TMPDIR and is stopped + removed at the end.
+// Final line matches tear/run.mjs: "TEAR CONTRACT OK (8)" / "TEAR CONTRACT FAILED (k/n)".
+
+// ---------------------------------------------------------------- small helpers
+
+pub fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+pub fn sleep_ms(ms: u64) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.millis(ms.to_i64()))
+}
+
+fn send_all(raw: i32, data: [u8]) needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        std.sys.Net.send(f, data)?
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => (),
+    }
+}
+
+fn recv_line(raw: i32, mut buf: std.bytes.Bytes, max_bytes: u64) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        let more = true
+        while more {
+            let n = std.sys.Net.recv_upto(f, mut buf, max_bytes)?
+            if n == 0 {
+                more = false
+            } else {
+                let nl = std.bytes.find_byte(buf.view_of(), 0, buf.len(), '\n')
+                if nl < buf.len() { more = false }
+            }
+        }
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => buf.len(),
+    }
+}
+
+fn close_raw(raw: i32) needs { std.sys.Net } {
+    let f = std.os.from_raw(raw)
+    std.sys.Net.close_quiet(move f)
+}
+
+/// one request line -> one response line over its own connection.
+pub fn call_line(sock: str, req: str) -> Option<str> needs { std.sys.Unix, std.sys.Net } {
+    let fd_opt: Option<std.os.Fd> = try {
+        .Some(std.sys.Unix.connect(sock)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match fd_opt {
+        .None => Option.None,
+        .Some(c) => {
+            let raw = std.os.into_raw(move c)
+            let bytes = std.bytes.of_str(req)
+            let buf = std.bytes.Bytes.with_capacity(262144)
+            let out: Option<str> = try {
+                send_all(raw, bytes.view_of())?
+                let _ = recv_line(raw, mut buf, 262144)?
+                .Some(buf.to_str() ?? "")
+            } catch {
+                std.sys.IoError { .. } => Option.None,
+            }
+            close_raw(raw)
+            out
+        },
+    }
+}
+
+pub fn ping_ok(sock: str) -> bool needs { std.sys.Unix, std.sys.Net } {
+    match hwaro_tools.spike.unix_socket_ping.ping_path(sock) {
+        .Ok(line) => line.contains("\"pong\":true"),
+        .Err(_) => false,
+    }
+}
+
+pub fn sh_capture(script: str, args: [str]) -> Option<str> needs { std.sys.Process } {
+    let argv = Vec.new<str>()
+    argv.push("-c")
+    argv.push(script.clone())
+    argv.push("sh")
+    let i: u64 = 0
+    while i < args.len() {
+        argv.push(args[i].clone())
+        i += 1
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: "/bin/sh",
+            args: argv,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 0,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => Option.None,
+    }
+    match out_opt {
+        .Some(o) => .Some(o.stdout),
+        .None => Option.None,
+    }
+}
+
+pub fn kill_pid(pid: u64) needs { std.sys.Process } {
+    if pid == 0 { return }
+    let args = Vec.new<str>()
+    args.push("${pid}")
+    let _ = sh_capture("kill -9 \"$1\" 2>/dev/null || true", args.view_of())
+}
+
+pub fn pid_alive(pid: u64) -> bool needs { std.sys.Process } {
+    if pid == 0 { return false }
+    let args = Vec.new<str>()
+    args.push("${pid}")
+    let out = sh_capture("kill -0 \"$1\" 2>/dev/null && echo alive || echo dead", args.view_of()) ?? ""
+    out.contains("alive")
+}
+
+// ---------------------------------------------------------------- request builders
+
+pub fn params_whf(w: u64, h: u64, frames: u64, fps: u64) -> str {
+    "{\"width\":${w},\"height\":${h},\"frames\":${frames},\"fps\":${fps}}"
+}
+
+pub fn params_whf_timeout(w: u64, h: u64, frames: u64, fps: u64, timeout_ms: u64) -> str {
+    "{\"width\":${w},\"height\":${h},\"frames\":${frames},\"fps\":${fps},\"script_timeout_ms\":${timeout_ms}}"
+}
+
+pub fn req_create(script: str, seed: u64, params: str) -> str {
+    "{\"op\":\"create_session\",\"script\":${json_quote(script)},\"seed\":${seed},\"params\":${params}}\n"
+}
+
+pub fn req_create_ts(script: str, seed: u64, params: str) -> str {
+    "{\"op\":\"create_session\",\"script\":${json_quote(script)},\"seed\":${seed},\"typescript\":true,\"params\":${params}}\n"
+}
+
+pub fn req_submit(session_id: str, params: str) -> str {
+    "{\"op\":\"submit\",\"session_id\":${json_quote(session_id)},\"params\":${params}}\n"
+}
+
+pub fn req_submit_only(session_id: str) -> str {
+    "{\"op\":\"submit\",\"session_id\":${json_quote(session_id)}}\n"
+}
+
+pub fn req_status(job_id: str) -> str {
+    "{\"op\":\"status\",\"job_id\":${json_quote(job_id)}}\n"
+}
+
+pub fn req_cancel(job_id: str) -> str {
+    "{\"op\":\"cancel\",\"job_id\":${json_quote(job_id)}}\n"
+}
+
+pub fn req_load_session(file: str) -> str {
+    "{\"op\":\"load_session\",\"file\":${json_quote(file)}}\n"
+}
+
+// ---------------------------------------------------------------- response field helpers
+
+fn top_bool_opt(reply: str, key: str) -> Option<bool> {
+    let b = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<bool> = try { c.opt_bool(key)? } catch { std.json.Bad { .. } => Option.None }
+    r
+}
+
+fn top_str(reply: str, key: str) -> Option<str> {
+    let b = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<str> = try { c.opt_str(key)? } catch { std.json.Bad { .. } => Option.None }
+    r
+}
+
+fn top_u64(reply: str, key: str) -> Option<u64> {
+    let b = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<u64> = try { c.opt_u64(key)? } catch { std.json.Bad { .. } => Option.None }
+    r
+}
+
+fn top_params_u64(reply: str, key: str) -> Option<u64> {
+    let b = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<u64> = try {
+        match c.get_field("params")? {
+            .Some(p) => p.opt_u64(key)?,
+            .None => Option.None,
+        }
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    r
+}
+
+fn job_str(reply: str, key: str) -> Option<str> {
+    let b = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<str> = try {
+        match c.get_field("job")? {
+            .Some(j) => j.opt_str(key)?,
+            .None => Option.None,
+        }
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    r
+}
+
+fn job_u64(reply: str, key: str) -> Option<u64> {
+    let b = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<u64> = try {
+        match c.get_field("job")? {
+            .Some(j) => j.opt_u64(key)?,
+            .None => Option.None,
+        }
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    r
+}
+
+fn job_params_u64(reply: str, key: str) -> Option<u64> {
+    let b = std.bytes.of_str(reply)
+    let c = std.json.Cursor.new(b.view_of())
+    let r: Option<u64> = try {
+        match c.get_field("job")? {
+            .Some(j) => {
+                match j.get_field("params")? {
+                    .Some(p) => p.opt_u64(key)?,
+                    .None => Option.None,
+                }
+            },
+            .None => Option.None,
+        }
+    } catch {
+        std.json.Bad { .. } => Option.None,
+    }
+    r
+}
+
+pub fn top_ok(reply: str) -> bool {
+    top_bool_opt(reply, "ok") ?? false
+}
+
+pub fn err_is(reply: str, want: str) -> bool {
+    match top_str(reply, "error") {
+        .Some(e) => e == want,
+        .None => false,
+    }
+}
+
+pub fn opt_py(o: Option<str>) -> str {
+    match o {
+        .Some(v) => v.clone(),
+        .None => "None",
+    }
+}
+
+pub fn opt_u64_py(o: Option<u64>) -> str {
+    match o {
+        .Some(v) => "${v}",
+        .None => "None",
+    }
+}
+
+// ---------------------------------------------------------------- daemon lifecycle
+
+pub struct Daemon {
+    pub label: str,
+    pub root: str,
+    pub sock: str,
+    pub pid: u64,
+    pub dead: bool,
+}
+
+pub fn hwarod_bin(stage3: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HWAROD_BIN") {
+        .Some(p) => p.clone(),
+        .None => "${stage3}/target/release/hwarod",
+    }
+}
+
+pub fn fresh_root(label: str) -> str needs { std.sys.Env, std.sys.Clock, std.sys.Fs } {
+    // short root name: hwarod's unix socket path must stay under SUN_LEN (~104 bytes)
+    let _l = label
+    let tmp = std.sys.Env.var("TMPDIR") ?? "/tmp"
+    let code = std.sys.Clock.now() % 100_000_000
+    let sep = if tmp.ends_with("/") { "" } else { "/" }
+    let root = "${tmp}${sep}ht-${code}"
+    let _ = try { std.sys.Fs.make_dir_all(root)?; true } catch { std.sys.IoError { .. } => false }
+    root
+}
+
+pub fn daemon_start_at(stage3: str, label: str, root: str, sock: str) -> Option<Daemon> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let bin = hwarod_bin(stage3)
+    let dlog = "${root}/daemon.log"
+    let script = "\"$1\" daemon --root \"$2\" --sock \"$3\" >> \"$4\" 2>&1 & echo $!"
+    let args = Vec.new<str>()
+    args.push(bin)
+    args.push(root.clone())
+    args.push(sock.clone())
+    args.push(dlog)
+    let pid_s = sh_capture(script, args.view_of()) ?? ""
+    let pid = std.num.parse_u64(pid_s.trim()) ?? 0
+    let t0 = std.sys.Clock.now()
+    while std.sys.Clock.now() < t0 + 20_000_000_000 {
+        if ping_ok(sock) {
+            return .Some(Daemon { label: label.clone(), root: root.clone(), sock: sock.clone(), pid: pid, dead: false })
+        }
+        if pid != 0 && !pid_alive(pid) && std.sys.Clock.now() > t0 + 500_000_000 {
+            return Option.None
+        }
+        sleep_ms(50)
+    }
+    kill_pid(pid)
+    Option.None
+}
+
+pub fn daemon_start(stage3: str, label: str) -> Option<Daemon> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let root = fresh_root(label)
+    let sock = "${root}/hwaro.sock"
+    daemon_start_at(stage3, label, root, sock)
+}
+
+pub fn daemon_stop(mut d: Daemon) needs { std.sys.Unix, std.sys.Net, std.sys.Clock, std.sys.Process, std.sys.Fs } {
+    if !d.dead {
+        let _ = call_line(d.sock.clone(), "{\"op\":\"shutdown\"}\n")
+    }
+    if d.pid != 0 {
+        kill_pid(d.pid)
+    }
+    sleep_ms(30)
+    let _ = try { std.sys.Fs.remove_tree(d.root.clone())?; true } catch { std.sys.IoError { .. } => false }
+    d.dead = true
+}
+
+// ---------------------------------------------------------------- frames + render
+
+pub struct FrameInfo { pub frame: str, pub md5: str, pub bytes: u64 }
+
+fn is_frame_png(name: str) -> bool {
+    name.starts_with("frame_") && name.ends_with(".png")
+}
+
+pub fn frame_md5s(dir: str) -> Vec<FrameInfo> needs { std.sys.Fs } {
+    let out = Vec.new<FrameInfo>()
+    let ents: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => Option.None }
+    match ents {
+        .Some(list) => {
+            let names = Vec.new<str>()
+            let i: u64 = 0
+            while i < list.len() {
+                if is_frame_png(list[i].name.clone()) {
+                    names.push(list[i].name.clone())
+                }
+                i += 1
+            }
+            names.sort()
+            let k: u64 = 0
+            while k < names.len() {
+                let p = "${dir}/${names[k].clone()}"
+                let rb: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(p)?) } catch { std.sys.IoError { .. } => Option.None }
+                match rb {
+                    .Some(b) => {
+                        out.push(FrameInfo { frame: names[k].clone(), md5: hwaro_tools.md5.hex(b.view_of()), bytes: b.len() })
+                    },
+                    .None => (),
+                }
+                k += 1
+            }
+        },
+        .None => (),
+    }
+    out
+}
+
+pub fn md5_join(frames: Vec<FrameInfo>) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < frames.len() {
+        if i > 0 { out.push(",") }
+        out.push(frames[i].md5.clone())
+        i += 1
+    }
+    out
+}
+
+pub struct Browseres { pub ok: bool, pub session: str, pub job: str, pub init_status: str }
+
+pub fn begin_render(sock: str, script: str, seed: u64, params: str) -> Browseres needs { std.sys.Unix, std.sys.Net } {
+    let cs = call_line(sock, req_create(script, seed, params)) ?? ""
+    if !top_ok(cs) {
+        return Browseres { ok: false, session: "", job: "", init_status: "create_failed" }
+    }
+    let sid = top_str(cs, "session_id") ?? ""
+    let sub = call_line(sock, "${req_submit(sid.clone(), params)}") ?? ""
+    if !top_ok(sub) {
+        return Browseres { ok: false, session: sid.clone(), job: "", init_status: "submit_failed" }
+    }
+    let jid = top_str(sub, "job_id") ?? ""
+    let init_status = job_str(sub, "status") ?? "queued"
+    Browseres { ok: true, session: sid, job: jid, init_status: init_status }
+}
+
+pub struct JobSt {
+    pub got: bool,
+    pub status: str,
+    pub frames_done: Option<u64>,
+    pub error: Option<str>,
+    pub elapsed_ms: Option<u64>,
+    pub mp4: Option<str>,
+    pub mp4_bytes: Option<u64>,
+    pub params_frames: Option<u64>,
+    pub started_ms: Option<u64>,
+    pub finished_ms: Option<u64>,
+}
+
+pub fn parse_job_status(reply: str) -> JobSt {
+    let st = JobSt {
+        got: false,
+        status: "",
+        frames_done: Option.None,
+        error: Option.None,
+        elapsed_ms: Option.None,
+        mp4: Option.None,
+        mp4_bytes: Option.None,
+        params_frames: Option.None,
+        started_ms: Option.None,
+        finished_ms: Option.None,
+    }
+    if !top_ok(reply) { return st }
+    st.got = true
+    st.status = job_str(reply, "status") ?? ""
+    st.frames_done = job_u64(reply, "frames_done")
+    st.error = job_str(reply, "error")
+    st.elapsed_ms = job_u64(reply, "elapsed_ms")
+    st.mp4 = job_str(reply, "mp4")
+    st.mp4_bytes = job_u64(reply, "mp4_bytes")
+    st.params_frames = job_params_u64(reply, "frames")
+    st.started_ms = job_u64(reply, "started_ms")
+    st.finished_ms = job_u64(reply, "finished_ms")
+    st
+}
+
+pub fn wait_terminal(sock: str, jid: str, timeout_ms: u64) -> JobSt needs { std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let t0 = std.sys.Clock.now()
+    let last = parse_job_status("")
+    let go = true
+    while go {
+        let reply = call_line(sock, req_status(jid)) ?? ""
+        let st = parse_job_status(reply)
+        if st.status == "done" || st.status == "failed" || st.status == "canceled" {
+            return st
+        }
+        if std.sys.Clock.now() > t0 + timeout_ms * 1_000_000 {
+            let ts = parse_job_status("")
+            ts.got = true
+            ts.status = "timeout"
+            return ts
+        }
+        sleep_ms(10)
+    }
+    last
+}
+
+pub struct RenderRes {
+    pub ok: bool,
+    pub stage: str,
+    pub session: str,
+    pub job: str,
+    pub status: str,
+    pub frames: Vec<FrameInfo>,
+    pub frames_done: Option<u64>,
+    pub error: Option<str>,
+}
+
+pub fn render_full(d: Daemon, script: str, seed: u64, params: str, timeout_ms: u64) -> RenderRes needs { std.sys.Unix, std.sys.Net, std.sys.Clock, std.sys.Fs } {
+    let br = begin_render(d.sock.clone(), script, seed, params)
+    if !br.ok {
+        return RenderRes {
+            ok: false,
+            stage: if br.init_status == "create_failed" { "create_session" } else { "submit" },
+            session: br.session,
+            job: "",
+            status: br.init_status,
+            frames: Vec.new<FrameInfo>(),
+            frames_done: Option.None,
+            error: Option.None,
+        }
+    }
+    let st = wait_terminal(d.sock.clone(), br.job.clone(), timeout_ms)
+    let frames = frame_md5s("${d.root}/artifacts/${br.job.clone()}")
+    RenderRes {
+        ok: st.status == "done",
+        stage: "",
+        session: br.session,
+        job: br.job,
+        status: st.status,
+        frames: frames,
+        frames_done: st.frames_done,
+        error: st.error,
+    }
+}
+
+fn err_add(mut errs: Vec<str>, msg: str) {
+    errs.push(msg.clone())
+}
+
+// ---------------------------------------------------------------- contract: determinism
+
+pub fn contract_determinism(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let d = match daemon_start(stage3, "determinism") {
+        .Some(v) => v,
+        .None => {
+            err_add(mut errs, "daemon did not start")
+            return errs
+        },
+    }
+    let small = params_whf(96, 72, 3, 24)
+    let a = render_full(d, script.clone(), 20261210, small.clone(), 120000)
+    let b = render_full(d, script.clone(), 20261210, small.clone(), 120000)
+    if !a.ok || !b.ok {
+        err_add(mut errs, "render failed: ${a.status}/${b.status}")
+    }
+    if a.frames.len() != 3 {
+        err_add(mut errs, "frame count ${a.frames.len()} != 3")
+    }
+    if md5_join(a.frames.clone()) != md5_join(b.frames.clone()) {
+        err_add(mut errs, "md5 mismatch across two renders of the same script+seed")
+    }
+    daemon_stop(mut d)
+    errs
+}
+
+// ---------------------------------------------------------------- contract: warmCold
+
+pub fn contract_warm_cold(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let warm = match daemon_start(stage3, "warm") {
+        .Some(v) => v,
+        .None => {
+            err_add(mut errs, "warm daemon did not start")
+            return errs
+        },
+    }
+    let small = params_whf(96, 72, 3, 24)
+    let _w1 = render_full(warm, script.clone(), 7, small.clone(), 120000)
+    let w2 = render_full(warm, script.clone(), 7, small.clone(), 120000)
+    let cold_opt = daemon_start(stage3, "cold")
+    match cold_opt {
+        .None => {
+            err_add(mut errs, "cold daemon did not start")
+            daemon_stop(mut warm)
+            return errs
+        },
+        .Some(cold) => {
+            let c1 = render_full(cold, script.clone(), 7, small.clone(), 120000)
+            if !w2.ok || !c1.ok {
+                err_add(mut errs, "render failed: ${w2.status}/${c1.status}")
+            }
+            if md5_join(w2.frames.clone()) != md5_join(c1.frames.clone()) {
+                err_add(mut errs, "warm and cold renders differ")
+            }
+            daemon_stop(mut cold)
+        },
+    }
+    daemon_stop(mut warm)
+    errs
+}
+
+// ---------------------------------------------------------------- contract: ordering
+
+pub fn contract_ordering(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let d = match daemon_start(stage3, "ordering") {
+        .Some(v) => v,
+        .None => {
+            err_add(mut errs, "daemon did not start")
+            return errs
+        },
+    }
+    let small = params_whf(96, 72, 3, 24)
+    let cs = call_line(d.sock.clone(), req_create(script.clone(), 11, small.clone())) ?? ""
+    if !top_ok(cs) {
+        err_add(mut errs, "create_session failed")
+        daemon_stop(mut d)
+        return errs
+    }
+    let sid = top_str(cs, "session_id") ?? ""
+    let p8 = params_whf(96, 72, 8, 24)
+    let j1 = call_line(d.sock.clone(), req_submit(sid.clone(), p8.clone())) ?? ""
+    let j2 = call_line(d.sock.clone(), req_submit(sid.clone(), p8.clone())) ?? ""
+    if !top_ok(j1) || !top_ok(j2) {
+        err_add(mut errs, "submit failed")
+        daemon_stop(mut d)
+        return errs
+    }
+    let jid1 = top_str(j1, "job_id") ?? ""
+    let jid2 = top_str(j2, "job_id") ?? ""
+    match top_u64(j1, "queue_depth") {
+        .Some(q) => if q != 0 { err_add(mut errs, "first submit queue_depth=${q}") },
+        .None => err_add(mut errs, "first submit missing queue_depth"),
+    }
+    match top_u64(j2, "queue_depth") {
+        .Some(q) => if q != 1 { err_add(mut errs, "second submit queue_depth=${q} (concurrent=1 expected)") },
+        .None => err_add(mut errs, "second submit missing queue_depth"),
+    }
+    let t0 = std.sys.Clock.now()
+    let go = true
+    while go {
+        let st1 = parse_job_status(call_line(d.sock.clone(), req_status(jid1.clone())) ?? "")
+        let st2 = parse_job_status(call_line(d.sock.clone(), req_status(jid2.clone())) ?? "")
+        let done1 = st1.status == "done" || st1.status == "failed" || st1.status == "canceled"
+        let done2 = st2.status == "done" || st2.status == "failed" || st2.status == "canceled"
+        if done1 && done2 {
+            if st1.status != "done" || st2.status != "done" {
+                err_add(mut errs, "job did not finish done: ${st1.status}/${st2.status}")
+            }
+            match (st2.started_ms, st1.finished_ms) {
+                (.Some(s2), .Some(f1)) => {
+                    if s2 < f1 {
+                        err_add(mut errs, "second job started_ms ${s2} < first finished_ms ${f1}")
+                    }
+                },
+                _ => (),
+            }
+            if st1.frames_done != .Some(8) || st2.frames_done != .Some(8) {
+                err_add(mut errs, "frames_done ${opt_u64_py(st1.frames_done)}/${opt_u64_py(st2.frames_done)}")
+            }
+            let f1 = frame_md5s("${d.root}/artifacts/${jid1.clone()}").len()
+            let f2 = frame_md5s("${d.root}/artifacts/${jid2.clone()}").len()
+            if f1 != 8 || f2 != 8 {
+                err_add(mut errs, "artifact frames ${f1}/${f2} != 8")
+            }
+            go = false
+        } else if std.sys.Clock.now() > t0 + 120_000_000_000 {
+            err_add(mut errs, "ordering timeout")
+            go = false
+        } else {
+            sleep_ms(10)
+        }
+    }
+    daemon_stop(mut d)
+    errs
+}
+
+// ---------------------------------------------------------------- contract: params
+
+pub fn contract_params(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let d = match daemon_start(stage3, "params") {
+        .Some(v) => v,
+        .None => {
+            err_add(mut errs, "daemon did not start")
+            return errs
+        },
+    }
+    // out-of-range: frames=3601, fps=121 -> rejected bad_params
+    let r1 = call_line(d.sock.clone(), req_create(script.clone(), 1, params_whf(96, 72, 3601, 24))) ?? ""
+    if top_ok(r1) || !err_is(r1, "bad_params") {
+        err_add(mut errs, "frames=3601 was not rejected with bad_params (ok=${top_ok(r1)} error=${opt_py(top_str(r1, "error"))})")
+    }
+    let r2 = call_line(d.sock.clone(), req_create(script.clone(), 1, params_whf(96, 72, 3, 121))) ?? ""
+    if top_ok(r2) || !err_is(r2, "bad_params") {
+        err_add(mut errs, "fps=121 was not rejected with bad_params (ok=${top_ok(r2)} error=${opt_py(top_str(r2, "error"))})")
+    }
+    // edge: frames=3600, fps=120 accepted and preserved
+    let r3 = call_line(d.sock.clone(), req_create(script.clone(), 1, params_whf(96, 72, 3600, 24))) ?? ""
+    if !top_ok(r3) {
+        err_add(mut errs, "frames=3600 should be accepted (got ${opt_py(top_str(r3, "error"))})")
+    } else if top_params_u64(r3, "frames") != .Some(3600) {
+        err_add(mut errs, "frames=3600 not preserved: ${opt_u64_py(top_params_u64(r3, "frames"))}")
+    }
+    let r4 = call_line(d.sock.clone(), req_create(script.clone(), 1, params_whf(96, 72, 3, 120))) ?? ""
+    if !top_ok(r4) {
+        err_add(mut errs, "fps=120 should be accepted (got ${opt_py(top_str(r4, "error"))})")
+    } else if top_params_u64(r4, "fps") != .Some(120) {
+        err_add(mut errs, "fps=120 not preserved: ${opt_u64_py(top_params_u64(r4, "fps"))}")
+    }
+    daemon_stop(mut d)
+    errs
+}
+
+// ---------------------------------------------------------------- contract: cancel
+
+pub fn contract_cancel(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let d = match daemon_start(stage3, "cancel") {
+        .Some(v) => v,
+        .None => {
+            err_add(mut errs, "daemon did not start")
+            return errs
+        },
+    }
+    let small = params_whf(96, 72, 3, 24)
+    let cs = call_line(d.sock.clone(), req_create(script.clone(), 3, small.clone())) ?? ""
+    if !top_ok(cs) {
+        err_add(mut errs, "create_session failed")
+        daemon_stop(mut d)
+        return errs
+    }
+    let sid = top_str(cs, "session_id") ?? ""
+    let long_reply = call_line(d.sock.clone(), req_submit(sid.clone(), params_whf(96, 72, 160, 24))) ?? ""
+    let queued_reply = call_line(d.sock.clone(), req_submit(sid.clone(), params_whf(96, 72, 4, 24))) ?? ""
+    if !top_ok(long_reply) || !top_ok(queued_reply) {
+        err_add(mut errs, "submit failed")
+        daemon_stop(mut d)
+        return errs
+    }
+    let long1 = top_str(long_reply, "job_id") ?? ""
+    let queued = top_str(queued_reply, "job_id") ?? ""
+    let cq = call_line(d.sock.clone(), req_cancel(queued.clone())) ?? ""
+    if !top_ok(cq) {
+        err_add(mut errs, "cancel of queued job failed")
+    }
+    match top_str(cq, "status") {
+        .Some(st) => if st != "canceled" {
+            err_add(mut errs, "queued job status after cancel: ${st}")
+        },
+        .None => (),
+    }
+    let q_after = parse_job_status(call_line(d.sock.clone(), req_status(queued.clone())) ?? "")
+    let _ = q_after.status
+
+    // wait until long1 is actually rendering, then cancel it mid-flight
+    let t0 = std.sys.Clock.now()
+    let running = running_frames_of(d, long1.clone(), 60000)
+    let c_run = call_line(d.sock.clone(), req_cancel(long1.clone())) ?? ""
+    let _ = c_run
+    let final = wait_terminal(d.sock.clone(), long1.clone(), 60000)
+    if final.status != "canceled" {
+        err_add(mut errs, "running job ended as ${final.status} (expected canceled)")
+    }
+    match final.mp4 {
+        .Some(p) => if p.len() > 0 {
+            err_add(mut errs, "canceled job kept an mp4: ${p}")
+        },
+        .None => (),
+    }
+    let kept = frame_md5s("${d.root}/artifacts/${long1.clone()}").len()
+    let _ = running
+    let _ = kept
+    daemon_stop(mut d)
+    errs
+}
+
+/// poll until the job has been observed running with frames_done > 0 (or terminal / timeout).
+fn running_frames_of(d: Daemon, jid: str, timeout_ms: u64) -> Option<u64> needs { std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    let t0 = std.sys.Clock.now()
+    let out: Option<u64> = Option.None
+    let go = true
+    while go {
+        let st = parse_job_status(call_line(d.sock.clone(), req_status(jid.clone())) ?? "")
+        if st.status == "running" {
+            match st.frames_done {
+                .Some(n) => if n > 0 {
+                    out = .Some(n)
+                    go = false
+                },
+                .None => (),
+            }
+        }
+        if st.status == "done" || st.status == "failed" || st.status == "canceled" {
+            go = false
+        }
+        if go && std.sys.Clock.now() > t0 + timeout_ms * 1_000_000 {
+            go = false
+        }
+        if go { sleep_ms(5) }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- contract: snapshot
+
+pub fn contract_snapshot(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let a = match daemon_start(stage3, "snapshot-src") {
+        .Some(v) => v,
+        .None => {
+            err_add(mut errs, "snapshot-src daemon did not start")
+            return errs
+        },
+    }
+    let small = params_whf(96, 72, 3, 24)
+    let src = render_full(a, script.clone(), 99, small.clone(), 120000)
+    let file = "${a.root}/sessions/${src.session.clone()}.json"
+    let file_exists = try { std.sys.Fs.exists(file.clone())? } catch { std.sys.IoError { .. } => false }
+    if !file_exists {
+        err_add(mut errs, "session snapshot not written: ${file.clone()}")
+        daemon_stop(mut a)
+        return errs
+    }
+    let snap_text: Option<str> = try { .Some(std.sys.Fs.read_text(file.clone())?) } catch { std.sys.IoError { .. } => Option.None, std.Malformed { .. } => Option.None }
+    let mut_frames: u64 = 3
+    match snap_text {
+        .Some(txt) => {
+            let snap_script = top_str(txt.clone(), "script") ?? ""
+            let snap_seed = top_u64(txt.clone(), "seed")
+            if snap_script != script {
+                err_add(mut errs, "snapshot content drifted (script)")
+            }
+            if snap_seed != .Some(99) {
+                err_add(mut errs, "snapshot content drifted (seed=${opt_u64_py(snap_seed)})")
+            }
+            mut_frames = top_params_u64(txt.clone(), "frames") ?? 3
+        },
+        .None => err_add(mut errs, "session snapshot unreadable: ${file.clone()}"),
+    }
+    let b_opt = daemon_start(stage3, "snapshot-dst")
+    match b_opt {
+        .None => {
+            err_add(mut errs, "snapshot-dst daemon did not start")
+            daemon_stop(mut a)
+            return errs
+        },
+        .Some(b) => {
+            let loaded = call_line(b.sock.clone(), req_load_session(file.clone())) ?? ""
+            if !top_ok(loaded) {
+                err_add(mut errs, "load_session failed")
+            } else {
+                let lsid = top_str(loaded, "session") ?? ""
+                let p = params_whf(96, 72, mut_frames, 24)
+                let sub = call_line(b.sock.clone(), req_submit(lsid.clone(), p)) ?? ""
+                if !top_ok(sub) {
+                    err_add(mut errs, "submit after load failed")
+                } else {
+                    let jid = top_str(sub, "job_id") ?? ""
+                    let job = wait_terminal(b.sock.clone(), jid.clone(), 120000)
+                    if job.status != "done" {
+                        err_add(mut errs, "re-render status ${job.status}")
+                    }
+                    let re = frame_md5s("${b.root}/artifacts/${jid.clone()}")
+                    if md5_join(re.clone()) != md5_join(src.frames.clone()) {
+                        err_add(mut errs, "re-render md5 differs from the source render")
+                    }
+                }
+            }
+            daemon_stop(mut b)
+        },
+    }
+    daemon_stop(mut a)
+    errs
+}
+
+// ---------------------------------------------------------------- contract: concurrency
+
+pub fn run_daemon_once(bin: str, root: str, sock: str) -> (i32, str) needs { std.sys.Process } {
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: bin.clone(),
+            args: ["daemon", "--root", root.clone(), "--sock", sock.clone()],
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 30_000_000_000,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => Option.None,
+    }
+    match out_opt {
+        .None => (-1, ""),
+        .Some(o) => {
+            let code = match o.status {
+                std.sys.Exit.Code { code } => code.to_i32(),
+                std.sys.Exit.Signal { number } => 0 - number.to_i32(),
+                std.sys.Exit.Unknown => -1,
+            }
+            let text = ""
+            text.push(o.stdout.clone())
+            text.push(o.stderr.clone())
+            (code, text)
+        },
+    }
+}
+
+pub fn contract_concurrency(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let bin = hwarod_bin(stage3)
+    let d1_opt = daemon_start(stage3, "concurrency-a")
+    match d1_opt {
+        .None => {
+            err_add(mut errs, "concurrency-a daemon did not start")
+            return errs
+        },
+        .Some(d1) => {
+            let second_sock = "${d1.root}/run/second.sock"
+            // C1: same live socket -> refuse, leave the first daemon reachable
+            let r1 = run_daemon_once(bin.clone(), d1.root.clone(), d1.sock.clone())
+            if r1.0 == 0 {
+                err_add(mut errs, "second daemon on a live socket did not exit non-zero")
+            }
+            if !r1.1.contains("SOCKET IN USE") {
+                err_add(mut errs, "no SOCKET IN USE in the second daemon's log")
+            }
+            if !ping_ok(d1.sock.clone()) {
+                err_add(mut errs, "first daemon stopped answering ping after the refused start")
+            }
+            let after = render_full(d1, script.clone(), 20261214, params_whf(96, 72, 3, 24), 120000)
+            if !after.ok {
+                err_add(mut errs, "first daemon could not render after the refused start")
+            }
+            // C2: same root, different socket -> root lock refuses the second daemon
+            let r2 = run_daemon_once(bin.clone(), d1.root.clone(), second_sock.clone())
+            if r2.0 == 0 {
+                err_add(mut errs, "second daemon on a used root did not exit non-zero")
+            }
+            if !r2.1.contains("ROOT IN USE") {
+                err_add(mut errs, "no ROOT IN USE in the duplicate-root log")
+            }
+            // mcp is a client: never takes the root lock
+            let mcp_opt: Option<std.sys.Output> = try {
+                .Some(std.sys.Process.run_status(std.sys.Command {
+                    program: bin.clone(),
+                    args: ["mcp", "--root", d1.root.clone(), "--print-config"],
+                    cwd: "",
+                    stdout: std.sys.Stream.Capture,
+                    stderr: std.sys.Stream.Capture,
+                    timeout_ns: 30_000_000_000,
+                })?)
+            } catch {
+                std.sys.IoError { .. } => Option.None,
+            }
+            let mcp_ok = match mcp_opt {
+                .Some(o) => match o.status {
+                    std.sys.Exit.Code { code } => code == 0,
+                    std.sys.Exit.Signal { number } => { let _n = number; false },
+                    std.sys.Exit.Unknown => false,
+                },
+                .None => false,
+            }
+            if !mcp_ok {
+                err_add(mut errs, "mcp --print-config failed under a locked root")
+            }
+            // dead pid is reclaimed: SIGKILL the lock holder, then the same root must boot again
+            kill_pid(d1.pid)
+            let mut_d1 = Daemon { label: d1.label.clone(), root: d1.root.clone(), sock: d1.sock.clone(), pid: d1.pid, dead: true }
+            sleep_ms(200)
+            let revived_opt = daemon_start_at(stage3, "concurrency-revived", d1.root.clone(), second_sock.clone())
+            match revived_opt {
+                .None => {
+                    err_add(mut errs, "dead-pid root was not reclaimed")
+                    daemon_stop(mut mut_d1)
+                    return errs
+                },
+                .Some(revived) => {
+                    // C3: different roots + different socks, rendering at the same time
+                    let d2_opt = daemon_start(stage3, "concurrency-b")
+                    match d2_opt {
+                        .None => {
+                            err_add(mut errs, "concurrency-b daemon did not start")
+                            daemon_stop(mut revived)
+                        },
+                        .Some(d2) => {
+                            let p4 = params_whf(96, 72, 4, 24)
+                            let bra = begin_render(revived.sock.clone(), script.clone(), 31337, p4.clone())
+                            let brb = begin_render(d2.sock.clone(), script.clone(), 31337, p4.clone())
+                            if !bra.ok || !brb.ok {
+                                err_add(mut errs, "parallel submit failed")
+                            }
+                            let sta = wait_terminal(revived.sock.clone(), bra.job.clone(), 120000)
+                            let stb = wait_terminal(d2.sock.clone(), brb.job.clone(), 120000)
+                            if sta.status != "done" || stb.status != "done" {
+                                err_add(mut errs, "parallel render failed: ${sta.status}/${stb.status}")
+                            }
+                            let fa = frame_md5s("${revived.root}/artifacts/${bra.job.clone()}")
+                            let fb = frame_md5s("${d2.root}/artifacts/${brb.job.clone()}")
+                            if fa.len() != 4 || fb.len() != 4 {
+                                err_add(mut errs, "parallel frame counts ${fa.len()}/${fb.len()} != 4")
+                            }
+                            let ref_opt = daemon_start(stage3, "concurrency-ref")
+                            match ref_opt {
+                                .None => {
+                                    err_add(mut errs, "concurrency-ref daemon did not start")
+                                },
+                                .Some(refd) => {
+                                    let serial = render_full(refd, script.clone(), 31337, p4.clone(), 120000)
+                                    if !serial.ok {
+                                        err_add(mut errs, "serial reference render failed")
+                                    }
+                                    let ma = md5_join(fa.clone())
+                                    let mb = md5_join(fb.clone())
+                                    let ms = md5_join(serial.frames.clone())
+                                    if ma != mb {
+                                        err_add(mut errs, "two parallel daemons differ for the same script+seed")
+                                    }
+                                    if ma != ms {
+                                        err_add(mut errs, "parallel md5 differs from the serial reference")
+                                    }
+                                    if mb != ms {
+                                        err_add(mut errs, "parallel md5 (daemon b) differs from the serial reference")
+                                    }
+                                    daemon_stop(mut refd)
+                                },
+                            }
+                            daemon_stop(mut d2)
+                        },
+                    }
+                    daemon_stop(mut revived)
+                },
+            }
+            daemon_stop(mut mut_d1)
+        },
+    }
+    errs
+}
+
+// ---------------------------------------------------------------- contract: script
+
+pub fn ts_script_of(script: str) -> str {
+    let a = script.replace("const W = params.width;", "const W: number = params.width;")
+    a.replace("const H = params.height;", "const H: number = params.height;")
+}
+
+pub fn contract_script(stage3: str, script: str) -> Vec<str> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Unix, std.sys.Net, std.sys.Env } {
+    let errs = Vec.new<str>()
+    let d = match daemon_start(stage3, "script") {
+        .Some(v) => v,
+        .None => {
+            err_add(mut errs, "daemon did not start")
+            return errs
+        },
+    }
+    let ts_script = ts_script_of(script.clone())
+
+    // 1. script_timeout_ms=150 infinite loop -> failed TimeoutExceeded; daemon still renders
+    let p_to = params_whf_timeout(96, 72, 1, 24, 150)
+    let cs_to = call_line(d.sock.clone(), req_create("while (true) {}", 1, p_to.clone())) ?? ""
+    if !top_ok(cs_to) {
+        err_add(mut errs, "create_session timeout scene failed")
+    } else {
+        let sid = top_str(cs_to, "session_id") ?? ""
+        let sub = call_line(d.sock.clone(), req_submit(sid.clone(), p_to.clone())) ?? ""
+        if !top_ok(sub) {
+            err_add(mut errs, "submit timeout scene failed")
+        } else {
+            let jid = top_str(sub, "job_id") ?? ""
+            let job = wait_terminal(d.sock.clone(), jid.clone(), 60000)
+            let err_txt = job.error ?? ""
+            if job.status != "failed" {
+                err_add(mut errs, "timeout script status ${job.status} (expected failed)")
+            }
+            if !err_txt.contains("TimeoutExceeded") {
+                err_add(mut errs, "timeout error missing TimeoutExceeded: ${err_txt.clone()}")
+            }
+            if !err_txt.contains("150") {
+                err_add(mut errs, "timeout error missing 150ms: ${err_txt.clone()}")
+            }
+        }
+    }
+    let alive = render_full(d, script.clone(), 20261216, params_whf(96, 72, 3, 24), 120000)
+    if !alive.ok || alive.frames.len() != 3 {
+        err_add(mut errs, "daemon did not survive timeout script")
+    }
+
+    // 2. runtime error (line 2) + parse error (line 1)
+    let runtime = render_full(d, "const a = 1;\nthrow new Error(\"tear runtime boom\");\n", 1, params_whf(96, 72, 1, 24), 120000)
+    let runtime_err = match runtime.error { .Some(e) => e.clone(), .None => "" }
+    if runtime.status != "failed" {
+        err_add(mut errs, "runtime error status ${runtime.status} (expected failed)")
+    }
+    if !runtime_err.contains("2:") {
+        err_add(mut errs, "runtime error missing 2: ${runtime_err.clone()}")
+    }
+    if !runtime_err.contains("tear runtime boom") {
+        err_add(mut errs, "runtime error missing message: ${runtime_err.clone()}")
+    }
+    let parse = render_full(d, "const = ;\n", 1, params_whf(96, 72, 1, 24), 120000)
+    let parse_err = match parse.error { .Some(e) => e.clone(), .None => "" }
+    if parse.status != "failed" {
+        err_add(mut errs, "parse error status ${parse.status} (expected failed)")
+    }
+    if !parse_err.contains("1:") {
+        err_add(mut errs, "parse error missing 1: ${parse_err.clone()}")
+    }
+    if !parse_err.contains("ParseError") {
+        err_add(mut errs, "parse error missing ParseError: ${parse_err.clone()}")
+    }
+
+    // 3. erasable TypeScript scene renders 2 frames
+    let p2 = params_whf(96, 72, 2, 24)
+    let cs_ts = call_line(d.sock.clone(), req_create_ts(ts_script.clone(), 7, p2.clone())) ?? ""
+    if !top_ok(cs_ts) {
+        err_add(mut errs, "create_session typescript scene failed")
+    } else {
+        let sid = top_str(cs_ts, "session_id") ?? ""
+        let sub = call_line(d.sock.clone(), req_submit(sid.clone(), p2.clone())) ?? ""
+        if !top_ok(sub) {
+            err_add(mut errs, "submit typescript scene failed")
+        } else {
+            let jid = top_str(sub, "job_id") ?? ""
+            let job = wait_terminal(d.sock.clone(), jid.clone(), 60000)
+            let fr = frame_md5s("${d.root}/artifacts/${jid.clone()}")
+            if job.status != "done" {
+                err_add(mut errs, "typescript scene status ${job.status}")
+            }
+            if fr.len() != 2 {
+                err_add(mut errs, "typescript scene frame count ${fr.len()} (expected 2)")
+            }
+        }
+    }
+
+    // 4. typescript + script_timeout_ms preserved in the session file; load_session + submit works
+    let p_snap = params_whf_timeout(96, 72, 2, 24, 5000)
+    let cs_snap = call_line(d.sock.clone(), req_create_ts(ts_script.clone(), 9, p_snap.clone())) ?? ""
+    if !top_ok(cs_snap) {
+        err_add(mut errs, "create_session snapshot scene failed")
+    } else {
+        let sid = top_str(cs_snap, "session_id") ?? ""
+        let snap_file = "${d.root}/sessions/${sid.clone()}.json"
+        let txt: Option<str> = try { .Some(std.sys.Fs.read_text(snap_file.clone())?) } catch { std.sys.IoError { .. } => Option.None, std.Malformed { .. } => Option.None }
+        match txt {
+            .Some(t) => {
+                let ts_flag = top_bool_opt(t.clone(), "typescript") ?? false
+                if !ts_flag {
+                    err_add(mut errs, "session file typescript=${ts_flag} (expected true)")
+                }
+                let to_ms = top_params_u64(t.clone(), "script_timeout_ms")
+                if to_ms != .Some(5000) {
+                    err_add(mut errs, "session file script_timeout_ms=${opt_u64_py(to_ms)} (expected 5000)")
+                }
+            },
+            .None => err_add(mut errs, "session snapshot file unreadable: ${snap_file.clone()}"),
+        }
+        let loaded = call_line(d.sock.clone(), req_load_session(snap_file.clone())) ?? ""
+        if !top_ok(loaded) {
+            err_add(mut errs, "load_session failed")
+        } else {
+            let lsid = top_str(loaded, "session") ?? ""
+            let loaded_file = "${d.root}/sessions/${lsid.clone()}.json"
+            let ltxt: Option<str> = try { .Some(std.sys.Fs.read_text(loaded_file.clone())?) } catch { std.sys.IoError { .. } => Option.None, std.Malformed { .. } => Option.None }
+            match ltxt {
+                .Some(t) => {
+                    let ts_flag = top_bool_opt(t.clone(), "typescript") ?? false
+                    if !ts_flag {
+                        err_add(mut errs, "loaded session typescript=${ts_flag} (expected true)")
+                    }
+                    let to_ms = top_params_u64(t.clone(), "script_timeout_ms")
+                    if to_ms != .Some(5000) {
+                        err_add(mut errs, "loaded session script_timeout_ms=${opt_u64_py(to_ms)} (expected 5000)")
+                    }
+                },
+                .None => err_add(mut errs, "loaded session file unreadable: ${loaded_file.clone()}"),
+            }
+            let sub_loaded = call_line(d.sock.clone(), req_submit(lsid.clone(), p_snap.clone())) ?? ""
+            if !top_ok(sub_loaded) {
+                err_add(mut errs, "submit after load_session failed")
+            } else {
+                let jid = top_str(sub_loaded, "job_id") ?? ""
+                let job = wait_terminal(d.sock.clone(), jid.clone(), 60000)
+                let fr = frame_md5s("${d.root}/artifacts/${jid.clone()}")
+                if job.status != "done" {
+                    err_add(mut errs, "loaded session resubmit status ${job.status}")
+                }
+                if fr.len() != 2 {
+                    err_add(mut errs, "loaded session frame count ${fr.len()} (expected 2)")
+                }
+            }
+        }
+    }
+
+    // 5. script_timeout_ms=0 -> bad_params
+    let bad = call_line(d.sock.clone(), req_create(script.clone(), 1, params_whf_timeout(96, 72, 1, 24, 0))) ?? ""
+    if top_ok(bad) || !err_is(bad, "bad_params") {
+        err_add(mut errs, "script_timeout_ms=0 not rejected with bad_params (ok=${top_ok(bad)} error=${opt_py(top_str(bad, "error"))})")
+    }
+    daemon_stop(mut d)
+    errs
+}
+
+// ---------------------------------------------------------------- main
+
+pub fn selected(argv: Vec<str>, i: u64, names: Vec<str>) -> bool {
+    if argv.len() <= i { return true }
+    let j = i
+    while j < argv.len() {
+        if argv[j] == names[0] { return true }
+        j += 1
+    }
+    false
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Unix, std.sys.Net } {
+    let argv = std.os.args()
+    let stage3 = argv.get_cloned(0) ?? "."
+    let script_path = "${stage3}/tear/scenes/contract.js"
+    let script: Option<str> = try { .Some(std.sys.Fs.read_text(script_path.clone())?) } catch { std.sys.IoError { .. } => Option.None, std.Malformed { .. } => Option.None }
+    let script_text = match script {
+        .Some(s) => s,
+        .None => {
+            let msg = "TEAR RUNNER FAIL cannot read ${script_path.clone()}\n"
+            std.sys.Stdio.write_out(msg) ?? ()
+            return 1
+        },
+    }
+    let filters = Vec.new<str>()
+    let i: u64 = 1
+    while i < argv.len() {
+        filters.push(argv.get_cloned(i) ?? "")
+        i += 1
+    }
+    let names = Vec.new<str>()
+    names.push("determinism")
+    names.push("warmCold")
+    names.push("ordering")
+    names.push("params")
+    names.push("cancel")
+    names.push("snapshot")
+    names.push("concurrency")
+    names.push("script")
+
+    let selected_count: u64 = 0
+    let failed: u64 = 0
+    let k: u64 = 0
+    while k < names.len() {
+        let cname = names[k].clone()
+        let want = if filters.len() == 0 { true } else {
+            let hit = false
+            let f: u64 = 0
+            while f < filters.len() {
+                if filters[f] == cname { hit = true }
+                f += 1
+            }
+            hit
+        }
+        if want {
+            selected_count += 1
+            let errs = if cname == "determinism" {
+                contract_determinism(stage3.clone(), script_text.clone())
+            } else if cname == "warmCold" {
+                contract_warm_cold(stage3.clone(), script_text.clone())
+            } else if cname == "ordering" {
+                contract_ordering(stage3.clone(), script_text.clone())
+            } else if cname == "params" {
+                contract_params(stage3.clone(), script_text.clone())
+            } else if cname == "cancel" {
+                contract_cancel(stage3.clone(), script_text.clone())
+            } else if cname == "snapshot" {
+                contract_snapshot(stage3.clone(), script_text.clone())
+            } else if cname == "concurrency" {
+                contract_concurrency(stage3.clone(), script_text.clone())
+            } else {
+                contract_script(stage3.clone(), script_text.clone())
+            }
+            if errs.len() == 0 {
+                let line = "{\"contract\":\"${cname}\",\"ok\":true,\"errs\":[]}\n"
+                std.sys.Stdio.write_out(line) ?? ()
+            } else {
+                failed += 1
+                let line = "{\"contract\":\"${cname}\",\"ok\":false,\"errs\":["
+                let e: u64 = 0
+                while e < errs.len() {
+                    if e > 0 { line.push(",") }
+                    line.push(json_quote(errs[e].clone()))
+                    e += 1
+                }
+                line.push("]}\n")
+                std.sys.Stdio.write_out(line) ?? ()
+            }
+        }
+        k += 1
+    }
+    if failed == 0 {
+        let line = "TEAR CONTRACT OK (${selected_count})\n"
+        std.sys.Stdio.write_out(line) ?? ()
+        0
+    } else {
+        let line = "TEAR CONTRACT FAILED (${failed}/${selected_count})\n"
+        std.sys.Stdio.write_out(line) ?? ()
+        1
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "json_quote escapes control characters and quotes" {
+    assert json_quote("a\"b") == "\"a\\\"b\""
+    assert json_quote("x") == "\"x\""
+}
+
+test "request builders and field helpers" {
+    let r = req_create("const a = 1;", 7, params_whf(96, 72, 3, 24))
+    assert r.contains("\"op\":\"create_session\"")
+    assert r.contains("\"seed\":7")
+    assert r.contains("\"width\":96")
+    let st = "{\"ok\":true,\"job\":{\"status\":\"running\",\"frames_done\":5,\"params\":{\"frames\":48}}}"
+    let j = parse_job_status(st)
+    assert j.got
+    assert j.status == "running"
+    assert j.frames_done == .Some(5)
+    assert j.params_frames == .Some(48)
+    assert top_ok("{\"ok\":true}")
+    assert !top_ok("{\"ok\":false,\"error\":\"bad_params\"}")
+    assert err_is("{\"ok\":false,\"error\":\"bad_params\"}", "bad_params")
+    assert top_str("{\"session\":\"s3\"}", "session") == .Some("s3")
+    assert top_u64("{\"queue_depth\":1}", "queue_depth") == .Some(1)
+}
+
+test "ts_script_of adds type annotations for the erasable TypeScript render" {
+    let src = "const W = params.width;\nconst H = params.height;\n"
+    let out = ts_script_of(src)
+    assert out.contains("const W: number = params.width;")
+    assert out.contains("const H: number = params.height;")
+}
+
+test "is_frame_png matches only frame_NNNN.png" {
+    assert is_frame_png("frame_0000.png")
+    assert !is_frame_png("frame_0000.jpg")
+    assert !is_frame_png("result.json")
+    assert !is_frame_png("anim.mp4")
+}

@@ -1,0 +1,13 @@
+Package {
+    name: "hwaro_tools"
+    version: "0.1.0"
+    entry: "hwaro_tools.spike.gpu_probe.main"
+    ffi: .Some { value: Ffi {
+        symbols: ["metal_probe_clear_8x8", "blood_zlib_compress2"]
+        macos: Link {
+            c_sources: ["spike/metal_readback.c", "zlib_shim.c"]
+            libs: ["z"]
+            frameworks: ["Metal", "Foundation"]
+        }
+    } }
+}

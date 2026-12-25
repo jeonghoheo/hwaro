@@ -19,3 +19,6 @@ out*/
 # macOS
 .DS_Store
 *.log
+
+# Blood compiler cache
+.blood/

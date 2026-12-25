@@ -1,0 +1,129 @@
+namespace hwaro_tools.spike.unix_socket_ping
+
+// Spike: talk to the hwaro daemon unix-socket protocol with std-only Blood APIs.
+// Protocol (stage3/src/main.rs dispatch): one JSON object per line; {"op":"ping"} answers
+// {"ok":true,"pong":true,"pid":<u32>,"uptime_ms":<u64>} + "\n" on the same connection.
+// Uses std.sys.Unix.connect + std.sys.Net.send / recv_upto / close_quiet; no FFI.
+//
+//   blood run tools/blood/spike/unix_socket_ping.blood -- run/hwaro.sock
+//   HWARO_SOCK=run/hwaro.sock blood run tools/blood/spike/unix_socket_ping.blood
+//
+// Exit 0 when the reply line carries "pong":true, 1 otherwise.
+
+priv fn send_all(raw: i32, data: [u8]) needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        std.sys.Net.send(f, data)?
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => (),
+    }
+}
+
+/// Reads until the first '\n' (or EOF) into buf; returns the bytes received.
+priv fn recv_line(raw: i32, mut buf: std.bytes.Bytes, max_bytes: u64) -> u64 needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        let more = true
+        while more {
+            let n = std.sys.Net.recv_upto(f, mut buf, max_bytes)?
+            if n == 0 {
+                more = false
+            } else {
+                let nl = std.bytes.find_byte(buf.view_of(), 0, buf.len(), '\n')
+                if nl < buf.len() { more = false }
+            }
+        }
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => buf.len(),
+    }
+}
+
+priv fn close_raw(raw: i32) needs { std.sys.Net } {
+    let f = std.os.from_raw(raw)
+    std.sys.Net.close_quiet(move f)
+}
+
+/// Connects to `sock`, sends {"op":"ping"} and returns the response line.
+pub fn ping_path(sock: str) -> Result<str, str> needs { std.sys.Unix, std.sys.Net } {
+    let fd: Option<std.os.Fd> = try {
+        .Some(std.sys.Unix.connect(sock)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match fd {
+        .None => .Err("connect failed: ${sock}"),
+        .Some(c) => {
+            let raw = std.os.into_raw(move c)
+            let req = "{\"op\":\"ping\"}\n"
+            let bytes = std.bytes.of_str(req)
+            let buf = std.bytes.Bytes.with_capacity(4096)
+            let out: Result<str, str> = try {
+                send_all(raw, bytes.view_of())?
+                let _ = recv_line(raw, mut buf, 4096)?
+                .Ok(buf.to_str() ?? "")
+            } catch {
+                std.sys.IoError { .. } => .Err("io error on ${sock}"),
+            }
+            close_raw(raw)
+            out
+        },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Unix, std.sys.Net, std.sys.Stdio, std.sys.Env } {
+    let argv = std.os.args()
+    let env_sock = std.sys.Env.var("HWARO_SOCK") ?? "run/hwaro.sock"
+    let sock = argv.get_cloned(0) ?? env_sock
+    match ping_path(sock) {
+        .Ok(line) => {
+            let ok = line.contains("\"pong\":true")
+            let verdict = if ok { "OK pong=true" } else { "FAIL no pong=true" }
+            let out = ""
+            out.push("unix_socket_ping: sock=${sock}\n")
+            out.push("unix_socket_ping: request={\"op\":\"ping\"}\n")
+            out.push("unix_socket_ping: response=${line.trim()}\n")
+            out.push("unix_socket_ping: ${verdict}\n")
+            let wrote: bool = try {
+                std.sys.Stdio.write_out(out)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            if ok && wrote { 0 } else { 1 }
+        },
+        .Err(msg) => {
+            std.sys.Stdio.eprintln("unix_socket_ping: FAIL ${msg}")
+            1
+        },
+    }
+}
+
+test "socketpair framing carries the ping line" {
+    provide { std.sys.Host } {
+        let pair = std.sys.Unix.pair()?
+        let a = pair.0
+        let b = pair.1
+        let raw_a = std.os.into_raw(move a)
+        let raw_b = std.os.into_raw(move b)
+        let req = std.bytes.of_str("{\"op\":\"ping\"}\n")
+        send_all(raw_a, req.view_of())?
+        let buf = std.bytes.Bytes.with_capacity(256)
+        let _ = recv_line(raw_b, mut buf, 256)?
+        close_raw(raw_a)
+        close_raw(raw_b)
+        let text = buf.to_str() ?? ""
+        assert text == "{\"op\":\"ping\"}\n"
+    }
+}

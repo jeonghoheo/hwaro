@@ -1,0 +1,53 @@
+namespace hwaro_tools.md5
+
+// Shared MD5 helper for the Blood measurement ports. std.crypto.md5 is present in the
+// v0.0.22 stdlib (std.sig: fn std.crypto.md5(data: [u8]) -> [u8; 16]); this module wraps
+// it with lowercase hex output and a file helper. Test vectors:
+//   ""    -> d41d8cd98f00b204e9800998ecf8427e
+//   "abc" -> 900150983cd24fb0d6963f7d28e17f72
+
+priv const HEX: str = "0123456789abcdef"
+
+/// Lowercase hex MD5 of raw bytes (matches Node crypto.createHash("md5").update(b).digest("hex")).
+pub fn hex(data: [u8]) -> str {
+    let d = std.crypto.md5(data)
+    let out = ""
+    for i in 0..16 {
+        let b = d[i]
+        std.text.push_byte(mut out, HEX.byte((b >> 4).to_u64()))
+        std.text.push_byte(mut out, HEX.byte((b & 15).to_u64()))
+    }
+    out
+}
+
+/// Lowercase hex MD5 of a UTF-8 string's bytes.
+pub fn hex_str(s: str) -> str {
+    hex(std.bytes.of_str(s).view_of())
+}
+
+/// Lowercase hex MD5 of a file's bytes; fails with std.sys.IoError when unreadable.
+pub fn file_hex(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = std.sys.Fs.read(path)?
+    hex(b.view_of())
+}
+
+test "md5 empty and abc test vectors" {
+    assert hex_str("") == "d41d8cd98f00b204e9800998ecf8427e"
+    assert hex_str("abc") == "900150983cd24fb0d6963f7d28e17f72"
+}
+
+test "md5 known extra vector and 16-byte digest length" {
+    assert hex_str("message digest") == "f96b697d7cb7938d525a2f31aaf161d0"
+    assert hex_str("The quick brown fox jumps over the lazy dog") == "9e107d9d372bb6826bd81d3542a419d6"
+    let d = std.crypto.md5(std.bytes.of_str("abc").view_of())
+    assert d.len() == 16
+}
+
+test "md5 hex_str of longer input crosses block boundaries" {
+    let s = "abcdefghijklmnopqrstuvwxyz"
+    assert hex_str(s) == "c3fcd3d76192e4007dfb496cca67e13b"
+    let s2 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    assert hex_str(s2) == "d174ab98d277d9f5a5611c2c9f419d9f"
+    let s3 = "12345678901234567890123456789012345678901234567890123456789012345678901234567890"
+    assert hex_str(s3) == "57edf4a22be3c955ac49da2e2107b67a"
+}

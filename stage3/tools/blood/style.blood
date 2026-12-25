@@ -1,0 +1,1483 @@
+namespace hwaro_tools.style
+
+// Hwaro style-spec pilot tool (adopted round cute_v1 C: impression / matte-clay texture / composition).
+// Loads stage3/styles/rena_clay_v1.json with std.json.Cursor, validates it and converts the approved
+// leaves into deterministic builder/scene input parameters (fixed key order).
+//
+//   cd stage3/tools/blood && blood run hwaro_tools.style.main -- <root> <spec> <mode> [out]
+//     root  repo root (hwaro/) holding stage3/ ; pass ../../.. from stage3/tools/blood
+//     spec  style spec path relative to root (default stage3/styles/rena_clay_v1.json) or absolute
+//     mode  verify (default) | convert
+//     out   convert only: output path relative to root (or absolute); omitted -> JSON on stdout
+//
+// Validation refuses: missing required fields, candidate md5 mismatch (actual file / generation_record),
+// unapproved items carrying a value or used as confirmed conversion input, rejected-round
+// (pilot cut1 color1) references in basis.
+// Exit codes: 0 ok; 1 refused; 2 usage.
+
+pub const SCHEMA: str = "hwaro.style/1"
+pub const OUT_SCHEMA: str = "hwaro.style.inputs/1"
+pub const DEFAULT_ROOT: str = "../../.."
+pub const DEFAULT_SPEC: str = "stage3/styles/rena_clay_v1.json"
+// Rejected pilot cut1 (color1) artifacts: docs/design/pilot-12s-v1-design-spec.md §8 "기준 아님".
+pub const REJECTED_TOKEN: str = "color1"
+pub const REJECTED_MD5_PNG: str = "81d3f2aa50d38221cb43da3edd73f5ab"
+pub const REJECTED_MD5_GLB: str = "a8789e9c4c693700a2cd78dfad83e60d"
+
+pub enum StyleError { Msg(str) }
+
+pub enum Val { Null, Bool(bool), U64(u64), F64(f64), Str(str), F64s(Vec<f64>) }
+
+pub struct Leaf {
+    pub path: str,
+    pub val: Val,
+    pub source: str,
+    pub approval: str,
+}
+
+pub struct Spec {
+    pub id: str,
+    pub schema: str,
+    pub basis_round: str,
+    pub basis_candidate: str,
+    pub basis_file: str,
+    pub basis_md5: str,
+    pub generation_record: str,
+    pub design_spec: str,
+    pub leaves: Vec<Leaf>,
+    pub unapproved_ids: Vec<str>,
+    pub issues: Vec<str>,
+}
+
+pub struct BasisRef {
+    pub file: str,
+    pub md5: str,
+    pub generation_record: str,
+    pub round: str,
+    pub candidate: str,
+}
+
+pub struct RunRes {
+    pub exit_code: u8,
+    pub stdout: str,
+}
+
+pub struct KV {
+    pub k: str,
+    pub v: SJ,
+}
+
+pub enum SJ {
+    Null,
+    Bool(bool),
+    Int(u64),
+    Num(f64),
+    Str(str),
+    Arr(Vec<SJ>),
+    Obj(Vec<KV>),
+}
+
+// ---------------------------------------------------------------- json cursor helpers
+
+priv fn jopt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let r: Option<std.json.Cursor> = c.get_field(key) ?? .None
+    r
+}
+
+priv fn jkind(c: std.json.Cursor) -> Option<std.json.Kind> {
+    let r: Option<std.json.Kind> = try { .Some(c.kind()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn j_str_opt(c: std.json.Cursor) -> Option<str> {
+    let r: Option<str> = try { .Some(c.as_str()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn j_u64_opt(c: std.json.Cursor) -> Option<u64> {
+    let r: Option<u64> = try { .Some(c.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn j_f64_opt(c: std.json.Cursor) -> Option<f64> {
+    let r: Option<f64> = try { .Some(c.as_f64()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn j_bool_opt(c: std.json.Cursor) -> Option<bool> {
+    let r: Option<bool> = try { .Some(c.as_bool()?) } catch { std.json.Bad { .. } => .None }
+    r
+}
+
+priv fn opt_child_str(c: std.json.Cursor, key: str) -> str {
+    match jopt(c, key) {
+        .Some(vc) => j_str_opt(vc) ?? "",
+        .None => "",
+    }
+}
+
+priv fn val_of(c: std.json.Cursor) -> Option<Val> {
+    match jkind(c) {
+        .Some(kind) => match kind {
+            std.json.Kind.Null => .Some(Val.Null),
+            std.json.Kind.Bool => match j_bool_opt(c) {
+                .Some(v) => .Some(Val.Bool(v)),
+                .None => .None,
+            },
+            std.json.Kind.Number => {
+                let raw_opt: Option<str> = try {
+                    let b = c.raw()?
+                    .Some(std.bytes.to_str(b)?)
+                } catch {
+                    std.json.Bad { .. } | std.Malformed { .. } => .None,
+                }
+                match raw_opt {
+                    .Some(raw) => {
+                        if raw.contains(".") || raw.contains("e") || raw.contains("E") {
+                            match j_f64_opt(c) {
+                                .Some(v) => .Some(Val.F64(v)),
+                                .None => .None,
+                            }
+                        } else {
+                            match j_u64_opt(c) {
+                                .Some(v) => .Some(Val.U64(v)),
+                                .None => .None,
+                            }
+                        }
+                    },
+                    .None => .None,
+                }
+            },
+            std.json.Kind.Str => match j_str_opt(c) {
+                .Some(v) => .Some(Val.Str(v)),
+                .None => .None,
+            },
+            std.json.Kind.Array => {
+                let out = Vec.new<f64>()
+                let it = c.clone()
+                let ok = true
+                let go = true
+                while go {
+                    let nx: Option<std.json.Cursor> = try { it.next_elem()? } catch { std.json.Bad { .. } => .None }
+                    match nx {
+                        .Some(el) => match j_f64_opt(el) {
+                            .Some(v) => out.push(v),
+                            .None => {
+                                ok = false
+                                go = false
+                            },
+                        },
+                        .None => go = false,
+                    }
+                }
+                if ok {
+                    .Some(Val.F64s(out))
+                } else {
+                    .None
+                }
+            },
+            std.json.Kind.Object => .None,
+        },
+        .None => .None,
+    }
+}
+
+priv fn val_is_null(v: Val) -> bool {
+    match v {
+        Val.Null => true,
+        _ => false,
+    }
+}
+
+priv fn as_f64(v: Val) -> Option<f64> {
+    match v {
+        Val.F64(x) => .Some(x),
+        Val.U64(x) => .Some(x.to_f64()),
+        _ => .None,
+    }
+}
+
+priv fn as_str(v: Val) -> Option<str> {
+    match v {
+        Val.Str(s) => .Some(s.clone()),
+        _ => .None,
+    }
+}
+
+// ---------------------------------------------------------------- leaf reading
+
+/// Reads one leaf object {value, source, approval}. Unapproved leaves must carry a null value.
+priv fn read_leaf_at(c: std.json.Cursor, path: str, mut errs: Vec<str>) -> Option<Leaf> {
+    let before = errs.len()
+    match jkind(c) {
+        .Some(std.json.Kind.Object) => (),
+        _ => errs.push("${path}: expected leaf object {value, source, approval}"),
+    }
+    let mut_value = Val.Null
+    match jopt(c, "value") {
+        .Some(vc) => match val_of(vc) {
+            .Some(v) => mut_value = v,
+            .None => errs.push("${path}: unsupported value"),
+        },
+        .None => errs.push("${path}: missing value"),
+    }
+    let mut_source = ""
+    match jopt(c, "source") {
+        .Some(sc) => match j_str_opt(sc) {
+            .Some(s) => mut_source = s,
+            .None => errs.push("${path}: source must be a string"),
+        },
+        .None => errs.push("${path}: missing source"),
+    }
+    if mut_source.len() == 0 && errs.len() == before {
+        errs.push("${path}: empty source")
+    }
+    let mut_approval = ""
+    match jopt(c, "approval") {
+        .Some(ac) => match j_str_opt(ac) {
+            .Some(s) => mut_approval = s,
+            .None => errs.push("${path}: approval must be a string"),
+        },
+        .None => errs.push("${path}: missing approval"),
+    }
+    if mut_approval.len() > 0 && mut_approval != "approved" && mut_approval != "unapproved" {
+        errs.push("${path}: approval must be approved|unapproved (got ${mut_approval})")
+    }
+    if errs.len() != before {
+        return .None
+    }
+    if mut_approval == "unapproved" && !val_is_null(mut_value) {
+        errs.push("${path}: unapproved item must not carry a confirmed value")
+        return .None
+    }
+    .Some(Leaf { path: path.clone(), val: mut_value.clone(), source: mut_source.clone(), approval: mut_approval.clone() })
+}
+
+priv fn child_leaf(parent: std.json.Cursor, key: str, path: str, mut errs: Vec<str>) -> Option<Leaf> {
+    match jopt(parent, key) {
+        .Some(c) => read_leaf_at(c, path.clone(), mut errs),
+        .None => {
+            errs.push("missing field: ${path}")
+            .None
+        },
+    }
+}
+
+priv fn add_leaf(o: Option<Leaf>, mut leaves: Vec<Leaf>) {
+    match o {
+        .Some(l) => leaves.push(l.clone()),
+        .None => (),
+    }
+}
+
+pub fn find_in(leaves: Vec<Leaf>, path: str) -> Option<Leaf> {
+    let i: u64 = 0
+    while i < leaves.len() {
+        if leaves[i].path == path {
+            return .Some(leaves[i].clone())
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn find_leaf(spec: Spec, path: str) -> Option<Leaf> {
+    find_in(spec.leaves, path)
+}
+
+// ---------------------------------------------------------------- validation
+
+priv fn rejected_hit(s: str) -> bool {
+    if s.len() == 0 {
+        return false
+    }
+    if s.contains(REJECTED_TOKEN) {
+        return true
+    }
+    if s.contains(REJECTED_MD5_PNG) {
+        return true
+    }
+    if s.contains(REJECTED_MD5_GLB) {
+        return true
+    }
+    false
+}
+
+priv fn is_md5_hex(s: str) -> bool {
+    if s.len() != 32 {
+        return false
+    }
+    let i: u64 = 0
+    while i < 32 {
+        let b = s.byte(i)
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+        if !ok {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+pub fn count_approved(spec: Spec) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < spec.leaves.len() {
+        if spec.leaves[i].approval == "approved" {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
+
+pub fn count_unapproved_leaves(spec: Spec) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < spec.leaves.len() {
+        if spec.leaves[i].approval == "unapproved" {
+            n += 1
+        }
+        i += 1
+    }
+    n
+}
+
+pub fn load_spec(text: str, actual_md5: Option<str>, gr_text: Option<str>) -> Spec {
+    let leaves = Vec.new<Leaf>()
+    let issues = Vec.new<str>()
+    let unapproved_ids = Vec.new<str>()
+    let mut_id = ""
+    let mut_schema = ""
+    let mut_round = ""
+    let mut_candidate = ""
+    let mut_file = ""
+    let mut_md5 = ""
+    let mut_design_spec = ""
+    let mut_gr = ""
+
+    let bytes = std.bytes.of_str(text.clone())
+    let root = std.json.Cursor.new(bytes.view_of())
+    let root_ok = match jkind(root) {
+        .Some(std.json.Kind.Object) => true,
+        _ => false,
+    }
+    if !root_ok {
+        issues.push("spec root must be a JSON object")
+        return Spec {
+            id: "",
+            schema: "",
+            basis_round: "",
+            basis_candidate: "",
+            basis_file: "",
+            basis_md5: "",
+            generation_record: "",
+            design_spec: "",
+            leaves: leaves.clone(),
+            unapproved_ids: unapproved_ids.clone(),
+            issues: issues.clone(),
+        }
+    }
+    mut_schema = opt_child_str(root, "schema")
+    if mut_schema.len() == 0 {
+        issues.push("missing field: schema")
+    } else if mut_schema != SCHEMA {
+        issues.push("schema must be ${SCHEMA} (got ${mut_schema})")
+    }
+    mut_id = opt_child_str(root, "id")
+    if mut_id.len() == 0 {
+        issues.push("missing field: id")
+    }
+
+    match jopt(root, "basis") {
+        .Some(b) => {
+            mut_round = opt_child_str(b, "round")
+            mut_candidate = opt_child_str(b, "candidate")
+            mut_file = opt_child_str(b, "file")
+            mut_md5 = opt_child_str(b, "md5")
+            mut_gr = opt_child_str(b, "generation_record")
+            mut_design_spec = opt_child_str(b, "design_spec")
+        },
+        .None => issues.push("missing field: basis"),
+    }
+    if mut_round.len() == 0 {
+        issues.push("missing field: basis.round")
+    }
+    if mut_candidate.len() == 0 {
+        issues.push("missing field: basis.candidate")
+    }
+    if mut_file.len() == 0 {
+        issues.push("missing field: basis.file")
+    }
+    if mut_md5.len() == 0 {
+        issues.push("missing field: basis.md5")
+    }
+    if mut_gr.len() == 0 {
+        issues.push("missing field: basis.generation_record")
+    }
+    if mut_design_spec.len() == 0 {
+        issues.push("missing field: basis.design_spec")
+    }
+
+    if rejected_hit(mut_round.clone()) {
+        issues.push("rejected round reference in basis.round: ${mut_round}")
+    }
+    if rejected_hit(mut_candidate.clone()) {
+        issues.push("rejected round reference in basis.candidate: ${mut_candidate}")
+    }
+    if rejected_hit(mut_file.clone()) {
+        issues.push("rejected round reference in basis.file: ${mut_file}")
+    }
+    if rejected_hit(mut_md5.clone()) {
+        issues.push("rejected round reference in basis.md5: ${mut_md5}")
+    }
+    if rejected_hit(mut_gr.clone()) {
+        issues.push("rejected round reference in basis.generation_record: ${mut_gr}")
+    }
+    if mut_md5.len() > 0 && !is_md5_hex(mut_md5.clone()) {
+        issues.push("basis.md5 must be 32 lowercase hex chars: ${mut_md5}")
+    }
+
+    match jopt(root, "generation") {
+        .Some(g) => {
+            add_leaf(child_leaf(g, "model", "generation.model", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "method", "generation.method", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "strength", "generation.strength", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "seed", "generation.seed", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "sampler", "generation.sampler", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "steps", "generation.steps", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "cfg", "generation.cfg", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "seed_mode", "generation.seed_mode", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "batch", "generation.batch", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "width", "generation.width", mut issues), mut leaves)
+            add_leaf(child_leaf(g, "height", "generation.height", mut issues), mut leaves)
+        },
+        .None => issues.push("missing field: generation"),
+    }
+
+    match jopt(root, "toon") {
+        .Some(t) => {
+            add_leaf(child_leaf(t, "on", "toon.on", mut issues), mut leaves)
+            add_leaf(child_leaf(t, "bands", "toon.bands", mut issues), mut leaves)
+            add_leaf(child_leaf(t, "softness", "toon.softness", mut issues), mut leaves)
+        },
+        .None => issues.push("missing field: toon"),
+    }
+
+    match jopt(root, "clay") {
+        .Some(t) => {
+            add_leaf(child_leaf(t, "on", "clay.on", mut issues), mut leaves)
+            add_leaf(child_leaf(t, "wrap", "clay.wrap", mut issues), mut leaves)
+            add_leaf(child_leaf(t, "grain", "clay.grain", mut issues), mut leaves)
+            add_leaf(child_leaf(t, "grain_scale", "clay.grain_scale", mut issues), mut leaves)
+            add_leaf(child_leaf(t, "rim", "clay.rim", mut issues), mut leaves)
+        },
+        .None => issues.push("missing field: clay"),
+    }
+
+    match jopt(root, "scene") {
+        .Some(s) => {
+            match jopt(s, "grade") {
+                .Some(g) => {
+                    add_leaf(child_leaf(g, "aa", "scene.grade.aa", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "exposure", "scene.grade.exposure", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "tonemap", "scene.grade.tonemap", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "bloom", "scene.grade.bloom", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "bloom_threshold", "scene.grade.bloom_threshold", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "brightness", "scene.grade.brightness", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "contrast", "scene.grade.contrast", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "saturation", "scene.grade.saturation", mut issues), mut leaves)
+                    add_leaf(child_leaf(g, "vignette", "scene.grade.vignette", mut issues), mut leaves)
+                },
+                .None => issues.push("missing field: scene.grade"),
+            }
+            match jopt(s, "light") {
+                .Some(l) => {
+                    add_leaf(child_leaf(l, "dir", "scene.light.dir", mut issues), mut leaves)
+                    add_leaf(child_leaf(l, "color", "scene.light.color", mut issues), mut leaves)
+                    add_leaf(child_leaf(l, "intensity", "scene.light.intensity", mut issues), mut leaves)
+                    add_leaf(child_leaf(l, "ambient", "scene.light.ambient", mut issues), mut leaves)
+                    add_leaf(child_leaf(l, "shadow", "scene.light.shadow", mut issues), mut leaves)
+                },
+                .None => issues.push("missing field: scene.light"),
+            }
+            match jopt(s, "camera") {
+                .Some(cam) => {
+                    add_leaf(child_leaf(cam, "fov", "scene.camera.fov", mut issues), mut leaves)
+                    add_leaf(child_leaf(cam, "distance", "scene.camera.distance", mut issues), mut leaves)
+                    add_leaf(child_leaf(cam, "eye", "scene.camera.eye", mut issues), mut leaves)
+                    add_leaf(child_leaf(cam, "look", "scene.camera.look", mut issues), mut leaves)
+                    add_leaf(child_leaf(cam, "distance_low", "scene.camera.distance_low", mut issues), mut leaves)
+                    add_leaf(child_leaf(cam, "eye_low", "scene.camera.eye_low", mut issues), mut leaves)
+                    add_leaf(child_leaf(cam, "look_low", "scene.camera.look_low", mut issues), mut leaves)
+                },
+                .None => issues.push("missing field: scene.camera"),
+            }
+            add_leaf(child_leaf(s, "clear", "scene.clear", mut issues), mut leaves)
+        },
+        .None => issues.push("missing field: scene"),
+    }
+
+    match jopt(root, "builder") {
+        .Some(b) => {
+            add_leaf(child_leaf(b, "head_normal_strength", "builder.head_normal_strength", mut issues), mut leaves)
+            match jopt(b, "palette") {
+                .Some(p) => {
+                    let names = ["p3_skin", "p3_eye_light", "p3_eye_iris", "p3_eye_pupil", "p3_feature", "p3_lips", "p3_hair", "p3_hair_fine", "p3_stud", "p3_knit", "p3_coat"]
+                    for name in names {
+                        match jopt(p, name.clone()) {
+                            .Some(slot) => {
+                                let base = "builder.palette.${name}"
+                                add_leaf(child_leaf(slot, "hex", "${base}.hex", mut issues), mut leaves)
+                                add_leaf(child_leaf(slot, "roughness", "${base}.roughness", mut issues), mut leaves)
+                                add_leaf(child_leaf(slot, "normal", "${base}.normal", mut issues), mut leaves)
+                            },
+                            .None => issues.push("missing field: builder.palette.${name}"),
+                        }
+                    }
+                },
+                .None => issues.push("missing field: builder.palette"),
+            }
+        },
+        .None => issues.push("missing field: builder"),
+    }
+
+    match jopt(root, "unapproved_dimensions") {
+        .Some(ud) => {
+            let is_array = match jkind(ud) {
+                .Some(std.json.Kind.Array) => true,
+                _ => false,
+            }
+            if !is_array {
+                issues.push("unapproved_dimensions must be an array")
+            } else {
+                let it = ud.clone()
+                let go = true
+                let idx: u64 = 0
+                while go {
+                    let nx: Option<std.json.Cursor> = try { it.next_elem()? } catch { std.json.Bad { .. } => .None }
+                    match nx {
+                        .Some(el) => {
+                            let d_id = opt_child_str(el, "id")
+                            if d_id.len() == 0 {
+                                issues.push("unapproved_dimensions[${idx}]: missing id")
+                            }
+                            let d_approval = opt_child_str(el, "approval")
+                            if d_approval != "unapproved" {
+                                issues.push("unapproved_dimensions[${d_id}]: approval must be unapproved")
+                            }
+                            let d_source = opt_child_str(el, "source")
+                            if d_source.len() == 0 {
+                                issues.push("unapproved_dimensions[${d_id}]: missing source")
+                            }
+                            match jopt(el, "value") {
+                                .Some(vc) => match val_of(vc) {
+                                    .Some(v) => {
+                                        if !val_is_null(v) {
+                                            issues.push("unapproved dimension must not carry a confirmed value: ${d_id}")
+                                        }
+                                    },
+                                    .None => issues.push("unapproved_dimensions[${d_id}]: unsupported value"),
+                                },
+                                .None => issues.push("unapproved_dimensions[${d_id}]: missing value (use null)"),
+                            }
+                            if d_id.len() > 0 {
+                                unapproved_ids.push(d_id.clone())
+                            }
+                            idx += 1
+                        },
+                        .None => go = false,
+                    }
+                }
+            }
+        },
+        .None => issues.push("missing field: unapproved_dimensions"),
+    }
+
+    match actual_md5 {
+        .Some(a) => {
+            if mut_md5.len() > 0 && a != mut_md5 {
+                issues.push("basis md5 mismatch: declared=${mut_md5} actual=${a}")
+            }
+        },
+        .None => issues.push("basis file unreadable: ${mut_file}"),
+    }
+    match gr_text {
+        .Some(t) => {
+            if mut_md5.len() > 0 && !t.contains(mut_md5.clone()) {
+                issues.push("generation_record does not record md5 ${mut_md5}")
+            }
+            match find_in(leaves, "generation.seed") {
+                .Some(l) => match l.val {
+                    Val.U64(seed) => {
+                        if !t.contains("${seed}") {
+                            issues.push("generation_record does not record seed ${seed}")
+                        }
+                    },
+                    _ => (),
+                },
+                .None => (),
+            }
+        },
+        .None => issues.push("generation_record unreadable: ${mut_gr}"),
+    }
+
+    Spec {
+        id: mut_id.clone(),
+        schema: mut_schema.clone(),
+        basis_round: mut_round.clone(),
+        basis_candidate: mut_candidate.clone(),
+        basis_file: mut_file.clone(),
+        basis_md5: mut_md5.clone(),
+        generation_record: mut_gr.clone(),
+        design_spec: mut_design_spec.clone(),
+        leaves: leaves.clone(),
+        unapproved_ids: unapproved_ids.clone(),
+        issues: issues.clone(),
+    }
+}
+
+// ---------------------------------------------------------------- conversion
+
+priv fn approved_leaf(spec: Spec, path: str) -> Leaf fails { StyleError } {
+    match find_leaf(spec, path.clone()) {
+        .None => fail .Msg("missing field: ${path}"),
+        .Some(l) => {
+            if l.approval != "approved" {
+                fail .Msg("refusing unapproved item as confirmed input: ${path}")
+            }
+            l
+        },
+    }
+}
+
+priv fn get_num(spec: Spec, path: str) -> f64 fails { StyleError } {
+    let l = approved_leaf(spec, path.clone())?
+    match as_f64(l.val) {
+        .Some(v) => v,
+        .None => fail .Msg("expected number at ${path}"),
+    }
+}
+
+priv fn get_int(spec: Spec, path: str) -> u64 fails { StyleError } {
+    let l = approved_leaf(spec, path.clone())?
+    match l.val {
+        Val.U64(v) => v,
+        _ => fail .Msg("expected integer at ${path}"),
+    }
+}
+
+priv fn get_str(spec: Spec, path: str) -> str fails { StyleError } {
+    let l = approved_leaf(spec, path.clone())?
+    match l.val {
+        Val.Str(s) => s,
+        _ => fail .Msg("expected string at ${path}"),
+    }
+}
+
+priv fn get_str_or_null(spec: Spec, path: str) -> Option<str> fails { StyleError } {
+    let l = approved_leaf(spec, path.clone())?
+    match l.val {
+        Val.Str(s) => .Some(s),
+        Val.Null => .None,
+        _ => fail .Msg("expected string or null at ${path}"),
+    }
+}
+
+priv fn get_bool(spec: Spec, path: str) -> bool fails { StyleError } {
+    let l = approved_leaf(spec, path.clone())?
+    match l.val {
+        Val.Bool(v) => v,
+        _ => fail .Msg("expected bool at ${path}"),
+    }
+}
+
+priv fn get_nums(spec: Spec, path: str) -> Vec<f64> fails { StyleError } {
+    let l = approved_leaf(spec, path.clone())?
+    match l.val {
+        Val.F64s(xs) => xs,
+        _ => fail .Msg("expected number array at ${path}"),
+    }
+}
+
+priv fn s_str(s: str) -> SJ { SJ.Str(s.clone()) }
+
+priv fn s_int(v: u64) -> SJ { SJ.Int(v) }
+
+priv fn s_num(v: f64) -> SJ { SJ.Num(v) }
+
+priv fn s_bool(v: bool) -> SJ { SJ.Bool(v) }
+
+priv fn s_opt_str(o: Option<str>) -> SJ {
+    match o {
+        .Some(s) => SJ.Str(s.clone()),
+        .None => SJ.Null,
+    }
+}
+
+priv fn s_nums(xs: Vec<f64>) -> SJ {
+    let a = Vec.new<SJ>()
+    let i: u64 = 0
+    while i < xs.len() {
+        a.push(SJ.Num(xs[i]))
+        i += 1
+    }
+    SJ.Arr(a)
+}
+
+priv fn kv(k: str, v: SJ) -> KV {
+    KV { k: k.clone(), v: v.clone() }
+}
+
+/// Converts the spec into deterministic builder/scene input parameters.
+/// Refuses invalid specs and any unapproved leaf that a conversion input would consume.
+pub fn convert(spec: Spec) -> str fails { StyleError } {
+    if spec.issues.len() > 0 {
+        fail .Msg("invalid spec: ${spec.issues[0]}")
+    }
+
+    let gen = Vec.new<KV>()
+    gen.push(kv("model", s_str(get_str(spec, "generation.model")?)))
+    gen.push(kv("method", s_str(get_str(spec, "generation.method")?)))
+    gen.push(kv("strength", s_num(get_num(spec, "generation.strength")?)))
+    gen.push(kv("seed", s_int(get_int(spec, "generation.seed")?)))
+    gen.push(kv("sampler", s_str(get_str(spec, "generation.sampler")?)))
+    gen.push(kv("steps", s_int(get_int(spec, "generation.steps")?)))
+    gen.push(kv("cfg", s_num(get_num(spec, "generation.cfg")?)))
+    gen.push(kv("seed_mode", s_str(get_str(spec, "generation.seed_mode")?)))
+    gen.push(kv("batch", s_int(get_int(spec, "generation.batch")?)))
+    gen.push(kv("width", s_int(get_int(spec, "generation.width")?)))
+    gen.push(kv("height", s_int(get_int(spec, "generation.height")?)))
+
+    let bld = Vec.new<KV>()
+    bld.push(kv("head_normal_strength", s_num(get_num(spec, "builder.head_normal_strength")?)))
+    let names = ["p3_skin", "p3_eye_light", "p3_eye_iris", "p3_eye_pupil", "p3_feature", "p3_lips", "p3_hair", "p3_hair_fine", "p3_stud", "p3_knit", "p3_coat"]
+    let order = Vec.new<SJ>()
+    let pal = Vec.new<KV>()
+    for name in names {
+        order.push(SJ.Str(name.clone()))
+        let slot = Vec.new<KV>()
+        slot.push(kv("hex", s_str(get_str(spec, "builder.palette.${name}.hex")?)))
+        slot.push(kv("roughness", s_num(get_num(spec, "builder.palette.${name}.roughness")?)))
+        slot.push(kv("normal", s_opt_str(get_str_or_null(spec, "builder.palette.${name}.normal")?)))
+        pal.push(kv(name.clone(), SJ.Obj(slot)))
+    }
+    bld.push(kv("palette_order", SJ.Arr(order)))
+    bld.push(kv("palette", SJ.Obj(pal)))
+
+    let t_on = get_bool(spec, "toon.on")?
+    let t_bands = get_num(spec, "toon.bands")?
+    let t_soft = get_num(spec, "toon.softness")?
+    let c_on = get_bool(spec, "clay.on")?
+    let c_wrap = get_num(spec, "clay.wrap")?
+    let c_grain = get_num(spec, "clay.grain")?
+    let c_scale = get_num(spec, "clay.grain_scale")?
+    let c_rim = get_num(spec, "clay.rim")?
+
+    let toon = Vec.new<KV>()
+    toon.push(kv("on", s_bool(t_on)))
+    toon.push(kv("bands", s_num(t_bands)))
+    toon.push(kv("softness", s_num(t_soft)))
+    let cl = Vec.new<KV>()
+    cl.push(kv("on", s_bool(c_on)))
+    cl.push(kv("wrap", s_num(c_wrap)))
+    cl.push(kv("grain", s_num(c_grain)))
+    cl.push(kv("grainScale", s_num(c_scale)))
+    cl.push(kv("rim", s_num(c_rim)))
+
+    // engine uniform per stage3/src/engine.rs ClayCfg::uniform():
+    // c0 = [style_on, toon_on, bands, softness], c1 = clay.on ? [wrap, grain, scale, rim] : [0, 0, 9, 0]
+    let style_on = t_on || c_on
+    let c0 = Vec.new<SJ>()
+    c0.push(SJ.Num(if style_on { 1.0 } else { 0.0 }))
+    c0.push(SJ.Num(if t_on { 1.0 } else { 0.0 }))
+    c0.push(SJ.Num(t_bands))
+    c0.push(SJ.Num(t_soft))
+    let c1 = Vec.new<SJ>()
+    if c_on {
+        c1.push(SJ.Num(c_wrap))
+        c1.push(SJ.Num(c_grain))
+        c1.push(SJ.Num(c_scale))
+        c1.push(SJ.Num(c_rim))
+    } else {
+        c1.push(SJ.Num(0.0))
+        c1.push(SJ.Num(0.0))
+        c1.push(SJ.Num(9.0))
+        c1.push(SJ.Num(0.0))
+    }
+    let uni = Vec.new<KV>()
+    uni.push(kv("c0", SJ.Arr(c0)))
+    uni.push(kv("c1", SJ.Arr(c1)))
+    let kit = Vec.new<KV>()
+    kit.push(kv("toon", SJ.Obj(toon)))
+    kit.push(kv("clay", SJ.Obj(cl)))
+    kit.push(kv("engine_uniform", SJ.Obj(uni)))
+
+    let grade = Vec.new<KV>()
+    grade.push(kv("aa", s_int(get_int(spec, "scene.grade.aa")?)))
+    grade.push(kv("exposure", s_num(get_num(spec, "scene.grade.exposure")?)))
+    grade.push(kv("tonemap", s_str(get_str(spec, "scene.grade.tonemap")?)))
+    grade.push(kv("bloom", s_num(get_num(spec, "scene.grade.bloom")?)))
+    grade.push(kv("bloomThreshold", s_num(get_num(spec, "scene.grade.bloom_threshold")?)))
+    grade.push(kv("brightness", s_num(get_num(spec, "scene.grade.brightness")?)))
+    grade.push(kv("contrast", s_num(get_num(spec, "scene.grade.contrast")?)))
+    grade.push(kv("saturation", s_num(get_num(spec, "scene.grade.saturation")?)))
+    grade.push(kv("vignette", s_num(get_num(spec, "scene.grade.vignette")?)))
+
+    let light = Vec.new<KV>()
+    light.push(kv("dir", s_nums(get_nums(spec, "scene.light.dir")?)))
+    light.push(kv("color", s_nums(get_nums(spec, "scene.light.color")?)))
+    light.push(kv("intensity", s_num(get_num(spec, "scene.light.intensity")?)))
+    light.push(kv("ambient", s_num(get_num(spec, "scene.light.ambient")?)))
+    light.push(kv("shadow", s_bool(get_bool(spec, "scene.light.shadow")?)))
+
+    let cam = Vec.new<KV>()
+    cam.push(kv("fov", s_num(get_num(spec, "scene.camera.fov")?)))
+    cam.push(kv("distance", s_num(get_num(spec, "scene.camera.distance")?)))
+    cam.push(kv("eye", s_num(get_num(spec, "scene.camera.eye")?)))
+    cam.push(kv("look", s_nums(get_nums(spec, "scene.camera.look")?)))
+    cam.push(kv("distanceLow", s_num(get_num(spec, "scene.camera.distance_low")?)))
+    cam.push(kv("eyeLow", s_num(get_num(spec, "scene.camera.eye_low")?)))
+    cam.push(kv("lookLow", s_nums(get_nums(spec, "scene.camera.look_low")?)))
+
+    let scene = Vec.new<KV>()
+    scene.push(kv("kit_clay", SJ.Obj(kit)))
+    scene.push(kv("grade", SJ.Obj(grade)))
+    scene.push(kv("light", SJ.Obj(light)))
+    scene.push(kv("camera", SJ.Obj(cam)))
+    scene.push(kv("clear", s_nums(get_nums(spec, "scene.clear")?)))
+
+    let excl = Vec.new<SJ>()
+    let ui: u64 = 0
+    while ui < spec.unapproved_ids.len() {
+        excl.push(SJ.Str(spec.unapproved_ids[ui].clone()))
+        ui += 1
+    }
+
+    let basis = Vec.new<KV>()
+    basis.push(kv("round", s_str(spec.basis_round.clone())))
+    basis.push(kv("candidate", s_str(spec.basis_candidate.clone())))
+    basis.push(kv("file", s_str(spec.basis_file.clone())))
+    basis.push(kv("md5", s_str(spec.basis_md5.clone())))
+    basis.push(kv("design_spec", s_str(spec.design_spec.clone())))
+
+    let root = Vec.new<KV>()
+    root.push(kv("schema", s_str(OUT_SCHEMA)))
+    root.push(kv("style_id", s_str(spec.id.clone())))
+    root.push(kv("basis", SJ.Obj(basis)))
+    root.push(kv("generation", SJ.Obj(gen)))
+    root.push(kv("builder", SJ.Obj(bld)))
+    root.push(kv("scene", SJ.Obj(scene)))
+    root.push(kv("excluded_unapproved", SJ.Arr(excl)))
+
+    let out = ""
+    sj_write_pretty(mut out, SJ.Obj(root), 0)
+    out.push("\n")
+    out
+}
+
+// ---------------------------------------------------------------- json output writer
+
+pub fn squote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+/// Fixed 6-decimal f64 printed like a compact JSON number (trailing zeros and dot trimmed, -0 -> 0).
+pub fn push_num(mut out: str, v: f64) {
+    let t = ""
+    std.text.push_f64(mut t, v, 6)
+    let n = t.len()
+    while n > 1 && t.byte(n - 1) == '0' {
+        n -= 1
+    }
+    if n > 1 && t.byte(n - 1) == '.' {
+        n -= 1
+    }
+    if n == 2 && t.byte(0) == '-' && t.byte(1) == '0' {
+        std.text.push_byte(mut out, '0')
+    } else {
+        let i: u64 = 0
+        while i < n {
+            std.text.push_byte(mut out, t.byte(i))
+            i += 1
+        }
+    }
+}
+
+priv fn push_spaces(mut out: str, n: u64) {
+    let i: u64 = 0
+    while i < n {
+        std.text.push(mut out, " ")
+        i += 1
+    }
+}
+
+pub fn sj_write_pretty(mut out: str, j: SJ, ind: u64) {
+    match j {
+        SJ.Null => std.text.push(mut out, "null"),
+        SJ.Bool(v) => std.text.push(mut out, if v { "true" } else { "false" }),
+        SJ.Int(v) => std.text.push_u64(mut out, v),
+        SJ.Num(v) => push_num(mut out, v),
+        SJ.Str(v) => std.text.push(mut out, squote(v)),
+        SJ.Arr(xs) => {
+            if xs.len() == 0 {
+                std.text.push(mut out, "[]")
+            } else {
+                std.text.push(mut out, "[\n")
+                let i: u64 = 0
+                while i < xs.len() {
+                    push_spaces(mut out, ind + 2)
+                    sj_write_pretty(mut out, xs[i], ind + 2)
+                    if i + 1 < xs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "]")
+            }
+        },
+        SJ.Obj(kvs) => {
+            if kvs.len() == 0 {
+                std.text.push(mut out, "{}")
+            } else {
+                std.text.push(mut out, "{\n")
+                let i: u64 = 0
+                while i < kvs.len() {
+                    push_spaces(mut out, ind + 2)
+                    std.text.push(mut out, squote(kvs[i].k))
+                    std.text.push(mut out, ": ")
+                    sj_write_pretty(mut out, kvs[i].v, ind + 2)
+                    if i + 1 < kvs.len() {
+                        std.text.push(mut out, ",")
+                    }
+                    std.text.push(mut out, "\n")
+                    i += 1
+                }
+                push_spaces(mut out, ind)
+                std.text.push(mut out, "}")
+            }
+        },
+    }
+}
+
+// ---------------------------------------------------------------- cli
+
+pub fn read_file_opt(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let r: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    r
+}
+
+pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let r: Option<str> = try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    r
+}
+
+pub fn resolve_under(root: str, path: str) -> str {
+    if path.len() > 0 && path.byte(0) == '/' {
+        return path.clone()
+    }
+    if root.len() == 0 {
+        return path.clone()
+    }
+    "${root}/${path}"
+}
+
+pub fn read_basis(text: str) -> BasisRef {
+    let bytes = std.bytes.of_str(text.clone())
+    let root = std.json.Cursor.new(bytes.view_of())
+    match jopt(root, "basis") {
+        .Some(b) => BasisRef {
+            file: opt_child_str(b, "file"),
+            md5: opt_child_str(b, "md5"),
+            generation_record: opt_child_str(b, "generation_record"),
+            round: opt_child_str(b, "round"),
+            candidate: opt_child_str(b, "candidate"),
+        },
+        .None => BasisRef { file: "", md5: "", generation_record: "", round: "", candidate: "" },
+    }
+}
+
+pub fn verify_res(spec: Spec, actual_md5: Option<str>) -> RunRes {
+    let out = ""
+    let actual = match actual_md5 {
+        .Some(a) => a,
+        .None => "missing".clone(),
+    }
+    std.text.push(mut out, "STYLE_SPEC id=${spec.id} schema=${spec.schema} leaves=${spec.leaves.len()} approved=${count_approved(spec)} unapproved_leaves=${count_unapproved_leaves(spec)} unapproved_dims=${spec.unapproved_ids.len()} md5_declared=${spec.basis_md5} md5_actual=${actual}\n")
+    if spec.issues.len() == 0 {
+        std.text.push(mut out, "STYLE_SPEC OK id=${spec.id} issues=0\n")
+        return RunRes { exit_code: 0, stdout: out }
+    }
+    let i: u64 = 0
+    while i < spec.issues.len() {
+        std.text.push(mut out, "ISSUE ${spec.issues[i]}\n")
+        i += 1
+    }
+    std.text.push(mut out, "STYLE_SPEC FAIL id=${spec.id} issues=${spec.issues.len()}\n")
+    RunRes { exit_code: 1, stdout: out }
+}
+
+pub fn run_cli(root: str, spec_path: str, mode: str, out_path: str) -> RunRes needs { std.sys.Fs } {
+    let spec_full = resolve_under(root.clone(), spec_path.clone())
+    let text = match read_text_opt(spec_full.clone()) {
+        .Some(t) => t,
+        .None => return RunRes { exit_code: 1, stdout: "STYLE_SPEC FAIL cannot read spec ${spec_full}\n" },
+    }
+    let bref = read_basis(text.clone())
+    let actual_md5: Option<str> = match read_file_opt(resolve_under(root.clone(), bref.file.clone())) {
+        .Some(bytes) => .Some(hwaro_tools.md5.hex(bytes.view_of())),
+        .None => .None,
+    }
+    let gr_text = read_text_opt(resolve_under(root.clone(), bref.generation_record.clone()))
+    let spec = load_spec(text.clone(), actual_md5.clone(), gr_text.clone())
+
+    if mode == "verify" {
+        return verify_res(spec, actual_md5)
+    }
+    if mode == "convert" {
+        let conv_text = ""
+        let conv_err = ""
+        let ok = try {
+            conv_text = convert(spec)?
+            true
+        } catch {
+            StyleError.Msg(m) => {
+                conv_err = m
+                false
+            },
+        }
+        if !ok {
+            let msg = "STYLE_CONVERT FAIL id=${spec.id} issues=${spec.issues.len()} reason=${conv_err}\n"
+            return RunRes { exit_code: 1, stdout: msg }
+        }
+        if out_path.len() > 0 {
+            let full = resolve_under(root.clone(), out_path.clone())
+            let wrote = try { std.sys.Fs.write(full.clone(), std.bytes.of_str(conv_text.clone()))?; true } catch { std.sys.IoError { .. } => false }
+            if wrote {
+                let msg = "STYLE_CONVERT OK id=${spec.id} bytes=${conv_text.len()} out=${full} md5=${hwaro_tools.md5.hex_str(conv_text.clone())}\n"
+                return RunRes { exit_code: 0, stdout: msg }
+            }
+            let msg = "STYLE_CONVERT FAIL id=${spec.id} cannot write ${full}\n"
+            return RunRes { exit_code: 1, stdout: msg }
+        }
+        return RunRes { exit_code: 0, stdout: conv_text }
+    }
+    let msg = "usage: blood run hwaro_tools.style.main -- <root> <spec> <verify|convert> [out]\nSTYLE_USAGE FAIL unknown mode ${mode}\n"
+    RunRes { exit_code: 2, stdout: msg }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let argv = std.os.args()
+    let root = argv.get_cloned(0) ?? DEFAULT_ROOT
+    let spec = argv.get_cloned(1) ?? DEFAULT_SPEC
+    let mode = argv.get_cloned(2) ?? "verify"
+    let out = argv.get_cloned(3) ?? ""
+    let r = run_cli(root.clone(), spec.clone(), mode.clone(), out.clone())
+    std.sys.Stdio.write_out(r.stdout.clone()) ?? ()
+    r.exit_code
+}
+
+// ---------------------------------------------------------------- test helpers
+
+pub fn find_repo_root() -> str needs { std.sys.Fs } {
+    let cands = [".", "..", "../..", "../../..", "../../../.."]
+    let i: u64 = 0
+    while i < cands.len() {
+        let base = cands[i].clone()
+        let probe = if base == "." {
+            "stage3/styles/rena_clay_v1.json".clone()
+        } else {
+            "${base}/stage3/styles/rena_clay_v1.json"
+        }
+        let ok = std.sys.Fs.exists(probe) ?? false
+        if ok {
+            return base.clone()
+        }
+        i += 1
+    }
+    ""
+}
+
+pub fn contains_issue(spec: Spec, needle: str) -> bool {
+    let i: u64 = 0
+    while i < spec.issues.len() {
+        if spec.issues[i].contains(needle.clone()) {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn convert_err(spec: Spec) -> str {
+    let err = ""
+    let ok = try {
+        let t = convert(spec)?
+        let _n = t.len()
+        true
+    } catch {
+        StyleError.Msg(m) => {
+            err = m
+            false
+        },
+    }
+    if ok {
+        ""
+    } else {
+        err
+    }
+}
+
+pub fn convert_ok(spec: Spec) -> str {
+    let out = ""
+    let ok = try {
+        out = convert(spec)?
+        true
+    } catch {
+        StyleError.Msg(m) => {
+            let _e = m
+            false
+        },
+    }
+    if ok {
+        out
+    } else {
+        ""
+    }
+}
+
+pub fn order_before(s: str, a: str, b: str) -> bool {
+    let ia = s.find(a.clone()) ?? 999999999
+    let ib = s.find(b.clone()) ?? 999999999
+    ia < ib && ia != 999999999
+}
+
+pub fn blood_program(home: str, home_bin_exists: bool) -> str {
+    if home.len() > 0 && home_bin_exists {
+        return "${home}/.blood/bin/blood"
+    }
+    "blood"
+}
+
+pub fn resolve_blood_program() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let p = "${home}/.blood/bin/blood"
+    let exists = std.sys.Fs.exists(p) ?? false
+    blood_program(home, exists)
+}
+
+pub fn spawn_blood(prog: str, args: [str]) -> (i64, str) needs { std.sys.Process } {
+    let argv = Vec.new<str>()
+    for a in args {
+        argv.push(a.clone())
+    }
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(std.sys.Command {
+            program: prog.clone(),
+            args: argv,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 180_000_000_000,
+        })?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match out_opt {
+        .Some(o) => {
+            let code = match o.status {
+                std.sys.Exit.Code { code } => code.to_i64(),
+                std.sys.Exit.Signal { number } => 0 - number.to_i64(),
+                std.sys.Exit.Unknown => -1,
+            }
+            let text = ""
+            text.push(o.stdout.clone())
+            text.push(o.stderr.clone())
+            (code, text)
+        },
+        .None => (-1, "spawn failed".clone()),
+    }
+}
+
+// ---------------------------------------------------------------- tests
+
+test "push_num prints compact json numbers" {
+    let s = ""
+    push_num(mut s, 0.05)
+    s.push(",")
+    push_num(mut s, 16.0)
+    s.push(",")
+    push_num(mut s, 1.0)
+    s.push(",")
+    push_num(mut s, -0.0)
+    s.push(",")
+    push_num(mut s, -0.45)
+    s.push(",")
+    push_num(mut s, 0.074)
+    assert s == "0.05,16,1,0,-0.45,0.074"
+}
+
+test "real spec validates: candidate md5 matches file and generation_record" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let r = run_cli(root.clone(), "stage3/styles/rena_clay_v1.json", "verify", "")
+        assert r.exit_code == 0
+        assert r.stdout.contains("STYLE_SPEC OK id=rena_clay_v1 issues=0")
+        assert r.stdout.contains("md5_declared=06c9db35a9f6a0614fda26c02e19ac76")
+        assert r.stdout.contains("md5_actual=06c9db35a9f6a0614fda26c02e19ac76")
+        assert r.stdout.contains("unapproved_dims=11")
+        match read_file_opt("${root}/stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/candidate_c.png") {
+            .Some(cand) => {
+                assert cand.len() > 0
+                assert hwaro_tools.md5.hex(cand.view_of()) == "06c9db35a9f6a0614fda26c02e19ac76"
+            },
+            .None => assert false,
+        }
+        let gr = read_text_opt("${root}/stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md") ?? ""
+        assert gr.contains("06c9db35a9f6a0614fda26c02e19ac76")
+    }
+}
+
+test "hash mismatch is refused: actual file, declared, generation_record" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let good = "06c9db35a9f6a0614fda26c02e19ac76"
+        let text = read_text_opt("${root}/stage3/styles/rena_clay_v1.json") ?? ""
+        let gr = read_text_opt("${root}/stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md") ?? ""
+        assert text.len() > 0 && gr.len() > 0
+        let s0 = load_spec(text.clone(), .Some(good.clone()), .Some(gr.clone()))
+        assert s0.issues.len() == 0
+        let s1 = load_spec(text.clone(), .Some("00000000000000000000000000000000"), .Some(gr.clone()))
+        assert contains_issue(s1, "basis md5 mismatch: declared=${good} actual=00000000000000000000000000000000")
+        let bad = "11111111111111111111111111111111"
+        let text2 = std.text.replace(text.clone(), good.clone(), bad.clone())
+        assert text2 != text
+        let s2 = load_spec(text2.clone(), .Some(bad.clone()), .Some(gr.clone()))
+        assert contains_issue(s2, "generation_record does not record md5 ${bad}")
+        let s3 = load_spec(text.clone(), .None, .Some(gr.clone()))
+        assert contains_issue(s3, "basis file unreadable")
+        let s4 = load_spec(text.clone(), .Some(good.clone()), .None)
+        assert contains_issue(s4, "generation_record unreadable")
+        let gr2 = std.text.replace(gr.clone(), "20261229", "20261228")
+        let s5 = load_spec(text.clone(), .Some(good.clone()), .Some(gr2))
+        assert contains_issue(s5, "generation_record does not record seed 20261229")
+        assert convert_err(s1).len() > 0
+        assert convert_err(s2).len() > 0
+    }
+}
+
+test "missing required fields are refused" {
+    let minimal = "{\"schema\": \"hwaro.style/1\", \"id\": \"x\"}"
+    let s = load_spec(minimal, .None, .None)
+    assert contains_issue(s, "missing field: basis")
+    assert contains_issue(s, "missing field: generation")
+    assert contains_issue(s, "missing field: toon")
+    assert contains_issue(s, "missing field: clay")
+    assert contains_issue(s, "missing field: scene")
+    assert contains_issue(s, "missing field: builder")
+    assert contains_issue(s, "missing field: unapproved_dimensions")
+    assert convert_err(s).contains("invalid spec:")
+    let s0 = load_spec("not json", .None, .None)
+    assert contains_issue(s0, "spec root must be a JSON object")
+    let wrong_schema = std.text.replace(minimal.clone(), "hwaro.style/1", "hwaro.style/2")
+    let sw = load_spec(wrong_schema, .None, .None)
+    assert contains_issue(sw, "schema must be hwaro.style/1")
+}
+
+test "missing leaf in an otherwise valid spec is refused" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let good = "06c9db35a9f6a0614fda26c02e19ac76"
+        let text = read_text_opt("${root}/stage3/styles/rena_clay_v1.json") ?? ""
+        let gr = read_text_opt("${root}/stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md") ?? ""
+        let text2 = std.text.replace(text.clone(), "\"bands\": {", "\"bands_missing\": {")
+        assert text2 != text
+        let s = load_spec(text2, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(s, "missing field: toon.bands")
+        let t3 = std.text.replace(text.clone(), "\"value\": 1.12,", "\"value\": {\"x\": 1},")
+        assert t3 != text
+        let s3 = load_spec(t3, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(s3, "scene.grade.exposure: unsupported value")
+        let t4 = std.text.replace(text.clone(), "\"approval\": \"approved\"", "\"approval\": \"maybe\"")
+        let s4 = load_spec(t4, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(s4, "approval must be approved|unapproved")
+    }
+}
+
+test "unapproved promotion is refused: validation and conversion" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let good = "06c9db35a9f6a0614fda26c02e19ac76"
+        let text = read_text_opt("${root}/stage3/styles/rena_clay_v1.json") ?? ""
+        let gr = read_text_opt("${root}/stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md") ?? ""
+        // (a) unapproved_dimensions entry with a non-null value
+        let needle_a = "\"id\": \"proportion.head_size_face_ratio\",\n      \"value\": null,"
+        let rep_a = "\"id\": \"proportion.head_size_face_ratio\",\n      \"value\": 1.5,"
+        let text_a = std.text.replace(text.clone(), needle_a, rep_a)
+        assert text_a != text
+        let sa = load_spec(text_a, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(sa, "unapproved dimension must not carry a confirmed value: proportion.head_size_face_ratio")
+        assert convert_err(sa).len() > 0
+        // (b) conversion-input leaf marked unapproved while keeping its value
+        let leaf_grain = "\"grain\": {\n      \"value\": 0.05,\n      \"source\": \"stage3/scenes/teaser_clay_p3_rena_face3.js:16\",\n      \"approval\": \"approved\"\n    },"
+        let leaf_grain_unapproved_val = "\"grain\": {\n      \"value\": 0.05,\n      \"source\": \"stage3/scenes/teaser_clay_p3_rena_face3.js:16\",\n      \"approval\": \"unapproved\"\n    },"
+        let text_b = std.text.replace(text.clone(), leaf_grain, leaf_grain_unapproved_val)
+        assert text_b != text
+        let sb = load_spec(text_b, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(sb, "clay.grain: unapproved item must not carry a confirmed value")
+        // (c) leaf marked unapproved with null value: validation passes, conversion refuses
+        let leaf_grain_unapproved_null = "\"grain\": {\n      \"value\": null,\n      \"source\": \"stage3/scenes/teaser_clay_p3_rena_face3.js:16\",\n      \"approval\": \"unapproved\"\n    },"
+        let text_c = std.text.replace(text.clone(), leaf_grain, leaf_grain_unapproved_null)
+        assert text_c != text
+        let sc = load_spec(text_c, .Some(good.clone()), .Some(gr.clone()))
+        assert sc.issues.len() == 0
+        assert convert_err(sc).contains("refusing unapproved item as confirmed input: clay.grain")
+    }
+}
+
+test "rejected round (color1) reference is refused" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let good = "06c9db35a9f6a0614fda26c02e19ac76"
+        let text = read_text_opt("${root}/stage3/styles/rena_clay_v1.json") ?? ""
+        let gr = read_text_opt("${root}/stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md") ?? ""
+        let good_file = "\"stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/candidate_c.png\""
+        let color1_file = "\"stage3/artifacts/clay_p3/rena_color1/front_1080p.png\""
+        let text_f = std.text.replace(text.clone(), good_file, color1_file)
+        assert text_f != text
+        let s1 = load_spec(text_f, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(s1, "rejected round reference in basis.file")
+        assert convert_err(s1).len() > 0
+        let text_m = std.text.replace(text.clone(), good.clone(), REJECTED_MD5_PNG)
+        assert text_m != text
+        let s2 = load_spec(text_m, .Some(REJECTED_MD5_PNG.clone()), .Some(gr.clone()))
+        assert contains_issue(s2, "rejected round reference in basis.md5")
+        let text_g = std.text.replace(text.clone(), good.clone(), REJECTED_MD5_GLB)
+        assert text_g != text
+        let s3 = load_spec(text_g, .Some(REJECTED_MD5_GLB.clone()), .Some(gr.clone()))
+        assert contains_issue(s3, "rejected round reference in basis.md5")
+        let text_c = std.text.replace(text.clone(), "\"candidate_c\"", "\"candidate_color1\"")
+        assert text_c != text
+        let s4 = load_spec(text_c, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(s4, "rejected round reference in basis.candidate")
+        let text_gc = std.text.replace(text.clone(), "stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md", "stage3/artifacts/clay_p3/rena_color1/generation_record.md")
+        assert text_gc != text
+        let s5 = load_spec(text_gc, .Some(good.clone()), .Some(gr.clone()))
+        assert contains_issue(s5, "rejected round reference in basis.generation_record")
+    }
+}
+
+test "convert output is deterministic and keeps fixed key order" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let r1 = run_cli(root.clone(), "stage3/styles/rena_clay_v1.json", "convert", "")
+        let r2 = run_cli(root.clone(), "stage3/styles/rena_clay_v1.json", "convert", "")
+        assert r1.exit_code == 0
+        assert r2.exit_code == 0
+        assert r1.stdout.len() > 100
+        assert r1.stdout == r2.stdout
+        let out = r1.stdout.clone()
+        assert out.contains("\"schema\": \"hwaro.style.inputs/1\"")
+        assert out.contains("\"style_id\": \"rena_clay_v1\"")
+        assert order_before(out.clone(), "\"toon\": {", "\"clay\": {")
+        assert order_before(out.clone(), "\"clay\": {", "\"engine_uniform\": {")
+        assert order_before(out.clone(), "\"generation\": {", "\"builder\": {")
+        assert order_before(out.clone(), "\"builder\": {", "\"scene\": {")
+        assert order_before(out.clone(), "\"grade\": {", "\"light\": {")
+        assert order_before(out.clone(), "\"light\": {", "\"camera\": {")
+        assert order_before(out.clone(), "\"camera\": {", "\"clear\": [")
+        assert out.contains("\"hex\": \"#BEBEBE\"")
+        assert out.contains("\"roughness\": 0.88")
+        assert out.contains("\"grainScale\": 16")
+        assert out.contains("\"exposure\": 1.12")
+        assert out.contains("\"fov\": 26")
+        assert out.contains("\"seed\": 20261229")
+        assert out.contains("\"sampler\": \"Euler A\"")
+        assert out.contains("\"excluded_unapproved\": [")
+        // two file conversions are byte identical; unique TempDir per test run, cleaned at the end
+        let td = std.r#test.TempDir.with_prefix("hwaro-style-conv")?
+        let fa = std.path.join(td.path(), "convert_a.json")
+        let fb = std.path.join(td.path(), "convert_b.json")
+        let w1 = run_cli(root.clone(), "stage3/styles/rena_clay_v1.json", "convert", fa.clone())
+        let w2 = run_cli(root.clone(), "stage3/styles/rena_clay_v1.json", "convert", fb.clone())
+        assert w1.exit_code == 0
+        assert w2.exit_code == 0
+        assert w1.stdout.contains("STYLE_CONVERT OK id=rena_clay_v1")
+        let a: Vec<u8> = read_file_opt(fa.clone()) ?? Vec.new<u8>()
+        let b: Vec<u8> = read_file_opt(fb.clone()) ?? Vec.new<u8>()
+        assert a.len() > 100
+        assert a.len() == b.len()
+        assert hwaro_tools.md5.hex(a.view_of()) == hwaro_tools.md5.hex(b.view_of())
+        td.close_quiet()
+    }
+}
+
+test "toon and clay blocks are independent like engine ClayCfg; uniform follows uniform()" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        let good = "06c9db35a9f6a0614fda26c02e19ac76"
+        let text = read_text_opt("${root}/stage3/styles/rena_clay_v1.json") ?? ""
+        let gr = read_text_opt("${root}/stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/generation_record.md") ?? ""
+        let toon_on = "\"toon\": {\n    \"on\": {\n      \"value\": true,"
+        let toon_off = "\"toon\": {\n    \"on\": {\n      \"value\": false,"
+        let clay_on = "\"clay\": {\n    \"on\": {\n      \"value\": true,"
+        let clay_off = "\"clay\": {\n    \"on\": {\n      \"value\": false,"
+        // clay off, toon on: style stays on, c1 falls back to [0, 0, 9, 0]
+        let t1 = std.text.replace(text.clone(), clay_on, clay_off)
+        assert t1 != text
+        let s1 = load_spec(t1, .Some(good.clone()), .Some(gr.clone()))
+        assert s1.issues.len() == 0
+        let o1 = convert_ok(s1)
+        assert o1.contains("\"clay\": {\n        \"on\": false,")
+        assert o1.contains("\"engine_uniform\": {\n        \"c0\": [\n          1,\n          1,\n          3,\n          0.5\n        ],\n        \"c1\": [\n          0,\n          0,\n          9,\n          0\n        ]\n      }")
+        // both off: style off, c0 = [0, 0, 3, 0.5]
+        let t2 = std.text.replace(t1.clone(), toon_on, toon_off)
+        assert t2 != t1
+        let s2 = load_spec(t2, .Some(good.clone()), .Some(gr.clone()))
+        assert s2.issues.len() == 0
+        let o2 = convert_ok(s2)
+        assert o2.contains("\"engine_uniform\": {\n        \"c0\": [\n          0,\n          0,\n          3,\n          0.5\n        ],\n        \"c1\": [\n          0,\n          0,\n          9,\n          0\n        ]\n      }")
+        // toon off, clay on: style on, toon off, c1 keeps clay values
+        let t3 = std.text.replace(text.clone(), toon_on, toon_off)
+        assert t3 != text
+        let s3 = load_spec(t3, .Some(good.clone()), .Some(gr.clone()))
+        assert s3.issues.len() == 0
+        let o3 = convert_ok(s3)
+        assert o3.contains("\"c0\": [\n          1,\n          0,\n          3,\n          0.5\n        ]")
+        assert o3.contains("\"c1\": [\n          0.55,\n          0.05,\n          16,\n          0.3\n        ]")
+    }
+}
+
+test "symbol entry main: blood run hwaro_tools.style.main verify and convert twice" {
+    provide { std.sys.Host } {
+        let root = find_repo_root()
+        assert root.len() > 0
+        let prog = resolve_blood_program()
+        let r1 = spawn_blood(prog.clone(), ["run", "hwaro_tools.style.main", "--", root.clone(), "stage3/styles/rena_clay_v1.json", "verify"])
+        assert r1.0 == 0
+        assert r1.1.contains("STYLE_SPEC OK id=rena_clay_v1 issues=0")
+        // unique TempDir per test run (no shared fixed path between parallel tests); cleaned at the end
+        let td = std.r#test.TempDir.with_prefix("hwaro-style-sym")?
+        let fa = std.path.join(td.path(), "run_a.json")
+        let fb = std.path.join(td.path(), "run_b.json")
+        let r2 = spawn_blood(prog.clone(), ["run", "hwaro_tools.style.main", "--", root.clone(), "stage3/styles/rena_clay_v1.json", "convert", fa.clone()])
+        let r3 = spawn_blood(prog.clone(), ["run", "hwaro_tools.style.main", "--", root.clone(), "stage3/styles/rena_clay_v1.json", "convert", fb.clone()])
+        assert r2.0 == 0
+        assert r3.0 == 0
+        assert r2.1.contains("STYLE_CONVERT OK id=rena_clay_v1")
+        let a: Vec<u8> = read_file_opt(fa.clone()) ?? Vec.new<u8>()
+        let b: Vec<u8> = read_file_opt(fb.clone()) ?? Vec.new<u8>()
+        assert a.len() > 100
+        assert a.len() == b.len()
+        assert hwaro_tools.md5.hex(a.view_of()) == hwaro_tools.md5.hex(b.view_of())
+        td.close_quiet()
+    }
+}

@@ -1,0 +1,931 @@
+namespace hwaro_control.mcp_smoke_driver
+
+// Blood MCP smoke-parity driver — replays the stage3/smoke_mcp.sh 10-step MCP client
+// protocol (examples/mcp_client.rs) against the Blood control-plane adapter
+// (hwaro_control.mcp_adapter) over real stdio JSON-RPC, in an isolated root + daemon:
+//   initialize -> notifications/initialized -> tools/list -> hwaro_render(48 frames)
+//   -> hwaro_wait (extra) -> hwaro_status(poll) -> hwaro_result -> hwaro_snapshot(save)
+//   -> hwaro_cancel(queued) -> hwaro_cancel(running, 1200-frame long job)
+//   -> hwaro_snapshot(load) -> render loaded session -> status(done)
+// Two independent runs (root1/root2) must produce the same MP4 md5 and match the
+// reference smoke_mcp md5 (aad847a858c42ead5cfe277df2d9ea18, 78573 bytes, 48 frames).
+//
+// Usage (run from stage3/blood/control so the hwaro_control package resolves):
+//   HWARO_BIN=/Users/heojeongho/Desktop/My/hwaro/stage3/target/release/hwarod \
+//     blood run hwaro_control.mcp_smoke_driver.main -- <stage3_dir>
+// The driver spawns `blood run hwaro_control.mcp_adapter.main -- <sock> <root>` per run,
+// closes the adapter's stdin (EOF -> exit), then shuts the daemon down via the socket.
+
+const REF_MD5: str = "aad847a858c42ead5cfe277df2d9ea18"
+const REF_BYTES: u64 = 78573
+const FRAMES: u64 = 48
+const FPS: u64 = 24
+const SEED: u64 = 20260104
+const LONG_FRAMES: u64 = 1200
+const READ_TIMEOUT_MS: u64 = 60000
+
+// ------------------------------------------------------------------ json helpers
+
+priv fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+priv fn jopt(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    c.get_field(key) ?? .None
+}
+
+priv fn opt_str(c: std.json.Cursor, key: str) -> Option<str> {
+    c.opt_str(key) ?? .None
+}
+
+priv fn opt_u64(c: std.json.Cursor, key: str) -> Option<u64> {
+    c.opt_u64(key) ?? .None
+}
+
+priv fn opt_bool(c: std.json.Cursor, key: str) -> Option<bool> {
+    c.opt_bool(key) ?? .None
+}
+
+priv fn rpc_ok(line: str) -> bool {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    if jopt(c, "error").is_some() { return false }
+    match jopt(c, "result") {
+        .Some(r) => !(opt_bool(r, "isError") ?? false),
+        .None => false,
+    }
+}
+
+/// response id (top-level), None when absent/non-numeric.
+priv fn rpc_id(line: str) -> Option<u64> {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    opt_u64(c, "id")
+}
+
+/// structuredContent.<key> as str ("" when absent).
+priv fn sc_str(line: str, key: str) -> str {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    match jopt(c, "result") {
+        .Some(r) => match jopt(r, "structuredContent") {
+            .Some(sc) => opt_str(sc, key) ?? "",
+            .None => "",
+        },
+        .None => "",
+    }
+}
+
+/// structuredContent.<key> as u64 (0 when absent).
+priv fn sc_u64(line: str, key: str) -> u64 {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    match jopt(c, "result") {
+        .Some(r) => match jopt(r, "structuredContent") {
+            .Some(sc) => opt_u64(sc, key) ?? 0,
+            .None => 0,
+        },
+        .None => 0,
+    }
+}
+
+/// structuredContent.<key> as bool (false when absent).
+priv fn sc_bool(line: str, key: str) -> bool {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    match jopt(c, "result") {
+        .Some(r) => match jopt(r, "structuredContent") {
+            .Some(sc) => opt_bool(sc, key) ?? false,
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+/// result.<outer>.<inner> as str ("" when absent).
+priv fn nested_str(line: str, outer: str, inner: str) -> str {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    match jopt(c, "result") {
+        .Some(r) => match jopt(r, outer) {
+            .Some(v) => opt_str(v, inner) ?? "",
+            .None => "",
+        },
+        .None => "",
+    }
+}
+
+/// result.<outer>.<inner> present?
+priv fn nested_present(line: str, outer: str, inner: str) -> bool {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    match jopt(c, "result") {
+        .Some(r) => match jopt(r, outer) {
+            .Some(v) => jopt(v, inner).is_some(),
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+/// Error text for diagnostics: "rpc error: <raw error>" or "isError: ..." or "" when OK.
+priv fn rpc_err(line: str) -> str {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    if jopt(c, "error") is .Some(e) {
+        let raw: Option<str> = try {
+            let rb = e.raw()?
+            .Some(std.bytes.to_str(rb) ?? "")
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+        let raw_s = raw ?? "?"
+        return "rpc error: ${raw_s}"
+    }
+    match jopt(c, "result") {
+        .Some(r) => {
+            if opt_bool(r, "isError") ?? false {
+                let t = match jopt(r, "content") {
+                    .Some(cont) => {
+                        let t_opt: Option<std.json.Cursor> = try { .Some(cont.index(0)?) } catch { std.json.Bad { .. } => .None }
+                        match t_opt {
+                            .Some(el) => opt_str(el, "text") ?? "",
+                            .None => "",
+                        }
+                    },
+                    .None => "",
+                }
+                return "isError: ${t}"
+            }
+            ""
+        },
+        .None => "missing result",
+    }
+}
+
+priv fn tools_check(line: str) -> Result<u64, str> {
+    let b = std.bytes.of_str(line)
+    let c = std.json.Cursor.new(b.view_of())
+    if jopt(c, "error").is_some() { return .Err("rpc error on tools/list") }
+    let rc = match jopt(c, "result") { .Some(v) => v, .None => return .Err("tools/list: missing result") }
+    let arr = match jopt(rc, "tools") { .Some(v) => v, .None => return .Err("tools/list: missing tools") }
+    let i: u64 = 0
+    let count: u64 = 0
+    let bad = ""
+    let more = true
+    while more && i < 32 {
+        let el_opt: Option<std.json.Cursor> = try { .Some(arr.index(i)?) } catch { std.json.Bad { .. } => .None }
+        match el_opt {
+            .Some(el) => {
+                let nm = opt_str(el, "name") ?? ""
+                let schema_ok = match jopt(el, "inputSchema") {
+                    .Some(sc) => (opt_str(sc, "type") ?? "") == "object",
+                    .None => false,
+                }
+                if nm.len() == 0 || !schema_ok { bad.push(" ${nm}") }
+                let want = nm == "hwaro_render" || nm == "hwaro_status" || nm == "hwaro_result" || nm == "hwaro_wait" || nm == "hwaro_snapshot" || nm == "hwaro_cancel"
+                if !want { bad.push(" unknown:${nm}") }
+                count += 1
+                i += 1
+            },
+            .None => { more = false },
+        }
+    }
+    if count == 6 && bad.len() == 0 { return .Ok(count) }
+    .Err("tools/list count=${count} bad=${bad}")
+}
+
+// ------------------------------------------------------------------ hashing
+
+priv fn hex_digest(d: [u8; 16]) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    let i: u64 = 0
+    while i < 16 {
+        let v = d[i].to_u64()
+        out.push_byte(digits.byte(v >> 4))
+        out.push_byte(digits.byte(v & 15))
+        i += 1
+    }
+    out
+}
+
+priv fn md5_file(path: str) -> str needs { std.sys.Fs } {
+    let data_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    match data_opt {
+        .Some(v) => hex_digest(std.crypto.md5(v.view_of())),
+        .None => "",
+    }
+}
+
+priv fn file_size(path: str) -> u64 needs { std.sys.Fs } {
+    let data_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    match data_opt {
+        .Some(v) => v.len(),
+        .None => 0,
+    }
+}
+
+// ------------------------------------------------------------------ process transport
+
+priv fn send_text(mut child: std.sys.IoChild, s: str) -> Result<(), str> needs { std.sys.Process } {
+    let b = std.bytes.of_str(s)
+    let data = b.view_of()
+    let off: u64 = 0
+    while off < data.len() {
+        let chunk: [u8] = data[off..data.len()]
+        let n_opt: Option<u64> = try { .Some(std.sys.IoChild.write_some(mut child, chunk)?) } catch { std.sys.IoError { .. } => .None }
+        match n_opt {
+            .Some(n) => {
+                if n == 0 { return .Err("adapter stdin write returned 0") }
+                off += n
+            },
+            .None => return .Err("adapter stdin write failed"),
+        }
+    }
+    .Ok(())
+}
+
+priv fn read_line(mut child: std.sys.IoChild, mut pending: std.bytes.Bytes, timeout_ms: u64) -> Result<str, str> needs { std.sys.Process } {
+    let more = true
+    while more {
+        let nl = std.bytes.find_byte(pending.view_of(), 0, pending.len(), '\n')
+        if nl < pending.len() {
+            let lv = std.slice.to_vec(pending.view_of()[0..nl])
+            pending.consume(nl + 1)
+            let s = std.bytes.to_str(lv.view_of()) ?? ""
+            return .Ok(s.trim())
+        }
+        let tmo_ns: u64 = timeout_ms * 1000000
+        let got_opt: Option<u64> = try { .Some(std.sys.IoChild.read_stdout_within(mut child, mut pending, tmo_ns)?) } catch { std.sys.IoError { .. } => .None }
+        match got_opt {
+            .None => return .Err("adapter stdout read timeout/io"),
+            .Some(got) => {
+                if got == 0 {
+                    if pending.len() > 0 {
+                        let lv = std.slice.to_vec(pending.view_of())
+                        pending.clear()
+                        let s = std.bytes.to_str(lv.view_of()) ?? ""
+                        return .Ok(s.trim())
+                    }
+                    return .Err("adapter stdout eof")
+                }
+            },
+        }
+    }
+    .Err("unreachable")
+}
+
+priv fn request(mut child: std.sys.IoChild, mut pending: std.bytes.Bytes, id: u64, method: str, params_json: str) -> Result<str, str> needs { std.sys.Process } {
+    let msg = "{\"jsonrpc\":\"2.0\",\"id\":"
+    std.text.push_u64(mut msg, id)
+    msg.push(",\"method\":")
+    msg.push(json_quote(method))
+    msg.push(",\"params\":")
+    msg.push(params_json)
+    msg.push("}\n")
+    send_text(mut child, msg)?
+    read_line(mut child, mut pending, READ_TIMEOUT_MS)
+}
+
+priv fn notify(mut child: std.sys.IoChild, method: str) -> Result<(), str> needs { std.sys.Process } {
+    let msg = "{\"jsonrpc\":\"2.0\",\"method\":"
+    msg.push(json_quote(method))
+    msg.push("}\n")
+    send_text(mut child, msg)
+}
+
+priv fn tool_call(mut child: std.sys.IoChild, mut pending: std.bytes.Bytes, id: u64, name: str, args_json: str) -> Result<str, str> needs { std.sys.Process } {
+    let params = "{\"name\":"
+    params.push(json_quote(name))
+    params.push(",\"arguments\":")
+    params.push(args_json)
+    params.push("}")
+    request(mut child, mut pending, id, "tools/call", params)
+}
+
+// ------------------------------------------------------------------ daemon shutdown socket
+
+priv fn sock_send_all(raw: i32, data: [u8]) needs { std.sys.Net } fails { std.sys.IoError } {
+    let f = std.os.from_raw(raw)
+    let err: Option<std.sys.IoError> = try {
+        std.sys.Net.send(f, data)?
+        .None
+    } catch {
+        e => .Some(e),
+    }
+    let _ = std.os.into_raw(move f)
+    match err {
+        .Some(e) => fail e,
+        .None => (),
+    }
+}
+
+/// Sends {"op":"shutdown"} to the daemon socket; true when the connect+send succeeded.
+priv fn shutdown_daemon(sock: str) -> bool needs { std.sys.Unix, std.sys.Net } {
+    let fd_opt: Option<std.os.Fd> = try {
+        .Some(std.sys.Unix.connect(sock)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match fd_opt {
+        .None => false,
+        .Some(c) => {
+            let raw = std.os.into_raw(move c)
+            let req = "{\"op\":\"shutdown\"}\n"
+            let rb = std.bytes.of_str(req)
+            let sent: bool = try {
+                sock_send_all(raw, rb.view_of())?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            let f = std.os.from_raw(raw)
+            std.sys.Net.close_quiet(move f)
+            sent
+        },
+    }
+}
+
+// ------------------------------------------------------------------ timing / printing
+
+priv fn ms_since(t0: u64) -> u64 needs { std.sys.Clock } {
+    (std.sys.Clock.now() - t0) / 1000000
+}
+
+priv fn emit(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("${s}\n") ?? ()
+}
+
+// ------------------------------------------------------------------ one isolated run
+
+pub struct RunSummary { md5: str, bytes: u64, frames: u64, steps_ok: u64, steps_fail: u64, client_wall_ms: u64 }
+
+priv fn run_once(run_no: u64, root: str, sock: str, control_dir: str, scene: str) -> Result<RunSummary, str> needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Unix } {
+    let prefix = "MCPDRV run${run_no}"
+    let made: bool = try {
+        std.sys.Fs.make_dir_all("${root}/run")?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !made { return .Err("cannot create ${root}/run") }
+    let t_spawn = std.sys.Clock.now()
+
+    let args = Vec.new<str>()
+    args.push("run")
+    args.push("hwaro_control.mcp_adapter.main")
+    args.push("--")
+    args.push(sock.clone())
+    args.push(root.clone())
+    let cmd = std.sys.Command {
+        program: "blood",
+        args: args,
+        cwd: control_dir.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Pipe,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        own_group: true,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    let child_opt: Option<std.sys.IoChild> = try {
+        .Some(std.sys.spawn_io(cmd, opts)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let child = match child_opt {
+        .Some(c) => c,
+        .None => return .Err("spawn adapter failed (blood run hwaro_control.mcp_adapter.main)"),
+    }
+    let pending = std.bytes.Bytes.new()
+    let steps_ok: u64 = 0
+    let steps_fail: u64 = 0
+    let fatal = ""
+    let req_id: u64 = 0
+    let session = ""
+    let job = ""
+    let mp4_path = ""
+    let mp4_md5 = ""
+    let mp4_bytes: u64 = 0
+    let mp4_frames: u64 = 0
+
+    // ---- 1. initialize
+    if fatal.len() == 0 {
+        let t = std.sys.Clock.now()
+        req_id += 1
+        let params = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"blood-mcp-smoke-driver\",\"version\":\"0.1.0\"}}"
+        match request(mut child, mut pending, req_id, "initialize", params) {
+            .Ok(line) => {
+                let lb = std.bytes.of_str(line)
+                let lc = std.json.Cursor.new(lb.view_of())
+                let proto = match jopt(lc, "result") { .Some(r) => opt_str(r, "protocolVersion") ?? "", .None => "" }
+                let sname = match jopt(lc, "result") { .Some(r) => match jopt(r, "serverInfo") { .Some(s) => opt_str(s, "name") ?? "", .None => "" }, .None => "" }
+                let has_tools = nested_present(line, "capabilities", "tools")
+                let ok = rpc_ok(line) && proto == "2025-06-18" && has_tools && sname == "hwaro"
+                let detail = "protocol=${proto} capabilities.tools=${has_tools} server=${sname} wall_ms=${ms_since(t)}"
+                if ok { steps_ok += 1; emit("${prefix} OK initialize ${detail}") }
+                else { steps_fail += 1; emit("${prefix} FAIL initialize ${detail} err=${rpc_err(line)}") }
+            },
+            .Err(e) => { fatal = "initialize: ${e}" }
+        }
+    }
+
+    // ---- 2. notifications/initialized (no response expected; next reply must be id=want_id)
+    if fatal.len() == 0 {
+        let sent_ok: bool = match notify(mut child, "notifications/initialized") {
+            .Ok(_) => true,
+            .Err(_) => false,
+        }
+        if sent_ok { steps_ok += 1; emit("${prefix} OK notifications/initialized sent=true") }
+        else { steps_fail += 1; emit("${prefix} FAIL notifications/initialized write failed") }
+    }
+
+    // ---- 3. tools/list
+    if fatal.len() == 0 {
+        let t = std.sys.Clock.now()
+        req_id += 1
+        let want_id = req_id
+        match request(mut child, mut pending, want_id, "tools/list", "{}") {
+            .Ok(line) => {
+                let got_id = rpc_id(line) ?? 0
+                match tools_check(line) {
+                    .Ok(count) => {
+                        let ids_match = got_id == want_id
+                        if ids_match { steps_ok += 1; emit("${prefix} OK tools/list count=${count} tools=hwaro_render,hwaro_status,hwaro_result,hwaro_wait,hwaro_snapshot,hwaro_cancel inputSchema=object wall_ms=${ms_since(t)}") }
+                        else { steps_fail += 1; emit("${prefix} FAIL tools/list id=${got_id} want=${want_id} (stray reply before tools/list?)") }
+                    },
+                    .Err(e) => { steps_fail += 1; emit("${prefix} FAIL tools/list ${e} wall_ms=${ms_since(t)}") },
+                }
+            },
+            .Err(e) => { fatal = "tools/list: ${e}" }
+        }
+    }
+
+    // ---- 4. hwaro_render (48 frames @24fps, seed 20260104; cold daemon auto-spawn)
+    if fatal.len() == 0 {
+        let t = std.sys.Clock.now()
+        req_id += 1
+        let args = "{\"script\":"
+        args.push(json_quote(scene))
+        args.push(",\"seed\":${SEED},\"frames\":${FRAMES},\"fps\":${FPS}}")
+        match tool_call(mut child, mut pending, req_id, "hwaro_render", args) {
+            .Ok(line) => {
+                let j = sc_str(line, "job")
+                let s = sc_str(line, "session")
+                let st = sc_str(line, "status")
+                let ok = rpc_ok(line) && j.len() > 0 && s.len() > 0 && (st == "queued" || st == "running")
+                if ok { job = j.clone(); session = s.clone() }
+                let sock_up: bool = try { std.sys.Fs.exists(sock)? } catch { std.sys.IoError { .. } => false }
+                let detail = "job=${j} session=${s} status=${st} frames=${FRAMES} wall_ms=${ms_since(t)} daemon_socket=${sock_up}"
+                if ok { steps_ok += 1; emit("${prefix} OK hwaro_render ${detail}") }
+                else { steps_fail += 1; emit("${prefix} FAIL hwaro_render ${detail} err=${rpc_err(line)}") }
+            },
+            .Err(e) => { fatal = "hwaro_render: ${e}" }
+        }
+    }
+
+    // ---- 5. hwaro_wait (extra step; waits until done then returns the result payload)
+    if fatal.len() == 0 && job.len() > 0 {
+        let t = std.sys.Clock.now()
+        req_id += 1
+        let args = "{\"job\":"
+        args.push(json_quote(job))
+        args.push(",\"timeout_ms\":30000}")
+        match tool_call(mut child, mut pending, req_id, "hwaro_wait", args) {
+            .Ok(line) => {
+                let st = sc_str(line, "status")
+                let fd = sc_u64(line, "frames_done")
+                let ft = sc_u64(line, "frames_total")
+                let mp4 = sc_str(line, "mp4")
+                let ok = rpc_ok(line) && st == "done" && fd == FRAMES && ft == FRAMES && mp4.len() > 0
+                let detail = "job=${job} status=${st} frames_done=${fd}/${ft} mp4_present=${mp4.len() > 0} wall_ms=${ms_since(t)}"
+                if ok { steps_ok += 1; emit("${prefix} OK hwaro_wait ${detail}") }
+                else { steps_fail += 1; emit("${prefix} FAIL hwaro_wait ${detail} err=${rpc_err(line)}") }
+            },
+            .Err(e) => { fatal = "hwaro_wait: ${e}" }
+        }
+    }
+
+    // ---- 6. hwaro_status (poll until done)
+    if fatal.len() == 0 && job.len() > 0 {
+        let t = std.sys.Clock.now()
+        let polls: u64 = 0
+        let state = "?"
+        let fd: u64 = 0
+        let ft: u64 = 0
+        let polling = true
+        while polling && polls < 1800 {
+            polls += 1
+            req_id += 1
+            let args = "{\"job\":"
+            args.push(json_quote(job))
+            args.push("}")
+            match tool_call(mut child, mut pending, req_id, "hwaro_status", args) {
+                .Ok(line) => {
+                    state = sc_str(line, "status")
+                    fd = sc_u64(line, "frames_done")
+                    ft = sc_u64(line, "frames_total")
+                    if state == "done" || state == "failed" || rpc_err(line).len() > 0 { polling = false }
+                },
+                .Err(e) => { fatal = "hwaro_status: ${e}"; polling = false },
+            }
+            if polling && state != "done" && state != "failed" { std.sys.Clock.sleep(std.time.millis(100)) }
+        }
+        if fatal.len() == 0 {
+            let ok = state == "done" && fd == FRAMES && ft == FRAMES
+            let detail = "job=${job} status=${state} frames=${fd}/${ft} polls=${polls} wall_ms=${ms_since(t)}"
+            if ok { steps_ok += 1; emit("${prefix} OK hwaro_status ${detail}") }
+            else { steps_fail += 1; emit("${prefix} FAIL hwaro_status ${detail}") }
+        }
+    }
+
+    // ---- 7. hwaro_result (MP4 path/size/frames + md5)
+    if fatal.len() == 0 && job.len() > 0 {
+        let t = std.sys.Clock.now()
+        req_id += 1
+        let args = "{\"job\":"
+        args.push(json_quote(job))
+        args.push("}")
+        match tool_call(mut child, mut pending, req_id, "hwaro_result", args) {
+            .Ok(line) => {
+                let st = sc_str(line, "status")
+                let mp4 = sc_str(line, "mp4")
+                let fd = sc_u64(line, "frames_done")
+                let ft = sc_u64(line, "frames_total")
+                let exists: bool = if mp4.len() > 0 {
+                    let ex: bool = try { std.sys.Fs.exists(mp4)? } catch { std.sys.IoError { .. } => false }
+                    ex
+                } else { false }
+                let on_disk: u64 = if exists { file_size(mp4) } else { 0 }
+                let md5 = if exists { md5_file(mp4) } else { "" }
+                let ok = rpc_ok(line) && st == "done" && fd == FRAMES && ft == FRAMES && exists && on_disk > 0 && md5.len() > 0
+                if ok { mp4_path = mp4.clone(); mp4_md5 = md5.clone(); mp4_bytes = on_disk; mp4_frames = fd }
+                let detail = "job=${job} status=${st} mp4=${mp4} bytes=${on_disk} frames=${fd}/${ft} md5=${md5} wall_ms=${ms_since(t)}"
+                if ok { steps_ok += 1; emit("${prefix} OK hwaro_result ${detail}") }
+                else { steps_fail += 1; emit("${prefix} FAIL hwaro_result ${detail} err=${rpc_err(line)}") }
+            },
+            .Err(e) => { fatal = "hwaro_result: ${e}" }
+        }
+    }
+
+    // ---- 8. hwaro_snapshot (mode=save: data-only session file fingerprint)
+    if fatal.len() == 0 && session.len() > 0 {
+        let t = std.sys.Clock.now()
+        req_id += 1
+        let args = "{\"session\":"
+        args.push(json_quote(session))
+        args.push("}")
+        match tool_call(mut child, mut pending, req_id, "hwaro_snapshot", args) {
+            .Ok(line) => {
+                let sfile = sc_str(line, "snapshot_file")
+                let bytes_field = sc_u64(line, "bytes")
+                let seed_field = sc_u64(line, "seed")
+                let fp = sc_str(line, "fingerprint")
+                let fex: bool = if sfile.len() > 0 { try { std.sys.Fs.exists(sfile)? } catch { std.sys.IoError { .. } => false } } else { false }
+                let on_disk = if fex { file_size(sfile) } else { 0 }
+                let ok = rpc_ok(line) && sc_bool(line, "exists") && on_disk > 0 && bytes_field == on_disk && seed_field == SEED && fp.len() > 0
+                let detail = "session=${session} file=${sfile} bytes=${on_disk} field_bytes=${bytes_field} seed=${seed_field} fingerprint=${fp} wall_ms=${ms_since(t)}"
+                if ok { steps_ok += 1; emit("${prefix} OK hwaro_snapshot ${detail}") }
+                else { steps_fail += 1; emit("${prefix} FAIL hwaro_snapshot ${detail} err=${rpc_err(line)}") }
+            },
+            .Err(e) => { fatal = "hwaro_snapshot(save): ${e}" }
+        }
+    }
+
+    // ---- 9. two long renders (1200 frames), cancel the queued one (j3 behind j2)
+    let long_job = ""
+    let queued_job = ""
+    if fatal.len() == 0 && session.len() > 0 {
+        let args = "{\"script\":"
+        args.push(json_quote(scene))
+        args.push(",\"seed\":${SEED},\"frames\":${LONG_FRAMES},\"fps\":${FPS}}")
+        req_id += 1
+        match tool_call(mut child, mut pending, req_id, "hwaro_render", args) {
+            .Ok(line) => {
+                if rpc_ok(line) { long_job = sc_str(line, "job") }
+                else { steps_fail += 1; emit("${prefix} FAIL hwaro_render(long) err=${rpc_err(line)}") }
+            },
+            .Err(e) => { fatal = "hwaro_render(long): ${e}" }
+        }
+        if fatal.len() == 0 {
+            req_id += 1
+            match tool_call(mut child, mut pending, req_id, "hwaro_render", args) {
+                .Ok(line) => {
+                    if rpc_ok(line) { queued_job = sc_str(line, "job") }
+                    else { steps_fail += 1; emit("${prefix} FAIL hwaro_render(queued) err=${rpc_err(line)}") }
+                },
+                .Err(e) => { fatal = "hwaro_render(queued): ${e}" }
+            }
+        }
+        if fatal.len() == 0 && long_job.len() > 0 && queued_job.len() > 0 {
+            req_id += 1
+            let cargs = "{\"job\":"
+            cargs.push(json_quote(queued_job))
+            cargs.push("}")
+            match tool_call(mut child, mut pending, req_id, "hwaro_cancel", cargs) {
+                .Ok(line) => {
+                    let phase = sc_str(line, "phase")
+                    let st = sc_str(line, "status")
+                    let ok = rpc_ok(line) && phase == "queued" && st == "canceled"
+                    let detail = "job=${queued_job} behind_long_job=${long_job} phase=${phase} status=${st}"
+                    if ok { steps_ok += 1; emit("${prefix} OK hwaro_cancel(queued) ${detail}") }
+                    else { steps_fail += 1; emit("${prefix} FAIL hwaro_cancel(queued) ${detail} err=${rpc_err(line)}") }
+                },
+                .Err(e) => { fatal = "hwaro_cancel(queued): ${e}" }
+            }
+        }
+    }
+
+    // ---- 10. wait until long job is running, cancel it, poll to canceled, artifacts removed
+    if fatal.len() == 0 && long_job.len() > 0 {
+        let running = false
+        let tries: u64 = 0
+        let poll_run = true
+        while poll_run && tries < 1200 {
+            tries += 1
+            req_id += 1
+            let args = "{\"job\":"
+            args.push(json_quote(long_job))
+            args.push("}")
+            match tool_call(mut child, mut pending, req_id, "hwaro_status", args) {
+                .Ok(line) => {
+                    let st = sc_str(line, "status")
+                    if st == "running" { running = true; poll_run = false }
+                    else if st == "done" || st == "failed" || st == "canceled" || rpc_err(line).len() > 0 { poll_run = false }
+                },
+                .Err(e) => { fatal = "hwaro_status(long): ${e}"; poll_run = false },
+            }
+            if poll_run { std.sys.Clock.sleep(std.time.millis(50)) }
+        }
+        let t = std.sys.Clock.now()
+        let phase = ""
+        if fatal.len() == 0 {
+            req_id += 1
+            let cargs = "{\"job\":"
+            cargs.push(json_quote(long_job))
+            cargs.push("}")
+            match tool_call(mut child, mut pending, req_id, "hwaro_cancel", cargs) {
+                .Ok(line) => {
+                    if rpc_ok(line) { phase = sc_str(line, "phase") }
+                    else { emit("${prefix} DIFF cancel(running) rpc_err=${rpc_err(line)}") }
+                },
+                .Err(e) => { fatal = "hwaro_cancel(running): ${e}" }
+            }
+        }
+        if fatal.len() == 0 {
+            let final_state = "?"
+            let frames_at_stop: u64 = 0
+            let poll_stop = true
+            let n: u64 = 0
+            while poll_stop && n < 3600 {
+                n += 1
+                req_id += 1
+                let args = "{\"job\":"
+                args.push(json_quote(long_job))
+                args.push("}")
+                match tool_call(mut child, mut pending, req_id, "hwaro_status", args) {
+                    .Ok(line) => {
+                        final_state = sc_str(line, "status")
+                        frames_at_stop = sc_u64(line, "frames_done")
+                        if final_state == "canceled" || final_state == "done" || final_state == "failed" || rpc_err(line).len() > 0 { poll_stop = false }
+                    },
+                    .Err(e) => { fatal = "hwaro_status(canceled): ${e}"; poll_stop = false },
+                }
+                if poll_stop { std.sys.Clock.sleep(std.time.millis(50)) }
+            }
+            if fatal.len() == 0 {
+                let art = "${root}/artifacts/${long_job}"
+                let art_exists: bool = try { std.sys.Fs.exists(art)? } catch { std.sys.IoError { .. } => false }
+                let ok = running && phase == "running" && final_state == "canceled" && !art_exists && frames_at_stop < LONG_FRAMES
+                let detail = "job=${long_job} was_running=${running} phase=${phase} status=${final_state} frames_at_stop=${frames_at_stop}/${LONG_FRAMES} artifacts_removed=${!art_exists} cancel_to_canceled_ms=${ms_since(t)}"
+                if ok { steps_ok += 1; emit("${prefix} OK hwaro_cancel(running) ${detail}") }
+                else { steps_fail += 1; emit("${prefix} FAIL hwaro_cancel(running) ${detail}") }
+            }
+        }
+    }
+
+    // ---- 11. hwaro_snapshot mode=load -> render loaded session (6 frames) -> status done
+    if fatal.len() == 0 && session.len() > 0 {
+        let t = std.sys.Clock.now()
+        req_id += 1
+        let args = "{\"session\":"
+        args.push(json_quote(session))
+        args.push(",\"mode\":\"load\"}")
+        match tool_call(mut child, mut pending, req_id, "hwaro_snapshot", args) {
+            .Ok(line) => {
+                let mode = sc_str(line, "mode")
+                let loaded = sc_str(line, "loaded_session")
+                let sbytes = sc_u64(line, "script_bytes")
+                let rjob = ""
+                let rstate = "?"
+                let rerr = ""
+                if rpc_ok(line) && mode == "load" && loaded.len() > 0 {
+                    req_id += 1
+                    let rargs = "{\"session\":"
+                    rargs.push(json_quote(loaded))
+                    rargs.push(",\"frames\":6,\"fps\":24}")
+                    match tool_call(mut child, mut pending, req_id, "hwaro_render", rargs) {
+                        .Ok(rline) => {
+                            if rpc_ok(rline) { rjob = sc_str(rline, "job") }
+                            else { rerr = rpc_err(rline) }
+                        },
+                        .Err(e) => { fatal = "hwaro_render(loaded): ${e}" },
+                    }
+                    if fatal.len() == 0 && rjob.len() > 0 {
+                        let polls: u64 = 0
+                        let polling = true
+                        while polling && polls < 1800 {
+                            polls += 1
+                            req_id += 1
+                            let sargs = "{\"job\":"
+                            sargs.push(json_quote(rjob))
+                            sargs.push("}")
+                            match tool_call(mut child, mut pending, req_id, "hwaro_status", sargs) {
+                                .Ok(sline) => {
+                                    rstate = sc_str(sline, "status")
+                                    if rstate == "done" || rstate == "failed" || rstate == "canceled" || rpc_err(sline).len() > 0 { polling = false }
+                                },
+                                .Err(e) => { fatal = "hwaro_status(loaded): ${e}"; polling = false },
+                            }
+                            if polling { std.sys.Clock.sleep(std.time.millis(50)) }
+                        }
+                    }
+                }
+                if fatal.len() == 0 {
+                    let ok = rpc_ok(line) && mode == "load" && loaded.len() > 0 && sbytes > 0 && rstate == "done"
+                    let detail = "source_session=${session} mode=${mode} loaded_session=${loaded} script_bytes=${sbytes} loaded_render_job=${rjob} loaded_render_status=${rstate} wall_ms=${ms_since(t)}"
+                    if ok { steps_ok += 1; emit("${prefix} OK hwaro_snapshot(load) ${detail}") }
+                    else { steps_fail += 1; emit("${prefix} FAIL hwaro_snapshot(load) ${detail} err=${rpc_err(line)} ${rerr}") }
+                }
+            },
+            .Err(e) => { fatal = "hwaro_snapshot(load): ${e}" }
+        }
+    }
+
+    // ---- close adapter (stdin EOF -> exit 0)
+    let exit_txt = "unknown"
+    let out_opt: Option<std.sys.Output> = try {
+        let ex = std.sys.IoChild.close_exit(move child)?
+        let txt = match ex {
+            std.sys.Exit.Code { code } => "code=${code}",
+            std.sys.Exit.Signal { number } => "signal=${number}",
+            std.sys.Exit.Unknown => "unknown",
+        }
+        exit_txt = txt
+        .None
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let _ = out_opt
+
+    // ---- shutdown daemon spawned under this root and wait for socket removal
+    let sent = ""
+    if shutdown_daemon(sock) { sent = "sent" } else { sent = "connect-failed" }
+    let gone = false
+    let i: u64 = 0
+    while i < 20 && !gone {
+        let ex: bool = try { std.sys.Fs.exists(sock)? } catch { std.sys.IoError { .. } => false }
+        if !ex { gone = true }
+        else { std.sys.Clock.sleep(std.time.millis(25)) }
+        i += 1
+    }
+    // hwarod acknowledges shutdown and exits but leaves the socket file behind (smoke_mcp.sh's
+    // shutdown_root does rm -f "$sock" after the same wait); remove the stale socket we own.
+    let stale_removed = false
+    if !gone {
+        let rm_ok: bool = try { std.sys.Fs.remove(sock)?; true } catch { std.sys.IoError { .. } => false }
+        if rm_ok { stale_removed = true }
+        let ex2: bool = try { std.sys.Fs.exists(sock)? } catch { std.sys.IoError { .. } => false }
+        gone = !ex2
+    }
+    let wall = ms_since(t_spawn)
+    emit("${prefix} SHUTDOWN request=${sent} socket_gone=${gone} stale_socket_removed=${stale_removed} adapter_exit=${exit_txt}")
+    emit("${prefix} DIFF hwaro_render: adapter structuredContent={ok,job,session,status,queue_depth}; mcp.rs adds daemon{pid,auto_spawned,spawn_ms} (auto-spawn observed via daemon socket=${sock} present right after render)")
+    emit("${prefix} DIFF hwaro_result: adapter returns basic {ok,job,status,frames_done,frames_total,mp4,error} only; mcp.rs adds result.json enrichment {bytes,mp4_bytes,mp4_exists,frames,wall_ms,attach,artifacts_dir,contact_sheet,frames_dir,frame_pattern,png_count,render_ms,encode_ms,texture_bytes,js_log_lines,js_log_tail,seed,width,height,fps,daemon,...} — MP4 path/bytes/frames/md5 verified on disk")
+    emit("${prefix} DIFF hwaro_wait: adapter polls until terminal then returns the hwaro_result payload (no timed_out path exercised, no progress notifications)")
+    emit("${prefix} TOTAL steps_ok=${steps_ok} steps_fail=${steps_fail} mp4_md5=${mp4_md5} mp4_bytes=${mp4_bytes} frames=${mp4_frames} client_wall_ms=${wall}")
+    if fatal.len() > 0 { return .Err("${prefix} fatal: ${fatal}") }
+    if exit_txt != "code=0" { return .Err("${prefix} adapter exit ${exit_txt} (want code=0)") }
+    if !gone { return .Err("${prefix} daemon socket still present after shutdown: ${sock}") }
+    .Ok(RunSummary { md5: mp4_md5, bytes: mp4_bytes, frames: mp4_frames, steps_ok: steps_ok, steps_fail: steps_fail, client_wall_ms: wall })
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.sys.Unix } {
+    let argv = std.os.args()
+    let stage3 = match argv.get_cloned(0) {
+        .Some(v) => v,
+        .None => {
+            std.sys.Stdio.eprintln("usage: blood run hwaro_control.mcp_smoke_driver.main -- <stage3_dir>")
+            return 1
+        },
+    }
+    let control_dir = "${stage3}/blood/control"
+    let scene_path = "${stage3}/scenes/mcp_demo_scene.js"
+    let scene_opt: Option<str> = try { .Some(std.sys.Fs.read_text(scene_path)?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None }
+    let scene = match scene_opt {
+        .Some(v) => v,
+        .None => {
+            std.sys.Stdio.eprintln("MCPDRV FAIL cannot read scene ${scene_path}")
+            return 1
+        },
+    }
+    let bin = std.sys.Env.var("HWARO_BIN") ?? "hwarod"
+    emit("MCPDRV start stage3=${stage3} scene_bytes=${scene.len()} HWARO_BIN=${bin} ref_md5=${REF_MD5} ref_bytes=${REF_BYTES}")
+
+    let base = "${stage3}/run/blood_mcp_parity"
+    let root1 = "${base}/root1"
+    let root2 = "${base}/root2"
+    let sock1 = "${root1}/run/hwaro.sock"
+    let sock2 = "${root2}/run/hwaro.sock"
+
+    let s1_opt: Option<RunSummary> = match run_once(1, root1, sock1, control_dir, scene) {
+        .Ok(v) => .Some(v),
+        .Err(e) => { emit("MCPDRV run1 ERROR ${e}"); .None },
+    }
+    let s2_opt: Option<RunSummary> = match run_once(2, root2, sock2, control_dir, scene) {
+        .Ok(v) => .Some(v),
+        .Err(e) => { emit("MCPDRV run2 ERROR ${e}"); .None },
+    }
+    let total_ok: u64 = 0
+    let total_fail: u64 = 0
+    let md5_1 = ""
+    let md5_2 = ""
+    let b1: u64 = 0
+    let b2: u64 = 0
+    match s1_opt {
+        .Some(s) => { total_ok += s.steps_ok; total_fail += s.steps_fail; md5_1 = s.md5; b1 = s.bytes }
+        .None => { total_fail += 1 }
+    }
+    match s2_opt {
+        .Some(s) => { total_ok += s.steps_ok; total_fail += s.steps_fail; md5_2 = s.md5; b2 = s.bytes }
+        .None => { total_fail += 1 }
+    }
+    let pair_equal = md5_1.len() > 0 && md5_1 == md5_2
+    let ref_match = md5_1 == REF_MD5 && md5_2 == REF_MD5
+    let bytes_ok = b1 == REF_BYTES && b2 == REF_BYTES
+    let all_ok = pair_equal && ref_match && bytes_ok && total_fail == 0
+    if all_ok {
+        emit("MCPDRV OK pass=${total_ok} fail=${total_fail} run1_md5=${md5_1} run2_md5=${md5_2} ref_md5=${REF_MD5} md5_pair_equal=${pair_equal} ref_match=${ref_match} run1_bytes=${b1} run2_bytes=${b2} ref_bytes=${REF_BYTES}")
+        0
+    } else {
+        emit("MCPDRV FAILED pass=${total_ok} fail=${total_fail} run1_md5=${md5_1} run2_md5=${md5_2} ref_md5=${REF_MD5} md5_pair_equal=${pair_equal} ref_match=${ref_match} run1_bytes=${b1} run2_bytes=${b2} ref_bytes=${REF_BYTES}")
+        1
+    }
+}
+
+// ------------------------------------------------------------------ tests
+
+priv fn bytes_of_empty_vec() -> Vec<u8> {
+    Vec.new<u8>()
+}
+
+test "json_quote escapes quotes and backslashes" {
+    assert json_quote("a\"b") == "\"a\\\"b\""
+    assert json_quote("plain") == "\"plain\""
+}
+
+test "hex_digest renders the RFC 1321 empty md5 vector" {
+    let d = std.crypto.md5(bytes_of_empty_vec().view_of())
+    assert hex_digest(d) == "d41d8cd98f00b204e9800998ecf8427e"
+}
+
+test "rpc_ok and sc_str parse a tool response" {
+    let line = "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{}\"}],\"structuredContent\":{\"ok\":true,\"job\":\"j1\",\"frames_done\":48},\"isError\":false}}"
+    assert rpc_ok(line)
+    assert sc_str(line, "job") == "j1"
+    assert sc_u64(line, "frames_done") == 48
+    let id_ok = match rpc_id(line) {
+        .Some(v) => v == 5,
+        .None => false,
+    }
+    assert id_ok
+    let err = "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32602,\"message\":\"bad\"}}"
+    assert !rpc_ok(err)
+    assert rpc_err(err).contains("rpc error")
+}
+
+test "nested init fields and tools/list check sample" {
+    let init = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"hwaro\",\"version\":\"0.1.0\"}}}"
+    assert nested_str(init, "serverInfo", "name") == "hwaro"
+    assert nested_present(init, "capabilities", "tools")
+    assert rpc_ok(init)
+    let list = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"hwaro_render\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"hwaro_status\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"hwaro_result\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"hwaro_wait\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"hwaro_snapshot\",\"inputSchema\":{\"type\":\"object\"}},{\"name\":\"hwaro_cancel\",\"inputSchema\":{\"type\":\"object\"}}]}}"
+    match tools_check(list) {
+        .Ok(c) => assert c == 6,
+        .Err(_) => assert false,
+    }
+    let short = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"hwaro_render\",\"inputSchema\":{\"type\":\"object\"}}]}}"
+    let bad = match tools_check(short) {
+        .Err(_) => true,
+        .Ok(_) => false,
+    }
+    assert bad
+}

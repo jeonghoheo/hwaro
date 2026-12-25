@@ -1,0 +1,117 @@
+namespace hwaro_tools.smoke_regress
+
+// Blood smoke runner for stage3/regress.sh: runs `bash regress.sh` in the stage3 directory
+// through std.sys.Process, checks exit code 0 and the `BASELINE OK (4)` verdict string.
+//
+//   blood run tools/blood/smoke_regress.blood -- [stage3_dir] [--png-only]
+//
+//   stage3_dir  directory holding regress.sh (default: current directory ".")
+//   --png-only  optional flag forwarded to regress.sh
+//
+// Prints regress.sh stdout/stderr, then "SMOKE_REGRESS OK exit=0 baseline=\"BASELINE OK (4)\""
+// (exit 0) or "SMOKE_REGRESS FAIL ..." (exit 1).
+
+pub const EXPECTED: str = "BASELINE OK (4)"
+
+pub fn regress_args(extra: [str]) -> Vec<str> {
+    let args = Vec.new<str>()
+    args.push("regress.sh")
+    for a in extra {
+        if a == "--png-only" { args.push(a.clone()) }
+    }
+    args
+}
+
+pub fn build_command(stage3_dir: str, extra: [str]) -> std.sys.Command {
+    let cwd = if stage3_dir.len() > 0 { stage3_dir.clone() } else { "." }
+    std.sys.Command {
+        program: "bash",
+        args: regress_args(extra),
+        cwd: cwd,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+}
+
+/// True when regress.sh stdout carries the expected verdict line.
+pub fn passed(exit_ok: bool, stdout: str) -> bool {
+    exit_ok && stdout.contains(EXPECTED)
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let argv = std.os.args()
+    let stage3_dir = argv.get_cloned(0) ?? "."
+    let extra = Vec.new<str>()
+    let i: u64 = 1
+    while i < argv.len() {
+        extra.push(argv.get_cloned(i) ?? "")
+        i += 1
+    }
+    let cmd = build_command(stage3_dir.clone(), extra.view_of())
+    let out_opt: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run_status(cmd)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    let out = match out_opt {
+        .Some(o) => o,
+        .None => {
+            std.sys.Stdio.eprintln("SMOKE_REGRESS FAIL spawn bash regress.sh failed (cwd=${stage3_dir})")
+            return 1
+        },
+    }
+    std.sys.Stdio.write_out(out.stdout) ?? ()
+    if out.stderr.len() > 0 {
+        std.sys.Stdio.write_out("\n[stderr]\n") ?? ()
+        std.sys.Stdio.write_out(out.stderr) ?? ()
+    }
+    let code_ok = match out.status {
+        std.sys.Exit.Code { code } => code == 0,
+        std.sys.Exit.Signal { number } => { let _n = number; false },
+        std.sys.Exit.Unknown => false,
+    }
+    let ok = passed(code_ok, out.stdout)
+    if ok {
+        let msg = "SMOKE_REGRESS OK exit=0 baseline=\"${EXPECTED}\" elapsed_ms=${out.elapsed_ms}\n"
+        std.sys.Stdio.write_out(msg) ?? ()
+        0
+    } else {
+        let code_txt = match out.status {
+            std.sys.Exit.Code { code } => "code=${code}",
+            std.sys.Exit.Signal { number } => "signal=${number}",
+            std.sys.Exit.Unknown => "unknown",
+        }
+        let msg = "SMOKE_REGRESS FAIL status=${code_txt} baselineFound=${out.stdout.contains(EXPECTED)} elapsed_ms=${out.elapsed_ms}\n"
+        std.sys.Stdio.write_out(msg) ?? ()
+        1
+    }
+}
+
+test "regress_args passes only regress.sh and --png-only" {
+    let extra = Vec.new<str>()
+    extra.push("--png-only")
+    extra.push("--bogus")
+    let a = regress_args(extra.view_of())
+    assert a.len() == 2
+    assert a[0] == "regress.sh"
+    assert a[1] == "--png-only"
+    let none = Vec.new<str>()
+    let b = regress_args(none.view_of())
+    assert b.len() == 1
+}
+
+test "build_command runs bash regress.sh in the stage3 directory" {
+    let none = Vec.new<str>()
+    let c = build_command("/tmp/stage3", none.view_of())
+    assert c.program == "bash"
+    assert c.cwd == "/tmp/stage3"
+    assert c.args[0] == "regress.sh"
+}
+
+test "passed requires exit zero and the BASELINE OK (4) verdict" {
+    assert passed(true, "noise\nBASELINE OK (4)\n")
+    assert !passed(false, "BASELINE OK (4)")
+    assert !passed(true, "BASELINE DIFF (1)")
+    assert !passed(true, "BASELINE OK (3)")
+}
