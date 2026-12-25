@@ -1,0 +1,19 @@
+{
+  "schema": "hwaro.shot/1",
+  "id": "prompt_pack_unconfirmed_camera_v1",
+  "shots": [
+    {
+      "id": "ppcam01_draft_angle",
+      "duration_frames": 48,
+      "action": "rena turns her head toward the window",
+      "camera": "draft angle TBD",
+      "start_pose": "M01",
+      "end_pose": "M24",
+      "difficulty": "easy",
+      "approval": "approved",
+      "lock_ref": {
+        "style_spec": "rena_clay_v1"
+      }
+    }
+  ]
+}
