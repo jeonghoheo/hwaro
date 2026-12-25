@@ -1,0 +1,1361 @@
+{
+  "asset": "rena_master_v3.glb",
+  "generator": "stage3/tools/blender/build_clay_p3_rena_master_v3.py",
+  "contract_version": "v3",
+  "p3_round": "master_v3",
+  "prim_contract": "v3: single mesh + 17 per-part primitives (tapered lock prim + separate iris-inner slot) + 4 embedded textures (2 shared normal maps + freckle + iris baseColor) + per-part UV remap",
+  "stage_status": "R4 시각 결함 보정 빌드(접근 변경) — 프리뷰 R4 렌더·사용자 시각 승인 대기 전 (시각 승인 아님, P0 완료 아님)",
+  "build_date": "2026-12-25",
+  "s0_source": {
+    "spec": "docs/design/pilot-12s-v1-remodel-v1.md",
+    "metrics": "stage3/artifacts/pilot_12s_v1/remodel_v1/master_metrics.json",
+    "metrics_md5": "34b7c1ee20f0d055e62ef95d4d632855",
+    "master": "stage3/artifacts/pilot_12s_v1/design_reconfirm/chatgpt_v1/candidate.png",
+    "master_md5": "2c9eef7de4f6972e66872187c9913be5"
+  },
+  "s0_approval": {
+    "status": "S0 가정 승인됨(2026-12-25)",
+    "approved_by": "user (S0 review gate, 2026-12-25)",
+    "items": [
+      "top: master pink crew-neck takes priority over spec V-neck (assumption approved)",
+      "iris outer target #72501E / inner #5E451D measured values take priority",
+      "S0 proposed tolerances accepted"
+    ]
+  },
+  "v3_contract": {
+    "doc": "docs/design/pilot-12s-v1-remodel-v3-r1.md",
+    "slots": 17,
+    "materials": [
+      "clay_p3_head",
+      "clay_p3_ear_left",
+      "clay_p3_ear_right",
+      "clay_p3_neck",
+      "clay_p3_eye_sclera",
+      "clay_p3_eye_iris",
+      "clay_p3_eye_iris_inner",
+      "clay_p3_eye_pupil",
+      "clay_p3_lid",
+      "clay_p3_brow",
+      "clay_p3_lips",
+      "clay_p3_hair_cap",
+      "clay_p3_hair_lock",
+      "clay_p3_hair_fine",
+      "clay_p3_earring",
+      "clay_p3_collar",
+      "clay_p3_coat"
+    ],
+    "prims": [
+      "head",
+      "ear_left",
+      "ear_right",
+      "neck",
+      "eye_sclera",
+      "eye_iris",
+      "eye_iris_inner",
+      "eye_pupil",
+      "lid",
+      "brow",
+      "lips",
+      "hair_cap",
+      "hair_lock",
+      "hair_fine",
+      "earring",
+      "collar",
+      "coat"
+    ],
+    "textures": {
+      "images": [
+        {
+          "name": "clay_normal",
+          "size": [
+            1024,
+            1024
+          ],
+          "role": "normal map clay (shared p3_skin/p3_feature slots)"
+        },
+        {
+          "name": "fiber_normal",
+          "size": [
+            1024,
+            1024
+          ],
+          "role": "normal map fiber (shared hair/knit/coat slots)"
+        },
+        {
+          "name": "freckle",
+          "size": [
+            1024,
+            1024
+          ],
+          "role": "baseColorTexture freckle map (clay_p3_head only)"
+        },
+        {
+          "name": "iris",
+          "size": [
+            512,
+            512
+          ],
+          "role": "baseColorTexture iris radial fibre map (clay_p3_eye_iris + clay_p3_eye_iris_inner, shared entry)"
+        }
+      ],
+      "glb_images": 4,
+      "glb_textures": 4,
+      "glb_samplers": 1,
+      "max_texture_size": 1024,
+      "basecolor_refs": {
+        "clay_p3_head": {
+          "texture_index": 1,
+          "image": "freckle"
+        },
+        "clay_p3_eye_iris": {
+          "texture_index": 2,
+          "image": "iris"
+        },
+        "clay_p3_eye_iris_inner": {
+          "texture_index": 2,
+          "image": "iris"
+        }
+      },
+      "normal_refs_prims": 11
+    },
+    "locks": {
+      "mode": "lock-centred centre-part hair",
+      "part_axis": "PART_AZ=-90, HAIR_PART_X=+0.0044",
+      "lock_parts": 20,
+      "lock_names": [
+        "lock_face1_l",
+        "lock_face1_r",
+        "lock_face2_l",
+        "lock_face2_r",
+        "lock_face3_l",
+        "lock_face3_r",
+        "lock_mid_104",
+        "lock_mid_152",
+        "lock_mid_28",
+        "lock_mid_76",
+        "lock_mid_88",
+        "lock_mid_92",
+        "lock_ring_116",
+        "lock_ring_140",
+        "lock_ring_16",
+        "lock_ring_164",
+        "lock_ring_40",
+        "lock_ring_64",
+        "lock_ring_86",
+        "lock_ring_94"
+      ],
+      "lock_end_width_factors": [
+        0.46,
+        0.48,
+        0.48,
+        0.46,
+        0.46,
+        0.48,
+        0.48,
+        0.46,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "min_end_width_factor": 0.46,
+      "max_end_width_factor": 0.5,
+      "under_layer": "hair_under",
+      "cap": "hair_cap",
+      "fine_strands": 8,
+      "envelope": "LOCK_ENVELOPE z->radius 1.075..0.235 m"
+    },
+    "uv": {
+      "mode": "per-part remap",
+      "head": "master-pixel front planar (px=566+x*1608.55, py=784-(z-0.647)*1638.86), back uv (0.03,0.03)",
+      "iris": "local radial disc (outer r 0.0218 m, inner r 0.0140 m)",
+      "default": "dominant face-normal axis planar [0.02,0.98]",
+      "head_uv_loop_count": 17652
+    },
+    "triangle_budget": 70000,
+    "height_range_m": [
+      0.95,
+      1.24
+    ]
+  },
+  "freckles": {
+    "implemented": true,
+    "texture": "freckle",
+    "size": 1024,
+    "regions_master_px": {
+      "forehead": {
+        "box": [
+          430,
+          700,
+          180,
+          288
+        ],
+        "blobs": 100
+      },
+      "nose": {
+        "box": [
+          505,
+          630,
+          415,
+          560
+        ],
+        "blobs": 63
+      },
+      "cheek_left": {
+        "box": [
+          350,
+          480,
+          500,
+          615
+        ],
+        "blobs": 25
+      },
+      "cheek_right": {
+        "box": [
+          650,
+          788,
+          500,
+          615
+        ],
+        "blobs": 42
+      }
+    },
+    "source_texture_stats": {
+      "size": 1024,
+      "blob_count": 230,
+      "regions_px": {
+        "forehead": 1522,
+        "nose": 833,
+        "cheek_left": 320,
+        "cheek_right": 608
+      },
+      "nonwhite_px": 3404,
+      "nonwhite_frac": 0.00325,
+      "core_srgb": [
+        186,
+        168,
+        138
+      ],
+      "style": "R4 small sharp high-contrast dots"
+    },
+    "glb_texture_stats": {
+      "size": [
+        1024,
+        1024
+      ],
+      "regions_px": {
+        "forehead": 1522,
+        "nose": 833,
+        "cheek_left": 320,
+        "cheek_right": 608
+      },
+      "nonwhite_px": 3404
+    },
+    "s0_detection": "master_metrics.json freckles: forehead 100 / nose 63 / cheek_left 25 / cheek_right 42 blobs"
+  },
+  "iris": {
+    "outer_hex": "#85803F",
+    "outer_hex_s0": "#72501E",
+    "inner_hex": "#B87F36",
+    "inner_hex_s0": "#5E451D",
+    "outer_slot": "clay_p3_eye_iris",
+    "inner_slot": "clay_p3_eye_iris_inner",
+    "r4_note": "outer olive green-brown #85803F is a documented R4 albedo correction for the hazel ring (S0 measured #72501E kept in outer_hex_s0); inner amber #B87F36 is the R3 readability correction (S0 #5E451D kept in inner_hex_s0); R4 iris texture is a brightness gradient inner->outer",
+    "texture": "iris",
+    "size": 512,
+    "source_texture_stats": {
+      "size": 512,
+      "min": 124,
+      "max": 255,
+      "mean": 229.78,
+      "std": 36.76,
+      "pattern": "R4 gradient: bright centre (inner amber) -> bright-to-deep olive outer annulus with soft fibres, thin dark limbal ring; neutral gray multiplier (hue from baseColorFactor: inner #B87F36 / outer #85803F)"
+    },
+    "glb_texture_stats": {
+      "size": [
+        512,
+        512
+      ],
+      "min": 124,
+      "max": 255,
+      "std": 36.76
+    }
+  },
+  "hair": {
+    "mode": "lock-centred centre-part hair",
+    "part_axis": "PART_AZ=-90, HAIR_PART_X=+0.0044",
+    "lock_parts": 20,
+    "lock_names": [
+      "lock_face1_l",
+      "lock_face1_r",
+      "lock_face2_l",
+      "lock_face2_r",
+      "lock_face3_l",
+      "lock_face3_r",
+      "lock_mid_104",
+      "lock_mid_152",
+      "lock_mid_28",
+      "lock_mid_76",
+      "lock_mid_88",
+      "lock_mid_92",
+      "lock_ring_116",
+      "lock_ring_140",
+      "lock_ring_16",
+      "lock_ring_164",
+      "lock_ring_40",
+      "lock_ring_64",
+      "lock_ring_86",
+      "lock_ring_94"
+    ],
+    "lock_end_width_factors": [
+      0.46,
+      0.48,
+      0.48,
+      0.46,
+      0.46,
+      0.48,
+      0.48,
+      0.46,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5
+    ],
+    "min_end_width_factor": 0.46,
+    "max_end_width_factor": 0.5,
+    "under_layer": "hair_under",
+    "cap": "hair_cap",
+    "fine_strands": 8,
+    "envelope": "LOCK_ENVELOPE z->radius 1.075..0.235 m"
+  },
+  "albedo_render_match": {
+    "correction_round": "R4 (supersedes R3 targets for hair, lips, iris outer; skin/top/iris inner keep R3 targets)",
+    "applies_to": {
+      "p3_skin_freckled/p3_skin": {
+        "s0_measured": "#E7A882",
+        "r3_target": "#FFB59A",
+        "r4_target": "#FFB59A",
+        "reason": "kept from R3 (skin render 222,169,133 vs master 231,168,130)"
+      },
+      "p3_knit/p3_coat": {
+        "s0_measured": "#D9A797",
+        "r3_target": "#FCC2B6",
+        "r4_target": "#FCC2B6",
+        "reason": "kept from R3 (top render 211,166,150 vs target 217,167,151)"
+      },
+      "p3_hair/p3_hair_lock/p3_hair_fine": {
+        "s0_measured": "#8B3C1A",
+        "r2_target": "#E6B594",
+        "r3_target": "#DDA988",
+        "r4_target": "#CC8B78",
+        "reason": "R4 iter2 auburn-copper: iter1 #D18F5E rendered too orange vs the master sampled with the same masks (R low, G low, B -15..-24 under-saturated); iter2 raises B (blue) to close the same-mask gap on cap-top and front-lock ROIs"
+      },
+      "p3_lips": {
+        "s0_measured": "#BB5945",
+        "r2_target": "#F7A8A0",
+        "r3_target": "#F8A698",
+        "r4_target": "#FFA39A",
+        "reason": "R4 iter2: iter1 #FFA38E rendered (186,90,60/61) with B -11 vs target (189,91,72); iter2 raises B to #FFA39A (lips geometry rebuilt with upper overhang/no skin gap)"
+      },
+      "p3_eye_iris (outer)": {
+        "s0_measured": "#72501E",
+        "r4_target": "#85803F",
+        "reason": "R4 olive green-brown outer ring (reviewer: R3 outer read dark brown); S0 measured kept in iris.outer_hex_s0"
+      },
+      "p3_eye_iris_inner": {
+        "s0_measured": "#5E451D",
+        "r3_target": "#B87F36",
+        "r4_target": "#B87F36",
+        "reason": "kept from R3 inner amber so inner/outer layers read"
+      }
+    },
+    "scope": "documented render-match albedo corrections; scene GRADE/LIGHT/clay unchanged; S0 measured hexes preserved in measure S0.hex and meta"
+  },
+  "r4_corrections": {
+    "round": "R4 (approach change after reviewer R3 5 points)",
+    "face": "R4 head profile rebuild: eye line 0.558*faceH (EYE_Z 0.111->0.089 RZ), nose tip 0.232*faceH (NOSE_Z -0.302->-0.313 RZ), lips seam LIP_Z -0.520->-0.511 RZ; superellipse round-bottom chin (head_wide p=2.6 below h -0.78) + two-stage jaw/chin cut; head mesh 128x80; separate zygomatic/buccal/cheek-apple layers + hollow groove; nose continuous dorsum bridge (0.0050+0.0110u) + wide round tip (0.0126, dx 0.0150) + alae 0.0112",
+    "hair": "20 thick round-section S-wave locks: ring layer1 8 (r 0.034-0.037, end 0.46-0.48), mid layer2 6 (r 0.027-0.028, end 0.50), face-frame 6 = 3 per side (face1 outer r0.032 / face2 inner neck-hug r0.029 / face3 mid r0.030; end 0.50, chunky tips); roots buried + cover lid 3.2 mm; face2 hugs neck from z 0.60 down; iter2 lower face-lock waypoints moved forward (y -0.11..-0.15) so the tips clear the coat front (iter1 showed hair triangles poking through the chest)",
+    "neck_shoulder": "neck lathe kept (wider base 0.112@0.418); crew band thicker (major 0.094, minor 0.0175, z 0.4715, top 0.4890 -> visible neck 0.404*faceH, S0 gate floor 0.400 kept; +0.5 mm vs R3); arm shoulder caps raised (z 0.486); iter1 separate trapezius skin lathe removed after preview showed it poking through the crew-band front as a skin lens (no gate/collision change)",
+    "lips": "joined two-volume lip iter2: upper roll overhangs the fuller lower roll by 0.8 mm and the rolls overlap in z ~6 mm over the full width (iter1 had a ~2 mm skin strip between the rolls -> fixed); upper overhang casts the boundary shadow line (no dark tube); corners lifted (smile 7.5 mm) closed by recessed junction rolls behind the lip fronts (iter1 corner beads shrunken 0.0060->0.0046 m and moved behind the fronts); no mouth_line part",
+    "iris": "outer #85803F olive green-brown; inner #B87F36 amber; R4 gradient texture (bright inner edge -> deeper olive outer + thin limbal ring); iris reduced again (outer 0.0190/0.0034/0.0211, rim 0.0212/0.0217, inner 0.0124/0.0128, pupil 0.0070); sclera taller 0.0206; centers unchanged (IPD gate kept)",
+    "freckles": "sigma 0.70..1.40 (kept small), alpha 0.30..0.56, core (186,168,138) sRGB (contrast up)"
+  },
+  "r3_corrections": {
+    "round": "R3 (independent reviewer 5 points after R2 preview)",
+    "face": "wider lower jaw + rounder chin tip (head_taper jaw 0.036, bottom 0.44 curve), fuller cheek profile (0.027), cheek apple/cheekbone/lower-cheek/chin relief; nose tip 0.0146 dx 0.0142, alae 0.0108, deeper alar crease/nostril; midline protrusion <=0.030 kept",
+    "hair": "18 thick round-section S-wave locks (8 ring layer1 r 0.032-0.035 + 6 mid layer2 r 0.025-0.026 + 4 face-frame r 0.025-0.027); stronger waves (radial 0.020-0.028, lateral 0.018-0.022, cycles up to 2.75); roots buried, cap cover lid 2.8 mm, groove 2.4 deg / 2.4 mm; face2 inner locks hug the neck sides; 8 fine strands hug ring locks",
+    "neck_shoulder": "neck widened (mid r 0.0537->0.0572, base flare 0.112@0.418); coat shoulder line raised (to z 0.487) and arm caps to z 0.478; crew band torus 0.090/0.014 @ z 0.4745 (top 0.4885, +2.5 mm vs R2 0.4860; S0 neck gate floor 0.400 => max collar top 0.4905); visible neck 0.405*faceH (gate kept, not loosened)",
+    "eyes": "iris stack reduced (rim 0.0232/0.0230, outer 0.0208/0.0215, inner 0.0130/0.0134, pupil 0.0072, highlight 0.0020) to sit inside sclera/lids; iris centers unchanged (IPD/faceW inside S0 band); R3 iris texture light-olive outer band + thin dark edge ring; inner amber albedo #B87F36",
+    "lips": "single continuous lip volume (one ellipse_lock_mesh roll, rounded joined corners, centre curvature + cupid bow + smile lift 7.2 mm) + short embedded 0.5 mm crease; no upper/lower bands, no corner gap",
+    "freckles": "sigma 0.70..1.40 px, alpha 0.28..0.52, core (196,186,160) sRGB (230 blobs, 4 regions kept)",
+    "albedo": "hair #DDA988 (between S0 #8B3C1A and R2 #E6B594, iteration 2), lips #F8A698, skin #FFB59A (iteration 2), top #FCC2B6 (iteration 2), iris-inner #B87F36 (see albedo_render_match)"
+  },
+  "r2_corrections": {
+    "round": "R2 (visual-defect correction after R1 preview r1)",
+    "locks": "12 round-section wavy tube locks (8 ring + 4 face-frame) replacing flat ribbon slabs; face locks routed outside brows/ears/studs; 2 strands per side fall over shoulder front flanking the neck",
+    "part_groove": "narrow 3.2 deg / 3.0 mm groove + 2.2 mm cover lid (no scalp exposure)",
+    "fine_strands": "8 thin strands hug ring lock surfaces (same waves, radial offset r+0.0014 m); no flyaway antennae",
+    "eyes": "eye group 2.0 mm inward + iris stack local x -3.6 mm (centred gaze); iris texture contrast profile; thinner lids",
+    "brows": "stronger single arch (0.0165 m) + bolder ribbon; clear of hair locks",
+    "lips": "two overlapping ellipse_lock_mesh rolls (3.7 mm overlap at centre, no gap, no corner serration) + 0.00065 m crease line",
+    "neck_top": "trapezius slope flare neck profile; crew band raised 0.5 mm (top z 0.4855->0.4860) and slimmed (minor 0.016->0.014); visible neck 0.161 m = 0.411*faceH (S0 gate 0.435+-0.035 kept, not loosened)",
+    "freckles": "sigma 0.85..1.90 px, alpha 0.30..0.52, core (202,202,178) sRGB (small crisp dots, 4 regions kept)",
+    "nose_face": "rounder fuller tip (midline protrusion <=0.030 held), fuller alae, deeper nostrils/alar crease; cheek apple/cheekbone/jaw/chin relief rebalanced to cut the flat frontal plane",
+    "albedo": "hair family #8B3C1A->#E6B594, lips #BB5945->#F7A8A0 (render-match; see albedo_render_match)"
+  },
+  "assumptions_in_build": [
+    "p3_eye_light sclera #F5EADF kept from scaffold (S0 did not measure sclera)",
+    "p3_eye_pupil #2B211C kept from scaffold (S0 did not measure pupil; also used as limbal rim ring)",
+    "p3_stud #C7AD94 = midpoint of S0 stud L #BEA38B / R #D0B79E",
+    "p3_feature #883C19 = S0 brow left hex; shared by brow and mouth line",
+    "R4: freckle texture core texel (186,168,138) sRGB, sigma 0.70..1.40 px, alpha 0.30..0.56 (small, higher contrast; not S0-measured; visual QA pending)",
+    "R4: iris texture is a neutral gray multiplier: bright centre (inner amber) -> bright-to-deep olive outer annulus + soft fibres + thin limbal ring; hue from baseColorFactors (outer R4 #85803F, inner R3 #B87F36)",
+    "R4 render-match albedo corrections iter2 (S0 measured hex kept in meta + measure S0.hex): hair #CC8B78, lips #FFA39A, skin #FFB59A, top #FCC2B6, iris-outer #85803F, iris-inner #B87F36",
+    "R4: locks are 20 thick round-section S-wave tubes (8 ring layer1 + 6 mid layer2 + 6 face-frame = 3/side); face2 inner locks hug the neck from z 0.60; eye group +2.0 mm inward + iris stack local x -4.6 mm*side (IPD/faceW ~0.50 inside S0 band)"
+  ],
+  "purpose": "Rena clay P3 MASTER v3 bust R4 (level-3 rebuild; approach-change correction round 4 after reviewer R3 5 points) — GLB/contract/determinism round only; preview R4 render + user visual approval pending (NOT visually approved):",
+  "origin": "procedural analytic geometry + deterministic generated textures; no external data, no downloads",
+  "neutral_palette": {
+    "p3_skin_freckled": {
+      "hex": "#FFB59A",
+      "roughness": 0.9,
+      "normal": "clay_normal",
+      "basecolor_texture": "freckle"
+    },
+    "p3_skin": {
+      "hex": "#FFB59A",
+      "roughness": 0.9,
+      "normal": "clay_normal",
+      "basecolor_texture": null
+    },
+    "p3_eye_light": {
+      "hex": "#F5EADF",
+      "roughness": 0.9,
+      "normal": null,
+      "basecolor_texture": null
+    },
+    "p3_eye_iris": {
+      "hex": "#85803F",
+      "roughness": 0.9,
+      "normal": null,
+      "basecolor_texture": "iris"
+    },
+    "p3_eye_iris_inner": {
+      "hex": "#B87F36",
+      "roughness": 0.9,
+      "normal": null,
+      "basecolor_texture": "iris"
+    },
+    "p3_eye_pupil": {
+      "hex": "#2B211C",
+      "roughness": 0.9,
+      "normal": null,
+      "basecolor_texture": null
+    },
+    "p3_feature": {
+      "hex": "#883C19",
+      "roughness": 0.9,
+      "normal": "clay_normal",
+      "basecolor_texture": null
+    },
+    "p3_lips": {
+      "hex": "#FFA39A",
+      "roughness": 0.88,
+      "normal": null,
+      "basecolor_texture": null
+    },
+    "p3_hair": {
+      "hex": "#CC8B78",
+      "roughness": 0.92,
+      "normal": "fiber_normal",
+      "basecolor_texture": null
+    },
+    "p3_hair_lock": {
+      "hex": "#CC8B78",
+      "roughness": 0.92,
+      "normal": "fiber_normal",
+      "basecolor_texture": null
+    },
+    "p3_hair_fine": {
+      "hex": "#CC8B78",
+      "roughness": 0.92,
+      "normal": "fiber_normal",
+      "basecolor_texture": null
+    },
+    "p3_stud": {
+      "hex": "#C7AD94",
+      "roughness": 0.88,
+      "normal": null,
+      "basecolor_texture": null
+    },
+    "p3_knit": {
+      "hex": "#FCC2B6",
+      "roughness": 0.94,
+      "normal": "fiber_normal",
+      "basecolor_texture": null
+    },
+    "p3_coat": {
+      "hex": "#FCC2B6",
+      "roughness": 0.94,
+      "normal": "fiber_normal",
+      "basecolor_texture": null
+    }
+  },
+  "palette_kind": "master_v3 (S0 master-measured palette hexes + separate S0 iris-inner slot; user-approved 2026-12-25)",
+  "color_contract": {
+    "expected_hex_by_base": {
+      "p3_skin_freckled": "#FFB59A",
+      "p3_skin": "#FFB59A",
+      "p3_eye_light": "#F5EADF",
+      "p3_eye_iris": "#85803F",
+      "p3_eye_iris_inner": "#B87F36",
+      "p3_eye_pupil": "#2B211C",
+      "p3_feature": "#883C19",
+      "p3_lips": "#FFA39A",
+      "p3_hair": "#CC8B78",
+      "p3_hair_lock": "#CC8B78",
+      "p3_hair_fine": "#CC8B78",
+      "p3_stud": "#C7AD94",
+      "p3_knit": "#FCC2B6",
+      "p3_coat": "#FCC2B6"
+    },
+    "material_slots": 17,
+    "source": "stage3/artifacts/pilot_12s_v1/remodel_v1/master_metrics.json (S0; master md5 2c9eef7de4f6972e66872187c9913be5)"
+  },
+  "normal_textures": {
+    "size": [
+      1024,
+      1024
+    ],
+    "images": [
+      "clay_normal",
+      "fiber_normal"
+    ],
+    "decoded_rgba_bytes_each": 4194304,
+    "stats": {
+      "clay_normal": {
+        "mean_r": 127.51,
+        "mean_g": 127.5,
+        "mean_b": 250.21,
+        "max_tilt_deg": 24.0,
+        "p50_tilt_deg": 14.54,
+        "p90_tilt_deg": 24.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 24.0,
+        "cap_percentile": 90.0
+      },
+      "fiber_normal": {
+        "mean_r": 127.46,
+        "mean_g": 127.52,
+        "mean_b": 243.4,
+        "max_tilt_deg": 38.0,
+        "p50_tilt_deg": 22.61,
+        "p90_tilt_deg": 38.0,
+        "clamped_percent": 10.0,
+        "target_max_tilt_deg": 38.0,
+        "cap_percentile": 90.0
+      }
+    }
+  },
+  "basecolor_textures": {
+    "freckle": {
+      "size": 1024,
+      "blob_count": 230,
+      "regions_px": {
+        "forehead": 1522,
+        "nose": 833,
+        "cheek_left": 320,
+        "cheek_right": 608
+      },
+      "nonwhite_px": 3404,
+      "nonwhite_frac": 0.00325,
+      "core_srgb": [
+        186,
+        168,
+        138
+      ],
+      "style": "R4 small sharp high-contrast dots"
+    },
+    "iris": {
+      "size": 512,
+      "min": 124,
+      "max": 255,
+      "mean": 229.78,
+      "std": 36.76,
+      "pattern": "R4 gradient: bright centre (inner amber) -> bright-to-deep olive outer annulus with soft fibres, thin dark limbal ring; neutral gray multiplier (hue from baseColorFactor: inner #B87F36 / outer #85803F)"
+    }
+  },
+  "parts": [
+    {
+      "name": "head",
+      "material": "p3_skin_freckled",
+      "prim": "head",
+      "slot": "clay_p3_head",
+      "shape": "v3 parametric head 128x72: round cheek/cheekbone/jaw/chin contour sculpt + integrated continuous nose sculpt (bridge->tip->wings->nostrils); baseColorTexture freckle map via per-part head UV",
+      "source_vertices": 10114,
+      "source_triangles": 20224
+    },
+    {
+      "name": "ear_left",
+      "material": "p3_skin",
+      "prim": "ear_left",
+      "slot": "clay_p3_ear_left",
+      "shape": "single curved ear relief plate (embedded on head side, helix rim ridge + concha bowl + lobe, visible from the front, side hair tucked behind)",
+      "source_vertices": 542,
+      "source_triangles": 1080
+    },
+    {
+      "name": "ear_right",
+      "material": "p3_skin",
+      "prim": "ear_right",
+      "slot": "clay_p3_ear_right",
+      "shape": "single curved ear relief plate (embedded on head side, helix rim ridge + concha bowl + lobe, visible from the front, side hair tucked behind)",
+      "source_vertices": 542,
+      "source_triangles": 1080
+    },
+    {
+      "name": "stud_l",
+      "material": "p3_stud",
+      "prim": "earring",
+      "slot": "clay_p3_earring",
+      "shape": "small round pearl stud sphere on the lower-front ear plate (radii 0.0055, follows the rotated plate)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "stud_r",
+      "material": "p3_stud",
+      "prim": "earring",
+      "slot": "clay_p3_earring",
+      "shape": "small round pearl stud sphere on the lower-front ear plate (radii 0.0055, follows the rotated plate)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "sclera_r",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (embedded round clay sclera; R4 slightly taller opening 0.0206 so the iris sits inside white/lids)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "iris_rim_r",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (R4 thin limbal rim ring hugging the reduced iris)",
+      "source_vertices": 146,
+      "source_triangles": 288
+    },
+    {
+      "name": "iris_r",
+      "material": "p3_eye_iris",
+      "prim": "eye_iris",
+      "slot": "clay_p3_eye_iris",
+      "shape": "ellipsoid (R4 iris outer olive green-brown #85803F; narrower horizontally; vertical 0.0211 keeps irisDia/IPD in S0 band)",
+      "source_vertices": 130,
+      "source_triangles": 256
+    },
+    {
+      "name": "iris_inner_r",
+      "material": "p3_eye_iris_inner",
+      "prim": "eye_iris_inner",
+      "slot": "clay_p3_eye_iris_inner",
+      "shape": "ellipsoid (R4 inner amber #B87F36 disc; smooth texture gradient to the olive outer ring)",
+      "source_vertices": 130,
+      "source_triangles": 256
+    },
+    {
+      "name": "pupil_r",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (R4 pupil r 0.0070 m; pupil/iris area ~0.11 in S0 band)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "eye_hi_r",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (R4 small eye highlight, in front of pupil)",
+      "source_vertices": 62,
+      "source_triangles": 120
+    },
+    {
+      "name": "upper_lid_r",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (R2 thinner smooth upper lid; reduced seam ridge)",
+      "source_vertices": 162,
+      "source_triangles": 320
+    },
+    {
+      "name": "lower_lid_r",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (R2 thinner smooth lower lid; reduced seam ridge)",
+      "source_vertices": 162,
+      "source_triangles": 320
+    },
+    {
+      "name": "sclera_l",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (embedded round clay sclera; R4 slightly taller opening 0.0206 so the iris sits inside white/lids)",
+      "source_vertices": 266,
+      "source_triangles": 528
+    },
+    {
+      "name": "iris_rim_l",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (R4 thin limbal rim ring hugging the reduced iris)",
+      "source_vertices": 146,
+      "source_triangles": 288
+    },
+    {
+      "name": "iris_l",
+      "material": "p3_eye_iris",
+      "prim": "eye_iris",
+      "slot": "clay_p3_eye_iris",
+      "shape": "ellipsoid (R4 iris outer olive green-brown #85803F; narrower horizontally; vertical 0.0211 keeps irisDia/IPD in S0 band)",
+      "source_vertices": 130,
+      "source_triangles": 256
+    },
+    {
+      "name": "iris_inner_l",
+      "material": "p3_eye_iris_inner",
+      "prim": "eye_iris_inner",
+      "slot": "clay_p3_eye_iris_inner",
+      "shape": "ellipsoid (R4 inner amber #B87F36 disc; smooth texture gradient to the olive outer ring)",
+      "source_vertices": 130,
+      "source_triangles": 256
+    },
+    {
+      "name": "pupil_l",
+      "material": "p3_eye_pupil",
+      "prim": "eye_pupil",
+      "slot": "clay_p3_eye_pupil",
+      "shape": "ellipsoid (R4 pupil r 0.0070 m; pupil/iris area ~0.11 in S0 band)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "eye_hi_l",
+      "material": "p3_eye_light",
+      "prim": "eye_sclera",
+      "slot": "clay_p3_eye_sclera",
+      "shape": "ellipsoid (R4 small eye highlight, in front of pupil)",
+      "source_vertices": 62,
+      "source_triangles": 120
+    },
+    {
+      "name": "upper_lid_l",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (R2 thinner smooth upper lid; reduced seam ridge)",
+      "source_vertices": 162,
+      "source_triangles": 320
+    },
+    {
+      "name": "lower_lid_l",
+      "material": "p3_skin",
+      "prim": "lid",
+      "slot": "clay_p3_lid",
+      "shape": "ellipsoid (R2 thinner smooth lower lid; reduced seam ridge)",
+      "source_vertices": 162,
+      "source_triangles": 320
+    },
+    {
+      "name": "brow_r",
+      "material": "p3_feature",
+      "prim": "brow",
+      "slot": "clay_p3_brow",
+      "shape": "v3 R2 single arched tapered brow ribbon (15 centres, stronger arch 0.0165 m peak u~0.56, half-height 0.0072 m mid, rounded inner head + tapered outer tail; clear below hairline)",
+      "source_vertices": 122,
+      "source_triangles": 240
+    },
+    {
+      "name": "brow_l",
+      "material": "p3_feature",
+      "prim": "brow",
+      "slot": "clay_p3_brow",
+      "shape": "v3 R2 single arched tapered brow ribbon (15 centres, stronger arch 0.0165 m peak u~0.56, half-height 0.0072 m mid, rounded inner head + tapered outer tail; clear below hairline)",
+      "source_vertices": 122,
+      "source_triangles": 240
+    },
+    {
+      "name": "lip_upper",
+      "material": "p3_lips",
+      "prim": "lips",
+      "slot": "clay_p3_lips",
+      "shape": "v3 R4 upper lip roll (overhangs lower lip 0.8 mm -> boundary shadow line; z overlap ~6 mm, cupid bow + smile lift 7.5 mm)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "lip_lower",
+      "material": "p3_lips",
+      "prim": "lips",
+      "slot": "clay_p3_lips",
+      "shape": "v3 R4 fuller lower-lip roll under the upper lip (no skin gap; overlaps upper roll in z the full width)",
+      "source_vertices": 182,
+      "source_triangles": 360
+    },
+    {
+      "name": "lip_corner_r",
+      "material": "p3_lips",
+      "prim": "lips",
+      "slot": "clay_p3_lips",
+      "shape": "v3 R4 recessed corner junction roll (closes the lifted smile corner behind the lip fronts; no bead)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "lip_corner_l",
+      "material": "p3_lips",
+      "prim": "lips",
+      "slot": "clay_p3_lips",
+      "shape": "v3 R4 recessed corner junction roll (closes the lifted smile corner behind the lip fronts; no bead)",
+      "source_vertices": 86,
+      "source_triangles": 168
+    },
+    {
+      "name": "neck",
+      "material": "p3_skin",
+      "prim": "neck",
+      "slot": "clay_p3_neck",
+      "shape": "v3 R4 neck lathe 28 seg: wider neck base (r 0.112 @ z 0.418) narrowing to 0.0572 @ 0.566; gate neck_len 0.158 m = 0.404*faceH (collar top 0.4890), mid width ~0.114 m",
+      "source_vertices": 310,
+      "source_triangles": 616
+    },
+    {
+      "name": "coat_body",
+      "material": "p3_coat",
+      "prim": "coat",
+      "slot": "clay_p3_coat",
+      "shape": "v3 top body 48 seg: sloping shoulders (profile z 0..0.480 narrowing to neckline r 0.078), soft bust bump 0.020 m at |x|~0.086 z~0.250, no dome sphere",
+      "source_vertices": 914,
+      "source_triangles": 1824
+    },
+    {
+      "name": "coat_arm_r",
+      "material": "p3_coat",
+      "prim": "coat",
+      "slot": "clay_p3_coat",
+      "shape": "v3 sleeve loft: top pulled inward along the shoulder slope (18-23 mm overlap into body, no separate blob)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "coat_arm_l",
+      "material": "p3_coat",
+      "prim": "coat",
+      "slot": "clay_p3_coat",
+      "shape": "v3 sleeve loft (left, mirrored)",
+      "source_vertices": 290,
+      "source_triangles": 576
+    },
+    {
+      "name": "crew_collar",
+      "material": "p3_knit",
+      "prim": "collar",
+      "slot": "clay_p3_collar",
+      "shape": "v3 R4 thicker crew-neck knit band (torus major 0.094, minor 0.0175, top z 0.4890 = S0 neck gate floor limit 0.4905; visible neck 0.158 m = 0.404*faceH; band thicker instead of higher)",
+      "source_vertices": 432,
+      "source_triangles": 864
+    },
+    {
+      "name": "hair_cap",
+      "material": "p3_hair",
+      "prim": "hair_cap",
+      "slot": "clay_p3_hair_cap",
+      "shape": "v3 R2 scalp cap (112x26): narrow centre part groove (3.2 deg, 3.0 mm) with raised cover lid, side volume lobes, flow grooves, flat wide front hairline",
+      "source_vertices": 3025,
+      "source_triangles": 5936
+    },
+    {
+      "name": "hair_under",
+      "material": "p3_hair",
+      "prim": "hair_cap",
+      "slot": "clay_p3_hair_cap",
+      "shape": "v3 inner under-layer sheet (sides+back az 16..164, z hairline -> ~0.42, 0.86x lock envelope) as volume backing under the locks",
+      "source_vertices": 1394,
+      "source_triangles": 2784
+    },
+    {
+      "name": "lock_ring_16",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 16 deg, z 0.975->0.335, radius 0.034->x0.46, radial wave 0.026 m + lateral 0.022 m, 2.50 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_ring_40",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 40 deg, z 0.950->0.255, radius 0.037->x0.48, radial wave 0.030 m + lateral 0.022 m, 2.75 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_ring_64",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 64 deg, z 0.940->0.238, radius 0.037->x0.48, radial wave 0.028 m + lateral 0.022 m, 2.50 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_ring_86",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 86 deg, z 0.935->0.268, radius 0.034->x0.46, radial wave 0.025 m + lateral 0.022 m, 2.25 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_ring_164",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 164 deg, z 0.975->0.335, radius 0.034->x0.46, radial wave 0.026 m + lateral 0.022 m, 2.50 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_ring_140",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 140 deg, z 0.950->0.255, radius 0.037->x0.48, radial wave 0.030 m + lateral 0.022 m, 2.75 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_ring_116",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 116 deg, z 0.940->0.238, radius 0.037->x0.48, radial wave 0.028 m + lateral 0.022 m, 2.50 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_ring_94",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer1 (phi 94 deg, z 0.935->0.268, radius 0.034->x0.46, radial wave 0.025 m + lateral 0.022 m, 2.25 cycles)",
+      "source_vertices": 482,
+      "source_triangles": 960
+    },
+    {
+      "name": "lock_mid_28",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer2 (phi 28 deg, z 0.975->0.500, radius 0.028->x0.50, radial wave 0.024 m + lateral 0.018 m)",
+      "source_vertices": 442,
+      "source_triangles": 880
+    },
+    {
+      "name": "lock_mid_76",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer2 (phi 76 deg, z 0.960->0.470, radius 0.028->x0.50, radial wave 0.024 m + lateral 0.018 m)",
+      "source_vertices": 442,
+      "source_triangles": 880
+    },
+    {
+      "name": "lock_mid_88",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer2 (phi 88 deg, z 0.955->0.530, radius 0.027->x0.50, radial wave 0.022 m + lateral 0.018 m)",
+      "source_vertices": 442,
+      "source_triangles": 880
+    },
+    {
+      "name": "lock_mid_152",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer2 (phi 152 deg, z 0.975->0.500, radius 0.028->x0.50, radial wave 0.024 m + lateral 0.018 m)",
+      "source_vertices": 442,
+      "source_triangles": 880
+    },
+    {
+      "name": "lock_mid_104",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer2 (phi 104 deg, z 0.960->0.470, radius 0.028->x0.50, radial wave 0.024 m + lateral 0.018 m)",
+      "source_vertices": 442,
+      "source_triangles": 880
+    },
+    {
+      "name": "lock_mid_92",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section S-wave lock tube layer2 (phi 92 deg, z 0.955->0.530, radius 0.027->x0.50, radial wave 0.022 m + lateral 0.018 m)",
+      "source_vertices": 442,
+      "source_triangles": 880
+    },
+    {
+      "name": "lock_face1_r",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section face-frame lock cell face1 (r): continuous root->shoulder-front, chunky S-wave, end x0.50",
+      "source_vertices": 492,
+      "source_triangles": 980
+    },
+    {
+      "name": "lock_face2_r",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section face-frame lock cell face2 (r): continuous root->shoulder-front, chunky S-wave, end x0.50",
+      "source_vertices": 612,
+      "source_triangles": 1220
+    },
+    {
+      "name": "lock_face3_r",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section face-frame lock cell face3 (r): continuous root->shoulder-front, chunky S-wave, end x0.50",
+      "source_vertices": 492,
+      "source_triangles": 980
+    },
+    {
+      "name": "lock_face1_l",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section face-frame lock cell face1 (l): continuous root->shoulder-front, chunky S-wave, end x0.50",
+      "source_vertices": 492,
+      "source_triangles": 980
+    },
+    {
+      "name": "lock_face2_l",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section face-frame lock cell face2 (l): continuous root->shoulder-front, chunky S-wave, end x0.50",
+      "source_vertices": 612,
+      "source_triangles": 1220
+    },
+    {
+      "name": "lock_face3_l",
+      "material": "p3_hair_lock",
+      "prim": "hair_lock",
+      "slot": "clay_p3_hair_lock",
+      "shape": "v4 R4 thick round-section face-frame lock cell face3 (l): continuous root->shoulder-front, chunky S-wave, end x0.50",
+      "source_vertices": 492,
+      "source_triangles": 980
+    },
+    {
+      "name": "hair_fine_00",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    },
+    {
+      "name": "hair_fine_01",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    },
+    {
+      "name": "hair_fine_02",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    },
+    {
+      "name": "hair_fine_03",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    },
+    {
+      "name": "hair_fine_04",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    },
+    {
+      "name": "hair_fine_05",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    },
+    {
+      "name": "hair_fine_06",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    },
+    {
+      "name": "hair_fine_07",
+      "material": "p3_hair_fine",
+      "prim": "hair_fine",
+      "slot": "clay_p3_hair_fine",
+      "shape": "v3 R3 thin strand hugging a ring lock surface (same waves, radius +0.0016 m; no flyaway)",
+      "source_vertices": 127,
+      "source_triangles": 250
+    }
+  ],
+  "part_count": 62,
+  "prims": [
+    {
+      "name": "head",
+      "index": 0,
+      "material": "clay_p3_head",
+      "triangles": 20224
+    },
+    {
+      "name": "ear_left",
+      "index": 1,
+      "material": "clay_p3_ear_left",
+      "triangles": 1080
+    },
+    {
+      "name": "ear_right",
+      "index": 2,
+      "material": "clay_p3_ear_right",
+      "triangles": 1080
+    },
+    {
+      "name": "neck",
+      "index": 3,
+      "material": "clay_p3_neck",
+      "triangles": 616
+    },
+    {
+      "name": "eye_sclera",
+      "index": 4,
+      "material": "clay_p3_eye_sclera",
+      "triangles": 1296
+    },
+    {
+      "name": "eye_iris",
+      "index": 5,
+      "material": "clay_p3_eye_iris",
+      "triangles": 512
+    },
+    {
+      "name": "eye_iris_inner",
+      "index": 6,
+      "material": "clay_p3_eye_iris_inner",
+      "triangles": 512
+    },
+    {
+      "name": "eye_pupil",
+      "index": 7,
+      "material": "clay_p3_eye_pupil",
+      "triangles": 912
+    },
+    {
+      "name": "lid",
+      "index": 8,
+      "material": "clay_p3_lid",
+      "triangles": 1280
+    },
+    {
+      "name": "brow",
+      "index": 9,
+      "material": "clay_p3_brow",
+      "triangles": 480
+    },
+    {
+      "name": "lips",
+      "index": 10,
+      "material": "clay_p3_lips",
+      "triangles": 1056
+    },
+    {
+      "name": "hair_cap",
+      "index": 11,
+      "material": "clay_p3_hair_cap",
+      "triangles": 8720
+    },
+    {
+      "name": "hair_lock",
+      "index": 12,
+      "material": "clay_p3_hair_lock",
+      "triangles": 19320
+    },
+    {
+      "name": "hair_fine",
+      "index": 13,
+      "material": "clay_p3_hair_fine",
+      "triangles": 2000
+    },
+    {
+      "name": "earring",
+      "index": 14,
+      "material": "clay_p3_earring",
+      "triangles": 336
+    },
+    {
+      "name": "collar",
+      "index": 15,
+      "material": "clay_p3_collar",
+      "triangles": 864
+    },
+    {
+      "name": "coat",
+      "index": 16,
+      "material": "clay_p3_coat",
+      "triangles": 2976
+    }
+  ],
+  "prim_count": 17,
+  "vertices": 40650,
+  "triangles": 63264,
+  "primitives": 17,
+  "pbr_prims": 11,
+  "materials": 17,
+  "images": 4,
+  "textures": 4,
+  "nodes": 1,
+  "bbox": {
+    "blender_zup": {
+      "min": [
+        -0.371,
+        -0.20677,
+        0.0
+      ],
+      "max": [
+        0.371,
+        0.25049,
+        1.09512
+      ]
+    },
+    "gltf_yup": {
+      "min": [
+        -0.371,
+        0,
+        -0.25049
+      ],
+      "max": [
+        0.371,
+        1.09512,
+        0.20677
+      ]
+    },
+    "height_gltf_y": 1.09512
+  },
+  "nose_sculpt": {
+    "protrusion_m": 0.0298,
+    "max_step_2mm": 0.00336,
+    "continuous": true
+  },
+  "glb_md5": "a4425407c13dc41246c3601cb8d80e40",
+  "glb_bytes": 7106776,
+  "determinism": {
+    "no_clock_no_random_no_external_data": true,
+    "note": "two runs must yield identical GLB + build_meta md5; comparison recorded in docs/design/pilot-12s-v1-remodel-v3-r1.md"
+  },
+  "checks_passed": 30,
+  "checks_total": 30,
+  "checks_all_pass": true,
+  "checks": {
+    "extensions_zero": true,
+    "no_root_extensions": true,
+    "no_section_extensions": true,
+    "single_buffer_embedded": true,
+    "images_four_embedded_png": true,
+    "textures_four": true,
+    "no_skins_anims": true,
+    "no_cameras": true,
+    "no_external_uris": true,
+    "triangles_mode": true,
+    "attributes_complete": true,
+    "indices_present": true,
+    "single_mesh_named_p3": true,
+    "prims_contract_ok": true,
+    "color_contract_ok": true,
+    "normal_texture_shared_ok": true,
+    "basecolor_texture_contract": true,
+    "freckle_png_contract": true,
+    "iris_png_contract": true,
+    "uv_head_iris_ok": true,
+    "normal_map_stats_guide": true,
+    "scalar_triangles": true,
+    "triangle_budget": true,
+    "height_range": true,
+    "bbox_matches_mesh": true,
+    "parts_contract_v3": true,
+    "hair_rule_v3": true,
+    "hair_lock_parts_contract": true,
+    "nose_sculpt_continuous_ok": true,
+    "external_file_dependencies_zero": true
+  },
+  "limits": [
+    "R4 = approach-change correction build after reviewer R3 points. Preview R4 render + user visual approval are the next step — this build is NOT visually approved and P0 is NOT passed.",
+    "freckles are a procedural baseColorTexture; iris texture is a neutral multiplier; both need R4 preview visual QA",
+    "normal maps clay_normal / fiber_normal shared across slots (2 images); freckle/iris are the only baseColorTexture images (4 images total)",
+    "scene GRADE/LIGHT/clay unchanged; R4 uses documented render-match albedo corrections (hair, lips, skin, top, iris-outer, iris-inner) — see albedo_render_match",
+    "S0 neck ratio gate floor (0.400) limits collar top to 0.4905; R4 collar top 0.4890 (visible neck 0.404*faceH) -> gate-vs-look conflict remains documented; thicker crew band, raised shoulder caps and inner face locks compensate visually (iter1 trapezius part removed)",
+    "S0 iris_dia/IPD band (0.270-0.320) limits further iris shrink vertically (R4 diaV 0.0422, ratio ~0.274); horizontal radius reduced instead",
+    "lash lines, under-eye crease detail and knit rib geometry are not added",
+    "lock under-layer (hair_under) is a backing sheet under 20 round-section locks (8 ring + 6 mid + 6 face-frame); v1 banded curtain is removed"
+  ]
+}
