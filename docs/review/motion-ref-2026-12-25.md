@@ -1,17 +1,17 @@
 # motion-ref 개선 문서 실증 리뷰 — 파일럿 샷 스펙·캐릭터 잠금 체크리스트·스킬 등록 예시 (2026-12-25)
 
-- 상태: **사용자 시각 승인 대기** (이 문서는 도구·문서 실증 기록이며 시각 승인 문서가 아니다).
+- 상태: **candidate_c 룩 = 기존 확정 기록으로 재확인 완료(2026-12-25)** — 룩 방향(인상·질감·구도)은 `docs/design/pilot-12s-v1-design-spec.md` §1 기준 1순위(cute_v1 C `candidate_c.png` md5 `06c9db35a9f6a0614fda26c02e19ac76`, 사용자 근거 "예쁘네 괜찮은 느낌", 문서 상태 "디자인 스펙 확정(2026-12-25)")와 `stage3/styles/rena_clay_v1.json` basis(candidate_c) approved 75 leaves로 기존 확정이 인용된다. 마스터 GLB 대조·전신 컷·모션 시퀀스는 **미확인 유지**. 이 문서는 도구·문서 실증 기록이며 별도 시각 승인 문서가 아니다.
 - 작성일: 2026-12-25 (reviewer 지적 3건·권고 2건 반영 후 갱신)
 - 워크트리: `/Users/heojeongho/Desktop/My/hwaro-worktrees/motion-ref` (branch `feat/motion-ref`, HEAD `4617dcf299ebb081e6bbbeabc77ff5277c1c0661`)
 - 검토 대상(첫 컷 PNG, 워크트리 복제본): `stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/candidate_c.png` · 1024x1024 · md5 `06c9db35a9f6a0614fda26c02e19ac76` (메인 원본과 md5 일치, S0-pre 실측)
 - 정본: 템플릿 `docs/design/shot-spec-template-2026-12-25.md`, 체크리스트 `docs/design/character-lock-2026-12-25.md` §3.1/3.2, 등록 필드 `docs/design/skill-registry-2026-12-25.md` §2
 - 파일럿 샷 스펙: `stage3/tools/blood/fixtures/shot_spec/pilot_12s_v1_shots.json` (신규, md5 `abe85b6c4b25e6032a7ec72517ad4549`)
 
-## 0. 승인 표기의 분리 (테스트용 스펙 승인 ≠ 사람 시각 승인)
+## 0. 승인 표기의 분리 (테스트용 스펙 승인 ≠ 사람 시각 승인; candidate_c 룩의 기존 확정 근거)
 
 - JSON의 `approval=approved`는 **스펙(파이프라인·픽스처 테스트) 승인 표기**다. `shot_spec`/`prompt_pack` 도구가 승인 샷만 변환하도록 하는 입력 표시일 뿐이며 **사람의 시각 승인을 뜻하지 않는다**.
-- 사람 시각 승인은 이 문서 어디에서도 완료로 표기하지 않는다 — 전부 **사용자 시각 승인 대기**다.
-- `prompt_pack`의 8번째 블록(최종) 문구도 "approval=approved(스펙 승인 — 파이프라인 입력용 표기이며 사람 시각 승인과 별개); 합격 판정: 사람 시각 승인 대기(승인 전 완료 표기 금지)."로 고정했다.
+- candidate_c 룩 방향의 시각 승인은 **기존 확정 기록으로 재확인 완료**다: `docs/design/pilot-12s-v1-design-spec.md` §1 기준 1순위 = cute_v1 C `stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/candidate_c.png`(md5 `06c9db35a9f6a0614fda26c02e19ac76`), 사용자 근거 "예쁘네 괜찮은 느낌", 문서 상태 "디자인 스펙 확정(2026-12-25)", 확정일 2026-12-25. `stage3/styles/rena_clay_v1.json`은 이 이미지를 `basis`(round cute_v1, candidate_c, md5 `06c9db35a9f6a0614fda26c02e19ac76`)로 두고 approved 75 leaves(`grep -c '"approval": "approved"'` = 75)를 가진다. 이 재확인은 **룩 방향 확정에 한정**하며, 마스터 GLB 대조·전신 컷·모션 시퀀스·카메라 최종 앵글·대사(가정)는 이 문서에서 미확인/대기로 남긴다.
+- `prompt_pack`의 8번째 블록(최종) 문구는 "approval=approved(스펙 승인 — 파이프라인 입력용 표기이며 사람 시각 승인과 별개); 합격 판정: 사람 시각 승인 대기(승인 전 완료 표기 금지)."로 고정돼 있다(도구가 임의 스펙의 사람 승인 여부를 알 수 없어 둔 일반 가드). 이 문구는 기존 확정 기록(candidate_c 룩 = 디자인 스펙 확정 2026-12-25)을 무효화하지 않는다.
 - 카메라 미확정 표기가 남은 샷은 `prompt_pack` verify/convert가 승인 여부와 무관하게 issue로 거부한다. 판정은 camera를 `trim()` 후 ASCII 소문자로 정규화한 결과로 하므로 공백만 있는 값, `Todo`·`tBd` 같은 혼합 대소문자, `undecided`, `미확정` 포함 모두 거부된다(정상 카메라값은 통과).
 
 ## 1. 첫 컷 PNG 직접 열람 기록
@@ -48,11 +48,11 @@
 | 3 | 실루엣이 블록아웃 마스터와 일치 | **미확인** | 전신 실루엣·블록아웃 대조 자료 없음 |
 | 4 | 자세 인계: `start_pose`·`end_pose` 모션 라이브러리 ID 일치 + poseBlend 인계 성립 | **미확인** | 정지 1프레임에 pose ID 없음. 파일럿 JSON의 pose ID(M01→M24, M24→M03, M03→M12)는 스펙 값이며 렌더 검증 전 |
 | 5 | 발·그림자 접지, 관절 꺾임·관통 등 결함 없음 | **미확인** | 발·전신이 프레임에 없고 흉상 하단은 수평 절단 |
-| 6 | 8블록 "일관성"·"최종"(approval=approved) 확인 | **통과(스펙 승인 표기 한정 — 사람 시각 승인 아님)** | 파일럿 JSON 3샷 모두 `approval=approved`(파이프라인 입력용 스펙 승인)이고 convert 출력 `hwaro.shot.inputs/1`에 3샷 포함됨(§5). 사람 시각 승인은 대기 |
+| 6 | 8블록 "일관성"·"최종"(approval=approved) 확인 | **통과(스펙 승인 표기 한정 — 사람 시각 승인 아님)** | 파일럿 JSON 3샷 모두 `approval=approved`(파이프라인 입력용 스펙 승인)이고 convert 출력 `hwaro.shot.inputs/1`에 3샷 포함됨(§5). 룩 방향의 시각 승인은 기존 확정 기록(2026-12-25)으로 재확인 완료, 전신 컷·마스터 대조는 미확인 |
 
 판정 집계(§3.2, 6항목): 통과 1(스펙 승인 표기 한정), 미확인 5, 미통과 0.
 
-- **사용자 시각 승인 대기** — 위 통과 항목도 사람의 시각 승인 전에는 최종 승인으로 쓰지 않는다. 전신 컷·마스터 대조 뷰·모션 프레임 시퀀스가 나온 뒤 §3.1/§3.2 재검수 필요.
+- **candidate_c 룩 = 기존 확정 기록으로 재확인 완료(2026-12-25)** — `docs/design/pilot-12s-v1-design-spec.md` §1 기준 1순위(cute_v1 C `candidate_c.png` md5 `06c9db35a9f6a0614fda26c02e19ac76`, 사용자 근거 "예쁘네 괜찮은 느낌", 문서 상태 "디자인 스펙 확정(2026-12-25)")와 `stage3/styles/rena_clay_v1.json` basis approved 75 leaves가 근거다. 승인 범위는 이 룩 방향(인상·질감·구도) 확정뿐이며, 마스터 GLB 대조·전신 컷·모션 프레임 시퀀스는 **미확인 유지** — 해당 자료가 나온 뒤 §3.1/§3.2 재검수한다.
 - 첫 컷 PNG 경로(보고용): `stage3/artifacts/pilot_12s_v1/design_reconfirm/cute_v1/candidate_c.png` (워크트리 복제본, md5 `06c9db35a9f6a0614fda26c02e19ac76`).
 
 ## 4. 8블록 콘티 요약표 — 파일럿 12초 v1 (24fps, 3샷 × 96프레임 = 288프레임 = 12.0s)
@@ -66,7 +66,7 @@ JSON(스키마 필드)과 문서 서술(스키마에 없는 블록)을 분리해
 | `pilot12_cut03_wait_nod` | `rena_clay_v1` | `clay_matrioshka.glb` `325549f2…`, M03→M12 | 96f=4.0s. action: 제자리에서 기다리다 한 번 끄덕인다. camera: static close-up with slow tilt-up, faceFront axis, fov 26, pos [0.0, 0.80, 1.13], look [0.0, 0.90, 0.0] | cut02 끝 pose(M03)에서 시작해 M12로 끝. 마지막 샷(다음 컷 없음), 최종 정지는 유지 | 무대사·립싱크 금지(자막만). 앰비언스는 후처리 트랙 | 동일 프로젝트 상수 | 동일 금지 목록 | approved (스펙 승인 표기) |
 
 - 타임라인 환산: `duration_frames = round(초 × 24)` → 4.0s × 24 = 96프레임 × 3 = 288프레임 = 12.0s (ledger의 3컷 × 96f와 일치).
-- cut02·cut03의 `camera` 문자열은 픽스처·도구 검증용 **확정 표기**다(미확정 토큰 `TBD`·`draft`·`미확정` 0건 — grep 확인). 파일럿 스토리보드상의 최종 앵글·문구 확정과 사람 시각 승인은 여전히 **대기**이며, 미확정 표기가 다시 들어오면 `prompt_pack` verify/convert가 거부한다.
+- cut02·cut03의 `camera` 문자열은 픽스처·도구 검증용 **확정 표기**다(미확정 토큰 `TBD`·`draft`·`미확정` 0건 — grep 확인). 파일럿 스토리보드상의 최종 앵글·문구 확정과 대사(가정) 확정은 여전히 **대기**이며(candidate_c 룩 방향은 디자인 스펙 확정 2026-12-25로 재확인 완료), 미확정 표기가 다시 들어오면 `prompt_pack` verify/convert가 거부한다.
 - `approval=approved`는 스펙(파이프라인·테스트) 승인 표기이며 사람 시각 승인과 분리한다(§0).
 - JSON 필드 외 문서 서술만 담당하는 블록: 4 전환·리듬, 5 소리, 6 화질(전부), 7 금지(전부), 3의 초 단위 분해. 스키마 확장 0.
 
@@ -101,5 +101,5 @@ JSON(스키마 필드)과 문서 서술(스키마에 없는 블록)을 분리해
 ## 7. 미확인·후속
 
 - 마스터 GLB 대조 렌더(§3.1 항목 1·2), 전신 컷(§3.2 항목 1~5), 모션 프레임 시퀀스(Timing·Anticipation)는 이번 범위에서 미확인으로 남겼다.
-- cut02·cut03의 카메라 최종 확정·대사(가정) 확정·사용자 시각 승인은 **대기** 상태다.
+- cut02·cut03의 카메라 최종 확정·대사(가정) 확정은 **대기** 상태다. candidate_c 룩 방향의 시각 승인은 기존 확정 기록(디자인 스펙 확정 2026-12-25, §1 기준 1순위 + rena_clay_v1 basis approved 75 leaves)으로 재확인 완료이며, 마스터 GLB 대조·전신 컷·모션 시퀀스 미확인은 유지한다.
 - 실행기록: `docs/design/motion-ref-execution-2026-12-25.md` §8(파일럿 결과)·§9(reviewer 지적 수정 기록).

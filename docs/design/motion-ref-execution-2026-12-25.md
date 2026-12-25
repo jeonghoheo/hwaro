@@ -4,7 +4,8 @@
 - 작업 위치: 워크트리 `/Users/heojeongho/Desktop/My/hwaro-worktrees/motion-ref` (브랜치 `feat/motion-ref`, HEAD `4617dcf299ebb081e6bbbeabc77ff5277c1c0661`, 메인 체크아웃과 동일 HEAD).
 - 계획 정본: `docs/design/motion-ref-prompt-pack-plan-2026-12-25.md` (이 문서는 계획을 수정하지 않고 실행 실측만 추가로 남긴다).
 - 시각 판정 없음: motion_ref는 메타데이터 확인·프레임/contact sheet 추출과 md5 리포트만 수행하며(`"visual_judgement": "none"`), 시각 품질은 판정하지 않는다. prompt_pack은 `hwaro.shot/1` 스펙의 8블록 문서 변환만 수행한다.
-- 승인 표기 분리: JSON의 `approval=approved`는 **스펙(파이프라인·픽스처 테스트) 승인 표기**이며 사람 시각 승인과 별개다. 사람 시각 승인은 전부 **사용자 시각 승인 대기**로만 적는다.
+- 승인 표기 분리: JSON의 `approval=approved`는 **스펙(파이프라인·픽스처 테스트) 승인 표기**이며 사람 시각 승인과 별개다. 사람 시각 승인은 새로 판단하지 않고 기존 확정 기록 인용 또는 **사용자 시각 승인 대기**로만 적는다.
+- 기존 확정 근거 연결(2026-12-25): candidate_c 룩 방향(인상·질감·구도)의 시각 승인은 `docs/design/pilot-12s-v1-design-spec.md` §1 기준 1순위(cute_v1 C `candidate_c.png` md5 `06c9db35a9f6a0614fda26c02e19ac76`, 사용자 근거 "예쁘네 괜찮은 느낌", 문서 상태 "디자인 스펙 확정(2026-12-25)")와 `stage3/styles/rena_clay_v1.json` basis approved 75 leaves로 **기존 확정 기록으로 재확인 완료**. 승인 범위는 룩 방향뿐이며 마스터 GLB 대조·전신 컷·모션 시퀀스는 미확인 유지.
 
 ## 1. S0-pre 실측 (게이트)
 
