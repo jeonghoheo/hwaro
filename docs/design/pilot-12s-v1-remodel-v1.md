@@ -1,6 +1,6 @@
 # 파일럿 12초 v1 — 3D 재조형 v1 S0: 마스터 계측·목표 수치 확정 (2026-12-25)
 
-- **상태: S0 계측 완료, 사용자 검토 대기, S1 빌드는 별도 지시 후**
+- **상태: S0 가정 승인됨(2026-12-25) → S1 제작 완료, S2 프리뷰·사용자 시각 승인 대기** — GLB md5 `2d71d0329533e4b3bc38d375ee0c0841` · triangles 45,760 · measure S0 gate 21/21 pass.
 - 산출(신규 4개): `stage3/tools/blender/measure_master_metrics.py` · `stage3/artifacts/pilot_12s_v1/remodel_v1/master_metrics.json` · `stage3/artifacts/pilot_12s_v1/remodel_v1/master_landmarks_overlay.png` · 이 문서. 기존 파일·스펙 문서 수정 없음. 3D 빌더/GLB 제작(S1)·이미지 생성 없음.
 - 마스터: `stage3/artifacts/pilot_12s_v1/design_reconfirm/chatgpt_v1/candidate.png` (1122×1402 RGB, md5 `2c9eef7de4f6972e66872187c9913be5`). 스펙: `docs/design/pilot-12s-v1-design-spec.md` (§2~§7 전 항목 대응, §9 수치 미확인 해소용 S0).
 - 계측 결정론 검증: `blender -b --factory-startup --python stage3/tools/blender/measure_master_metrics.py` **2회 실행 → JSON md5 동일** (`34b7c1ee20f0d055e62ef95d4d632855`, 11,073 B) · 오버레이 md5 동일 (`a8e10990c8c537a746e03996920a248f`). 기존 `rena_color1.glb` md5 `a8789e9c4c693700a2cd78dfad83e60d` 불변.
@@ -132,8 +132,8 @@
 - **주근깨 검출**은 임계 기반 휴리스틱(국소대비>10)이며 마스터 1장에서만 보정했다(일반화 미검증).
 - **무광·광택·이음새·속눈썹 디테일·text 유무** 등은 수치 계측 대상이 아니어서 QA 항목(가정)으로 남겼다.
 - 계측 스크립트는 결정론(타임스탬프·난수·외부 데이터 없음)이며 2회 실행 JSON·오버레이 md5 동일 확인. 읽기 대상은 마스터 PNG 1개, 쓰기 대상은 산출 2개뿐.
-- S1 빌더·GLB 제작은 이 문서 시점에서 **미착수**(별도 지시 후).
+- S1 빌더·GLB 제작 **완료**(2026-12-25): `stage3/tools/blender/build_clay_p3_rena_master_v1.py` → `stage3/assets/teaser/clay_p3/rena_master_v1/rena_master_v1.glb` (md5 `2d71d0329533e4b3bc38d375ee0c0841`, triangles 45,760, height 1.0951 m, 계약 25/25) · `stage3/tools/measure_clay_p3_rena_master_v1.mjs` S0 gate 21/21 pass. S2 프리뷰·사용자 시각 승인은 대기.
 
 ## 상태
 
-- **S0 계측 완료, 사용자 검토 대기, S1 빌드는 별도 지시 후** — 스펙 문서·기존 파일 수정 없음, 이미지 생성·3D·커밋 없음.
+- **S0 가정 승인됨(2026-12-25) → S1 제작 완료, S2 프리뷰·사용자 시각 승인 대기** — GLB `stage3/assets/teaser/clay_p3/rena_master_v1/rena_master_v1.glb` md5 `2d71d0329533e4b3bc38d375ee0c0841` · triangles 45,760 · 계약 25/25 · measure S0 gate 21/21 pass. S1은 GLB까지, 프리뷰 PNG는 S2 소관.
